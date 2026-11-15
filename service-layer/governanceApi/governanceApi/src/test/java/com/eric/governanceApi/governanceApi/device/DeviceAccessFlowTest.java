@@ -1,0 +1,144 @@
+package com.eric.governanceApi.governanceApi.device;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
+import com.eric.governanceApi.governanceApi.enums.GroupRole;
+import com.eric.governanceApi.governanceApi.enums.TargetChip;
+import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
+import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.exceptions.ConflictException;
+import com.eric.governanceApi.governanceApi.exceptions.ResourceNotFoundException;
+import com.eric.governanceApi.governanceApi.model.entity.CommandBatch;
+import com.eric.governanceApi.governanceApi.model.entity.CommandRecord;
+import com.eric.governanceApi.governanceApi.model.entity.Device;
+import com.eric.governanceApi.governanceApi.model.entity.DeviceGroup;
+import com.eric.governanceApi.governanceApi.model.entity.Firmware;
+import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.model.response.DeviceSummaryDTO;
+import com.eric.governanceApi.governanceApi.repository.CommandBatchRepository;
+import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.service.DeviceService;
+import com.eric.governanceApi.governanceApi.service.HotStateService;
+import com.eric.governanceApi.governanceApi.service.HotStateService.LiveState;
+import com.eric.governanceApi.governanceApi.support.FlowTest;
+import com.eric.governanceApi.governanceApi.support.TestAuth;
+
+// Which devices a user sees, and what deleting a device cleans up
+@Import(DeviceService.class)
+class DeviceAccessFlowTest extends FlowTest {
+
+    @MockitoBean HotStateService hotState;
+
+    @Autowired DeviceService deviceService;
+    @Autowired DeviceRepository devices;
+    @Autowired FirmwareVersionRepository versions;
+    @Autowired CommandBatchRepository batches;
+
+    @BeforeEach
+    void noLiveData() {
+        when(hotState.getLiveBulk(any())).thenReturn(Map.of());
+        when(hotState.getLive(any())).thenReturn(LiveState.empty());
+    }
+
+    private List<String> namesSeen(String search, DeviceStatus status) {
+        return deviceService.listAll(PageRequest.of(0, 50), search, status)
+            .map(DeviceSummaryDTO::name).getContent().stream().sorted().toList();
+    }
+
+    @Test
+    void aUserSeesOnlyTheDevicesOfTheirGroupsAndAnAdminSeesAll() {
+        DeviceGroup team = group("team");
+        Device mine = device("mine", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device hidden = device("hidden", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        join(mine, team);
+        assign("viewer-1", team, GroupRole.VIEWER);
+        sync();
+
+        assertEquals(List.of("hidden", "mine"), namesSeen(null, null));
+
+        TestAuth.user("viewer-1");
+        assertEquals(List.of("mine"), namesSeen(null, null));
+        assertEquals("mine", deviceService.getDevice(mine.getDeviceId()).name());
+        assertThrows(ResourceNotFoundException.class, () -> deviceService.getDevice(hidden.getDeviceId()));
+        assertThrows(ResourceNotFoundException.class,
+            () -> deviceService.getCommands(hidden.getDeviceId(), PageRequest.of(0, 10)));
+    }
+
+    @Test
+    void theListFiltersByTextAndByStatus() {
+        device("pump-north", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        device("pump-south", DeviceStatus.REVOKED, TargetChip.ESP32_S3, null);
+        device("gateway", DeviceStatus.ACTIVE, TargetChip.LINUX_ARM64, null);
+        sync();
+
+        assertEquals(List.of("pump-north", "pump-south"), namesSeen("pump", null));
+        assertEquals(List.of("gateway", "pump-north"), namesSeen(null, DeviceStatus.ACTIVE));
+        assertEquals(List.of("pump-north"), namesSeen("PUMP", DeviceStatus.ACTIVE));
+    }
+
+    @Test
+    void theListCarriesHardwareTypeAndModel() {
+        Device pi = device("gateway", DeviceStatus.ACTIVE, TargetChip.LINUX_ARM64, null);
+        pi.setHardwareModel("Raspberry Pi 4 Model B Rev 1.4");
+        sync();
+
+        DeviceSummaryDTO row = deviceService.listAll(PageRequest.of(0, 10), null, null).getContent().get(0);
+
+        assertEquals(TargetChip.LINUX_ARM64, row.chip());
+        assertEquals("Raspberry Pi 4 Model B Rev 1.4", row.hardwareModel());
+    }
+
+    @Test
+    void onlyAnAdminDeletesAndOnlyARevokedDevice() {
+        Device active = device("active", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        sync();
+
+        assertThrows(ConflictException.class, () -> deviceService.deleteDevice(active.getDeviceId()));
+
+        TestAuth.user("member-1");
+        assertThrows(SecurityException.class, () -> deviceService.deleteDevice(active.getDeviceId()));
+    }
+
+    @Test
+    void deletingRemovesTheHistoryAndReleasesTheFirmwareVersion() {
+        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        FirmwareVersion v1 = version(fw, "1.0", FirmwareStatus.DEPLOYED);
+        v1.setDeployCount(1);
+        DeviceGroup team = group("team");
+        Device device = device("old", DeviceStatus.REVOKED, TargetChip.ESP32_S3, v1);
+        join(device, team);
+        CommandBatch batch = new CommandBatch();
+        batch.setCommandType(DeviceCommands.REBOOT);
+        em.persist(batch);
+        CommandRecord record = new CommandRecord();
+        record.setCommandType(DeviceCommands.REBOOT);
+        record.setBatch(batch);
+        device.addCommandRecord(record);
+        sync();
+
+        deviceService.deleteDevice(device.getDeviceId());
+        sync();
+
+        assertTrue(devices.findByDeviceId(device.getDeviceId()).isEmpty());
+        assertTrue(batches.findByBatchId(batch.getBatchId()).isEmpty());
+        FirmwareVersion released = versions.findByFirmwareVersionId(v1.getFirmwareVersionId()).orElseThrow();
+        assertEquals(0, released.getDeployCount());
+        assertEquals(FirmwareStatus.STAGED, released.getStatus());
+    }
+}

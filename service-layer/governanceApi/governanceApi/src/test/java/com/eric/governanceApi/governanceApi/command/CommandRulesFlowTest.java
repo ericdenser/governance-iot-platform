@@ -1,0 +1,116 @@
+package com.eric.governanceApi.governanceApi.command;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
+import com.eric.governanceApi.governanceApi.enums.GroupRole;
+import com.eric.governanceApi.governanceApi.enums.TargetChip;
+import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
+import com.eric.governanceApi.governanceApi.model.entity.Device;
+import com.eric.governanceApi.governanceApi.model.entity.DeviceGroup;
+import com.eric.governanceApi.governanceApi.model.request.CommandRequest;
+import com.eric.governanceApi.governanceApi.model.response.CommandResultResponseDTO;
+import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.service.CommandsService;
+import com.eric.governanceApi.governanceApi.support.FlowTest;
+import com.eric.governanceApi.governanceApi.support.TestAuth;
+
+// Who may command which device, and the limits of each command
+class CommandRulesFlowTest extends FlowTest {
+
+    @Autowired CommandsService commands;
+    @Autowired DeviceRepository devices;
+
+    private Device activeDevice(String name) {
+        return device(name, DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+    }
+
+    private CommandResultResponseDTO send(DeviceCommands command, Map<String, Object> params, Device... targets)
+            throws Exception {
+        sync();
+        return commands.execute(new CommandRequest(command,
+            List.of(targets).stream().map(Device::getDeviceId).toList(), params));
+    }
+
+    @Test
+    void rebootUsesThreeSecondsWhenNoDelayIsGiven() throws Exception {
+        send(DeviceCommands.REBOOT, null, activeDevice("a"));
+
+        verify(agent).broadcastCommands(eq(DeviceCommands.REBOOT), eq(Map.of("delay_ms", 3000)), any());
+    }
+
+    @Test
+    void deepSleepRequiresADurationBetweenTenSecondsAndThreeDays() throws Exception {
+        assertThrows(IllegalArgumentException.class,
+            () -> send(DeviceCommands.DEEP_SLEEP, null, activeDevice("a")));
+        assertThrows(IllegalArgumentException.class,
+            () -> send(DeviceCommands.DEEP_SLEEP, Map.of("duration_s", 9), activeDevice("b")));
+        assertThrows(IllegalArgumentException.class,
+            () -> send(DeviceCommands.DEEP_SLEEP, Map.of("duration_s", 259201), activeDevice("c")));
+    }
+
+    @Test
+    void deepSleepInsideTheLimitsIsPublished() throws Exception {
+        send(DeviceCommands.DEEP_SLEEP, Map.of("duration_s", 3600), activeDevice("a"));
+
+        verify(agent).broadcastCommands(eq(DeviceCommands.DEEP_SLEEP), eq(Map.of("duration_s", 3600)), any());
+    }
+
+    @Test
+    void aBusyOrInactiveDeviceIsSkipped() throws Exception {
+        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, TargetChip.ESP32_S3, null);
+        Device pending = device("pending", DeviceStatus.PENDING, TargetChip.ESP32_S3, null);
+
+        CommandResultResponseDTO result = send(DeviceCommands.REBOOT, null, busy, pending);
+
+        assertEquals(2, result.skipped().size());
+        verify(agent, never()).broadcastCommands(any(), any(), any());
+    }
+
+    @Test
+    void aMemberCommandsOnlyDevicesOfTheirGroups() throws Exception {
+        DeviceGroup team = group("team");
+        Device mine = activeDevice("mine");
+        Device notMine = activeDevice("not-mine");
+        join(mine, team);
+        assign("member-1", team, GroupRole.MEMBER);
+        TestAuth.user("member-1");
+
+        CommandResultResponseDTO result = send(DeviceCommands.REBOOT, null, mine, notMine);
+        sync();
+
+        assertEquals(List.of(mine.getDeviceId()), result.publishedTo());
+        assertEquals(DeviceStatus.ACTIVE, devices.findByDeviceId(notMine.getDeviceId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    void aViewerCannotSendCommands() {
+        DeviceGroup team = group("team");
+        Device target = activeDevice("a");
+        join(target, team);
+        assign("viewer-1", team, GroupRole.VIEWER);
+        TestAuth.user("viewer-1");
+
+        assertThrows(SecurityException.class, () -> send(DeviceCommands.REBOOT, null, target));
+    }
+
+    @Test
+    void everyManualCommandIsAudited() throws Exception {
+        Device target = activeDevice("a");
+
+        send(DeviceCommands.REBOOT, null, target);
+
+        verify(audit).record(eq("admin-1"), any(), any(), eq("COMMAND"), eq("REBOOT"), any(), eq(true), any());
+    }
+}

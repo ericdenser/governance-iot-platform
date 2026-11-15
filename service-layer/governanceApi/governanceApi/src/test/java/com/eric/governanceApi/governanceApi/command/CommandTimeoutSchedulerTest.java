@@ -1,0 +1,106 @@
+package com.eric.governanceApi.governanceApi.command;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
+import com.eric.governanceApi.governanceApi.enums.status.CommandStatus;
+import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
+import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.model.entity.CommandRecord;
+import com.eric.governanceApi.governanceApi.model.entity.Device;
+import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
+import com.eric.governanceApi.governanceApi.service.CommandTimeoutScheduler;
+import com.eric.governanceApi.governanceApi.support.Build;
+
+class CommandTimeoutSchedulerTest {
+
+    private final CommandRecordRepository commands = mock(CommandRecordRepository.class);
+    private final CommandTimeoutScheduler scheduler = new CommandTimeoutScheduler(commands);
+
+    @BeforeEach
+    void configure() {
+        ReflectionTestUtils.setField(scheduler, "defaultTimeoutS", 300L);
+        ReflectionTestUtils.setField(scheduler, "deepSleepCycles", 2);
+        ReflectionTestUtils.setField(scheduler, "deepSleepMarginS", 60L);
+    }
+
+    private CommandRecord sent(Device device, DeviceCommands type, long secondsAgo) {
+        CommandRecord record = Build.pending(device, type, null);
+        record.setSentAt(Instant.now().minusSeconds(secondsAgo));
+        when(commands.findByStatus(CommandStatus.PENDING)).thenReturn(List.of(record));
+        return record;
+    }
+
+    @Test
+    void expiresACommandOlderThanTheDefaultTimeoutAndFreesTheDevice() {
+        Device device = Build.device("dev-1", DeviceStatus.COMMAND_PENDING);
+        CommandRecord record = sent(device, DeviceCommands.REBOOT, 301);
+
+        scheduler.processCommandTimeouts();
+
+        assertEquals(CommandStatus.TIMEOUT, record.getStatus());
+        assertNotNull(record.getCompletedAt());
+        assertEquals(DeviceStatus.ACTIVE, device.getStatus());
+    }
+
+    @Test
+    void keepsACommandThatIsStillInsideTheTimeout() {
+        Device device = Build.device("dev-1", DeviceStatus.COMMAND_PENDING);
+        CommandRecord record = sent(device, DeviceCommands.REBOOT, 200);
+
+        scheduler.processCommandTimeouts();
+
+        assertEquals(CommandStatus.PENDING, record.getStatus());
+        assertEquals(DeviceStatus.COMMAND_PENDING, device.getStatus());
+    }
+
+    @Test
+    void anExpiredUpdateAlsoClearsTheVersionBeingAttempted() {
+        Device device = Build.device("dev-1", DeviceStatus.COMMAND_PENDING);
+        device.setAttemptedFirmwareVersion(Build.version(Build.firmware("app"), "2.0", FirmwareStatus.STAGED, 0));
+        sent(device, DeviceCommands.UPDATE, 400);
+
+        scheduler.processCommandTimeouts();
+
+        assertNull(device.getAttemptedFirmwareVersion());
+    }
+
+    @Test
+    void aDeviceThatSleepsGetsTwoCyclesPlusMarginBeforeTimingOut() {
+        Device device = Build.device("dev-1", DeviceStatus.COMMAND_PENDING);
+        FirmwareVersion sleepy = Build.version(Build.firmware("app"), "1.0", FirmwareStatus.DEPLOYED, 1);
+        sleepy.setDeepSleepEnabled(true);
+        sleepy.setDeepSleepIntervalS(600);
+        device.setFirmwareVersion(sleepy);
+
+        CommandRecord record = sent(device, DeviceCommands.REBOOT, 1000);
+        scheduler.processCommandTimeouts();
+        assertEquals(CommandStatus.PENDING, record.getStatus());
+
+        record.setSentAt(Instant.now().minusSeconds(1261));
+        scheduler.processCommandTimeouts();
+        assertEquals(CommandStatus.TIMEOUT, record.getStatus());
+    }
+
+    @Test
+    void doesNotChangeADeviceThatAlreadyLeftCommandPending() {
+        Device device = Build.device("dev-1", DeviceStatus.REVOKED);
+        sent(device, DeviceCommands.REBOOT, 400);
+
+        scheduler.processCommandTimeouts();
+
+        assertEquals(DeviceStatus.REVOKED, device.getStatus());
+    }
+}
