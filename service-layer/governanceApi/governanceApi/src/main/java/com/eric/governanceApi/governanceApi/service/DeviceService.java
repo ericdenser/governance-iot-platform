@@ -104,6 +104,7 @@ public class DeviceService {
                 row.health(),
                 row.healthReason(),
                 row.chip(),
+                row.hardwareModel(),
                 row.macAddress(),
                 row.firmwareId(),
                 row.firmwareName(),

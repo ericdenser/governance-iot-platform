@@ -147,6 +147,8 @@ public class CommandsService {
                 record.setPayload(payloadStr);
                 record.setBatch(batch);
                 device.addCommandRecord(record);
+                // persisted on its own: a cascade from the device would leave this instance untracked
+                record = commandRecordRepository.save(record);
                 device.setStatus(DeviceStatus.COMMAND_PENDING);
                 activeDevs.add(devId);
                 pendingByDeviceId.put(devId, record);

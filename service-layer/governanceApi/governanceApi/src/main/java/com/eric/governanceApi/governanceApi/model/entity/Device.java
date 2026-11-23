@@ -90,6 +90,10 @@ public class Device {
     @Column(nullable = false, length = 20)
     private TargetChip chip = TargetChip.ESP32_S3;
 
+    // Board name reported by the device at activation; null when it does not report one
+    @Column(name = "hardware_model", length = 64)
+    private String hardwareModel;
+
     // Sub UUID of the operator who generated the flash package that provisioned this device. 
     @Column(name = "issued_by_actor_id", length = 36)
     private String issuedByActorId;

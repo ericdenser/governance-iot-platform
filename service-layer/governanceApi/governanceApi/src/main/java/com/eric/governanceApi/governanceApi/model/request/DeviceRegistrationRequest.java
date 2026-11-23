@@ -19,4 +19,8 @@ public class DeviceRegistrationRequest {
     @Pattern(regexp = ValidationPatterns.PROVISIONING_TOKEN_REGEX,
              message = "provisioningToken " + ValidationPatterns.PROVISIONING_TOKEN_MESSAGE)
     private String provisioningToken;
+
+    @Size(max = 64)
+    @Pattern(regexp = "^[\\p{Alnum} ._()+/-]*$", message = "hardwareModel tem caracteres inválidos")
+    private String hardwareModel;
 }

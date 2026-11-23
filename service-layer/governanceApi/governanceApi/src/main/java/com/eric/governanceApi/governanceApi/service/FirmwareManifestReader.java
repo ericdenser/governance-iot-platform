@@ -12,7 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
-// Reads the GOV_SENSOR_INFO strings (sensors, pins, metrics) compiled into the firmware .bin
+// Reads the GOVSENSOR:{json} strings (sensors, pins, metrics) found in the firmware file
 @Slf4j
 public final class FirmwareManifestReader {
 
@@ -31,7 +31,8 @@ public final class FirmwareManifestReader {
         for (int i = indexOf(bin, 0); i >= 0; i = indexOf(bin, i + 1)) {
             int start = i + MARKER.length;
             int end = start;
-            while (end < bin.length && bin[end] != 0 && end - start < MAX_JSON_BYTES) end++;
+            // a script declares it in a comment line, so the line end closes it as well
+            while (end < bin.length && bin[end] != 0 && bin[end] != '\n' && end - start < MAX_JSON_BYTES) end++;
             String json = new String(bin, start, end - start, StandardCharsets.UTF_8);
 
             SensorInfo info = parse(json);

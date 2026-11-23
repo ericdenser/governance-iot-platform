@@ -49,6 +49,19 @@ public class FlashPackageService {
     @Value("${provisioning.nvs-partition-size:0x5000}")
     private String nvsPartitionSize;
 
+    // Addresses a Linux device uses to reach the platform, written into its config file
+    @Value("${provisioning.linux.mqtt-uri:}")
+    private String linuxMqttUri;
+
+    @Value("${provisioning.linux.keycloak-url:}")
+    private String linuxKeycloakUrl;
+
+    @Value("${provisioning.linux.keycloak-realm:}")
+    private String linuxKeycloakRealm;
+
+    @Value("${provisioning.linux.api-url:}")
+    private String linuxApiUrl;
+
     private final DeviceProvisioningService provisioningService;
     private final FirmwareVersionRepository firmwareVersionRepository;
     private final FirmwareStorageService storageService;
@@ -75,6 +88,8 @@ public class FlashPackageService {
                 throw new IllegalArgumentException("ESP8266 não tem captive portal: informe o WiFi.");
             }
 
+            if (chip.isLinux()) requireLinuxEndpoints();
+
             FirmwareVersion firmware = resolveProvisioningFirmware(chip);
             Path firmwarePath   = fetchFirmware(firmware, tempDir);
             String firmwareLabel = firmwarePath.getFileName().toString();
@@ -87,9 +102,14 @@ public class FlashPackageService {
             log.info("Generating {} flash package for device '{}', token={}", chip, request.deviceName(), token.getToken());
 
             try {
-                byte[] zip = chip == TargetChip.ESP8266
-                    ? buildEsp8266Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir)
-                    : buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
+                byte[] zip;
+                if (chip.isLinux()) {
+                    zip = buildLinuxPackage(request, token.getToken(), deviceId, firmware, firmwarePath, tempDir);
+                } else if (chip == TargetChip.ESP8266) {
+                    zip = buildEsp8266Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
+                } else {
+                    zip = buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
+                }
 
                 log.info("Package generated for '{}' — firmware='{}'", request.deviceName(), firmwareLabel);
                 return new GeneratedPackage(zip, deviceId);
@@ -156,6 +176,128 @@ public class FlashPackageService {
                 new ZipItem(firmwarePath, firmwareLabel),
                 new ZipItem(fsPath,       "littlefs.bin")),
             buildEsp8266Readme(request.deviceName(), token, firmwareLabel));
+    }
+
+    private void requireLinuxEndpoints() {
+        if (linuxMqttUri.isBlank() || linuxKeycloakUrl.isBlank() || linuxKeycloakRealm.isBlank() || linuxApiUrl.isBlank()) {
+            throw new IllegalArgumentException(
+                "Endereços para dispositivos Linux não configurados no servidor "
+                + "(DEVICE_MQTT_URI, DEVICE_KEYCLOAK_URL, DEVICE_KEYCLOAK_REALM, DEVICE_API_URL).");
+        }
+    }
+
+    // Linux has no flash: the package is the agent binary plus an installer that registers the service
+    private byte[] buildLinuxPackage(GenerateFlashPackageRequest request, String token, String deviceId,
+                                     FirmwareVersion firmware, Path firmwarePath, Path tempDir) throws IOException {
+        Path configPath  = tempDir.resolve("config");
+        Path installPath = tempDir.resolve("install.sh");
+        Path unitPath    = tempDir.resolve("governance.service");
+
+        Files.writeString(configPath, """
+                # Governance IoT - device configuration
+                mqtt_broker_uri = %s
+                keycloak_url    = %s
+                keycloak_realm  = %s
+                api_url         = %s
+
+                # How the application delivered by the platform is started ({app} = the file)
+                # app_cmd = python3 -u {app}
+                """.formatted(linuxMqttUri, linuxKeycloakUrl, linuxKeycloakRealm, linuxApiUrl));
+
+        Files.writeString(unitPath, """
+                [Unit]
+                Description=Governance IoT device agent
+                After=network-online.target
+                Wants=network-online.target
+
+                [Service]
+                User=governance
+                Environment=GOV_HOME=/var/lib/governance
+                ExecStart=/usr/local/bin/gov-linux
+                Restart=always
+                RestartSec=5
+                NoNewPrivileges=true
+                ProtectSystem=full
+                ProtectHome=true
+                PrivateTmp=true
+
+                [Install]
+                WantedBy=multi-user.target
+                """);
+
+        Files.writeString(installPath, """
+                #!/bin/sh
+                set -e
+
+                if [ "$(id -u)" != "0" ]; then
+                    echo "Execute com sudo: sudo sh install.sh"
+                    exit 1
+                fi
+                if [ "$(uname -m)" != "aarch64" ]; then
+                    echo "Este pacote e para Linux ARM64 (aarch64). Este sistema e $(uname -m)."
+                    exit 1
+                fi
+
+                HERE=$(cd "$(dirname "$0")" && pwd)
+                GOV_HOME=/var/lib/governance
+
+                apt-get update
+                apt-get install -y libmosquitto1 libcjson1 python3
+                apt-get install -y libcurl4 || apt-get install -y libcurl4t64
+
+                id governance >/dev/null 2>&1 || useradd --system --home-dir "$GOV_HOME" --shell /usr/sbin/nologin governance
+                for g in gpio i2c spi dialout; do
+                    if getent group "$g" >/dev/null; then usermod -aG "$g" governance; fi
+                done
+
+                systemctl stop governance 2>/dev/null || true
+                # a new package is a new device: state of an earlier install would keep the old identity
+                rm -rf /var/lib/governance
+                install -d -o governance -g governance -m 750 "$GOV_HOME"
+                install -m 755 "$HERE/gov-linux" /usr/local/bin/gov-linux
+                install -o governance -g governance -m 640 "$HERE/config" "$GOV_HOME/config"
+
+                as_gov() { runuser -u governance -- env GOV_HOME="$GOV_HOME" /usr/local/bin/gov-linux set "$@"; }
+                as_gov crypto_store device_id  "%s"
+                as_gov crypto_store prov_token "%s"
+                as_gov main_store   fw_version "%s"
+
+                install -m 644 "$HERE/governance.service" /etc/systemd/system/governance.service
+                systemctl daemon-reload
+                systemctl enable --now governance
+
+                echo "Instalado. Acompanhe com: journalctl -u governance -f"
+                """.formatted(deviceId, token, firmware.getVersion()));
+
+        return buildZip(List.of(
+                new ZipItem(firmwarePath, "gov-linux"),
+                new ZipItem(configPath,   "config"),
+                new ZipItem(unitPath,     "governance.service"),
+                new ZipItem(installPath,  "install.sh")),
+            buildLinuxReadme(request.deviceName()));
+    }
+
+    private String buildLinuxReadme(String deviceName) {
+        return """
+                Pacote de instalacao (Linux ARM64) — %s
+                ==========================================
+                Requisitos: Raspberry Pi OS / Debian 64 bits, internet e sudo.
+
+                No dispositivo, dentro desta pasta:
+
+                  sudo sh install.sh
+
+                O instalador:
+                  1. Instala as bibliotecas necessarias (apt)
+                  2. Cria o usuario "governance" e a pasta /var/lib/governance
+                  3. Instala o agente em /usr/local/bin/gov-linux
+                  4. Registra e inicia o servico "governance"
+
+                Na primeira subida o dispositivo se registra na plataforma e fica ativo,
+                aguardando a aplicacao enviada por atualizacao (OTA).
+
+                Logs: journalctl -u governance -f
+                """.formatted(deviceName);
     }
 
     private FirmwareVersion resolveProvisioningFirmware(TargetChip chip) {

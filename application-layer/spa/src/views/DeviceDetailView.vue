@@ -18,7 +18,7 @@ import { useLiveStateStore } from '@/stores/liveState'
 import { confirm } from '@/composables/useConfirm'
 import { toast } from '@/composables/useToast'
 import { errorMessage } from '@/utils/errors'
-import { chipLabel } from '@/utils/chips'
+import { hardwareLabel } from '@/utils/chips'
 import type {
   DeviceDetailDTO,
   DeviceStatus,
@@ -154,7 +154,7 @@ onMounted(async () => {
             <StatusLabel v-if="liveStatus" kind="device" :code="liveStatus" />
             <StatusLabel v-if="liveHealth === 'WARNING'" kind="health" code="WARNING"
                          :label="liveHealthReason ? `Alerta: ${liveHealthReason}` : undefined" />
-            <span class="hw-tag mono" title="Hardware">{{ chipLabel(device.chip) }}</span>
+            <span class="hw-tag mono" title="Hardware">{{ hardwareLabel(device.chip, device.hardwareModel) }}</span>
             <span class="mono text-muted text-sm">{{ device.deviceId }}</span>
           </div>
         </div>
@@ -176,7 +176,7 @@ onMounted(async () => {
       <!-- INFO -->
       <AppCard v-if="tab === 'info'">
         <div class="info-grid">
-          <div class="info-row"><span class="info-label">Hardware</span><span class="mono">{{ chipLabel(device.chip) }}</span></div>
+          <div class="info-row"><span class="info-label">Hardware</span><span class="mono">{{ hardwareLabel(device.chip, device.hardwareModel) }}</span></div>
           <div class="info-row"><span class="info-label">MAC Address</span><span class="mono">{{ device.macAddress ?? '—' }}</span></div>
           <div class="info-row">
             <span class="info-label">Firmware</span>

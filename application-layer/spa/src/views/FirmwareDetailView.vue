@@ -21,7 +21,7 @@ import type {
 import { errorMessage } from '@/utils/errors'
 import { confirm } from '@/composables/useConfirm'
 import { toast } from '@/composables/useToast'
-import { chipLabel } from '@/utils/chips'
+import { chipInfo, chipLabel } from '@/utils/chips'
 import { absoluteTime, formatBytes } from '@/utils/format'
 
 const authStore = useAuthStore()
@@ -266,7 +266,7 @@ onMounted(async () => {
         </AppCard>
       </section>
 
-      <input ref="reuploadInput" type="file" accept=".bin" style="display:none" @change="onReuploadFile" />
+      <input ref="reuploadInput" type="file" :accept="chipInfo(firmware?.targetChip).fileAccept || undefined" style="display:none" @change="onReuploadFile" />
     </div>
 
     <VersionDetailModal v-if="detailSummary"
@@ -281,7 +281,7 @@ onMounted(async () => {
       @reupload="openReupload(detailSummary)" />
 
     <VersionUploadModal v-if="showUpload && firmware"
-      :firmware-id="firmwareId" :firmware-name="firmware.firmwareName"
+      :firmware-id="firmwareId" :firmware-name="firmware.firmwareName" :target-chip="firmware.targetChip"
       @close="showUpload = false" @uploaded="onUploaded" />
 
     <VersionDeployModal v-if="deployTarget"

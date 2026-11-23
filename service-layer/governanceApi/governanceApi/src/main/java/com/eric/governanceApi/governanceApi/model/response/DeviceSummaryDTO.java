@@ -13,6 +13,7 @@ public record DeviceSummaryDTO(
     DeviceHealth health,
     String healthReason,
     TargetChip chip,
+    String hardwareModel,
     String macAddress,
 
     // contexto do firmware

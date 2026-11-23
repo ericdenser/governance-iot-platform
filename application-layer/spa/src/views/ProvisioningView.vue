@@ -15,7 +15,7 @@ import { errorMessage, errorMessageFromBlob } from '@/utils/errors'
 import { toast } from '@/composables/useToast'
 import { confirm } from '@/composables/useConfirm'
 import { absoluteTime } from '@/utils/format'
-import { chipLabel, chipOf } from '@/utils/chips'
+import { chipInfo, chipLabel, chipOf } from '@/utils/chips'
 import { copyText } from '@/utils/clipboard'
 import type {
   DeviceGroupResponseDTO,
@@ -41,6 +41,7 @@ const provisioningFirmware = computed(() =>
   firmwares.value.find(fw => fw.provisioningFirmware && chipOf(fw.targetChip) === chip.value) ?? null
 )
 const firmwareDeprecated = computed(() => provisioningFirmware.value?.latestVersion?.status === 'DEPRECATED')
+const needsWifi = computed(() => chipInfo(chip.value).wifiInPackage)
 const firmwareReady = computed(() => !!provisioningFirmware.value?.latestVersion && !firmwareDeprecated.value)
 
 // Backend already limits the list to the caller's MEMBER/OWNER groups
@@ -81,7 +82,11 @@ const pollCreated = async () => {
 
 const generate = async () => {
   const { deviceName, wifiSsid, wifiPass, groupId } = form.value
-  if (!deviceName.trim() || !wifiSsid.trim() || !wifiPass.trim()) {
+  if (!deviceName.trim()) {
+    formError.value = 'Informe o nome do dispositivo.'
+    return
+  }
+  if (needsWifi.value && (!wifiSsid.trim() || !wifiPass.trim())) {
     formError.value = 'Nome, rede e senha do WiFi são obrigatórios.'
     return
   }
@@ -139,6 +144,9 @@ watch(chip, (next) => {
 // ── Flash instructions per chip ──────────────────────────────────────────────
 const flashCommand = computed(() => {
   if (!created.value) return ''
+  if (!chipInfo(created.value.chip).wifiInPackage) {
+    return `unzip ${created.value.filename} -d governance && cd governance && sudo sh install.sh`
+  }
   if (created.value.chip === 'ESP8266') {
     return [
       'python3 -m esptool --chip esp8266 --port <PORTA> --baud 460800 write_flash \\',
@@ -249,7 +257,10 @@ onUnmounted(stopPolling)
               <label class="field-label">Nome do dispositivo
                 <input v-model="form.deviceName" class="field" maxlength="30" placeholder="ex: sensor-armazem-01" :disabled="!firmwareReady" />
               </label>
-              <div class="row">
+              <p v-if="!needsWifi" class="text-muted">
+                O dispositivo usa a rede já configurada no sistema. Ele precisa de internet na instalação.
+              </p>
+              <div v-if="needsWifi" class="row">
                 <label class="field-label">Rede WiFi
                   <input v-model="form.wifiSsid" class="field" autocomplete="off" :disabled="!firmwareReady" />
                 </label>
@@ -284,8 +295,14 @@ onUnmounted(stopPolling)
               <span class="mono text-muted">{{ created.filename }}</span>
             </li>
             <li class="step" :class="{ done: createdStatus !== 'PENDING' }">
-              <span class="step-title">Gravar no {{ chipLabel(created.chip) }}</span>
-              <span class="text-muted">Descompacte o ZIP e rode na pasta dele (o nome do firmware está no README):</span>
+              <template v-if="chipInfo(created.chip).wifiInPackage">
+                <span class="step-title">Gravar no {{ chipLabel(created.chip) }}</span>
+                <span class="text-muted">Descompacte o ZIP e rode na pasta dele (o nome do firmware está no README):</span>
+              </template>
+              <template v-else>
+                <span class="step-title">Instalar no dispositivo</span>
+                <span class="text-muted">Copie o ZIP para o dispositivo e rode na pasta onde ele está:</span>
+              </template>
               <div class="command">
                 <pre>{{ flashCommand }}</pre>
                 <button type="button" class="copy-btn" @click="copyCommand">Copiar</button>
@@ -331,7 +348,7 @@ onUnmounted(stopPolling)
                 </td>
               </tr>
               <tr v-if="!pending.length">
-                <td colspan="7"><EmptyState compact title="Nenhum dispositivo aguardando ativação" hint="Depois de gerar o pacote e gravar o ESP, ele aparece aqui até ligar e se ativar." /></td>
+                <td colspan="7"><EmptyState compact title="Nenhum dispositivo aguardando ativação" hint="Depois de gerar o pacote e gravar ou instalar no dispositivo, ele aparece aqui até ligar e se ativar." /></td>
               </tr>
             </tbody>
           </table>

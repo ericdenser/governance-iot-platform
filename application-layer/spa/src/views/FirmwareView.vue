@@ -23,7 +23,7 @@ import type {
 import { errorMessage } from '@/utils/errors'
 import { toast } from '@/composables/useToast'
 import { absoluteTime } from '@/utils/format'
-import { chipLabel, chipOf } from '@/utils/chips'
+import { chipInfo, chipLabel, chipOf } from '@/utils/chips'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -245,8 +245,8 @@ onMounted(async () => {
       <template #title>Novo Firmware <span class="title-chip mono">{{ chipLabel(selectedChip) }}</span></template>
 
       <div class="form-group">
-        <label for="firmware-f1">Arquivo .bin</label>
-        <input id="firmware-f1" type="file" accept=".bin" @change="e => createFile = (e.target as HTMLInputElement).files?.[0] ?? null" />
+        <label for="firmware-f1">{{ chipInfo(selectedChip).fileLabel }}</label>
+        <input id="firmware-f1" type="file" :accept="chipInfo(selectedChip).fileAccept || undefined" @change="e => createFile = (e.target as HTMLInputElement).files?.[0] ?? null" />
       </div>
 
       <div class="form-group">

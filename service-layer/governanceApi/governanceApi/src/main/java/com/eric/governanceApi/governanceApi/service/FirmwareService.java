@@ -49,6 +49,7 @@ import com.eric.governanceApi.governanceApi.model.response.FirmwareResponseDTO;
 import com.eric.governanceApi.governanceApi.model.response.FirmwareVersionResponseDTO;
 import com.eric.governanceApi.governanceApi.model.response.FirmwareVersionSummaryDTO;
 import com.eric.governanceApi.governanceApi.repository.CommandBatchRepository;
+import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
 import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.repository.FirmwareRepository;
 import com.eric.governanceApi.governanceApi.repository.FirmwareVersionRepository;
@@ -71,6 +72,7 @@ public class FirmwareService {
     private final UserGroupAssignmentRepository assignmentRepository;
     private final FirmwareStorageService storageService;
     private final CommandBatchRepository commandBatchRepository;
+    private final CommandRecordRepository commandRecordRepository;
     private final SensorService sensorService;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -96,7 +98,9 @@ public class FirmwareService {
                            SensorRepository sensorRepository,
                            UserGroupAssignmentRepository assignmentRepository, FirmwareStorageService storageService,
                            CommandBatchRepository commandBatchRepository,
+                           CommandRecordRepository commandRecordRepository,
                            SensorService sensorService) {
+        this.commandRecordRepository = commandRecordRepository;
         this.sensorService = sensorService;
         this.firmwareRepository = firmwareRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
@@ -122,7 +126,7 @@ public class FirmwareService {
                 "Já existe um firmware chamado '" + requestDTO.firmwareName() + "' neste escopo.");
         }
 
-        validateBinary(file);
+        validateBinary(file, TargetChip.orDefault(requestDTO.targetChip()));
         String sha256 = computeSha256(file);
         String filename = persistBinary(file, requestDTO.initialVersion(), sha256);
 
@@ -171,7 +175,7 @@ public class FirmwareService {
                 "Firmware '" + fw.getFirmwareName() + "' já possui versão v" + requestDTO.version() + ".");
         }
 
-        validateBinary(file);
+        validateBinary(file, fw.getTargetChip());
         String sha256 = computeSha256(file);
         String filename = persistBinary(file, requestDTO.version(), sha256);
 
@@ -320,10 +324,12 @@ public class FirmwareService {
                     record.setTargetVersionId(v.getFirmwareVersionId());
                     record.setBatch(batch);
                     device.addCommandRecord(record);
+                    // persisted on its own: a cascade from the device would leave this instance untracked
+                    CommandRecord tracked = commandRecordRepository.save(record);
                     device.setAttemptedFirmwareVersion(v);  // marca OTA em andamento
                     device.setStatus(DeviceStatus.COMMAND_PENDING);
                     activeDevs.add(devId);
-                    pendingByDeviceId.put(devId, record);
+                    pendingByDeviceId.put(devId, tracked);
                     log.info("Device de ID {} válido, status alterado para COMMAND_PENDING", devId);
                     deviceRepository.save(device);
                 }, () -> {
@@ -407,7 +413,7 @@ public class FirmwareService {
                 "Reenvio de binário só é permitido para versões CORRUPTED (status atual: " + v.getStatus() + ").");
         }
 
-        validateBinary(file);
+        validateBinary(file, v.getFirmware().getTargetChip());
         String sha256 = computeSha256(file);
         if (!sha256.equals(v.getSha256())) {
             throw new IllegalArgumentException(
@@ -551,7 +557,8 @@ public class FirmwareService {
         firmwareRepository.findByProvisioningFirmwareTrueAndTargetChip(fw.getTargetChip()).ifPresent(current -> {
             if (!current.getFirmwareId().equals(fw.getFirmwareId())) {
                 current.setProvisioningFirmware(false);
-                firmwareRepository.save(current);
+                // flushed now: the unique index allows one provisioning firmware per hardware at any moment
+                firmwareRepository.saveAndFlush(current);
             }
         });
 
@@ -822,11 +829,16 @@ public class FirmwareService {
         }
     }
 
-    private void validateBinary(MultipartFile file) throws IOException {
+    private void validateBinary(MultipartFile file, TargetChip chip) throws IOException {
 
         if (file.isEmpty()) {
             log.warn("Arquivo vazio.");
             throw new IllegalArgumentException("Arquivo vazio.");
+        }
+
+        if (chip.isLinux()) {
+            validateLinuxFile(file);
+            return;
         }
 
         String name = file.getOriginalFilename();
@@ -860,6 +872,27 @@ public class FirmwareService {
             log.warn("Magic byte 0x{} inválido. Esperado: 0xE9.", String.format("%02X", header[0] & 0xFF));
             throw new IllegalArgumentException(String.format(
                 "Magic byte 0x%02X inválido. Esperado: 0xE9.", header[0] & 0xFF));
+        }
+    }
+
+    // Linux firmware is one file: an ELF for the board architecture, a script or a Python zipapp
+    private void validateLinuxFile(MultipartFile file) throws IOException {
+        long maxBytes = (long) maxSizeMb * 1024 * 1024;
+        if (file.getSize() > maxBytes) {
+            throw new IllegalArgumentException(String.format(
+                "Excede %dMB. Recebido: %d bytes.", maxSizeMb, file.getSize()));
+        }
+
+        byte[] header = new byte[20];
+        int read;
+        try (InputStream is = file.getInputStream()) {
+            read = is.readNBytes(header, 0, header.length);
+        }
+
+        String problem = LinuxFirmwareFormat.check(header, read);
+        if (problem != null) {
+            log.warn("Arquivo Linux recusado: {}", problem);
+            throw new IllegalArgumentException(problem);
         }
     }
 

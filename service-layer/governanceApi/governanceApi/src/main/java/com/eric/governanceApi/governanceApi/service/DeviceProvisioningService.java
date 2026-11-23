@@ -228,6 +228,9 @@ public class DeviceProvisioningService {
         CreatedKeycloakClient created = keycloakDeviceClientService.createClient(device.getDeviceId());
         device.setDeviceId(request.getDeviceId());
         device.setMacAddress(request.getMacAddress());
+        if (request.getHardwareModel() != null && !request.getHardwareModel().isBlank()) {
+            device.setHardwareModel(request.getHardwareModel().trim());
+        }
         device.setKeycloakInternalId(created.internalId());
         device.setStatus(DeviceStatus.PROVISIONING);
         device.setLastSeen(Instant.now());

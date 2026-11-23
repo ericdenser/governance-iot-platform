@@ -12,7 +12,7 @@ import { useDebouncedRef } from '@/composables/useDebouncedRef'
 import StatusLabel from '@/components/StatusLabel.vue'
 import { connState, type ConnState } from '@/utils/connection'
 import { absoluteTime, relativeTime } from '@/utils/format'
-import { chipLabel } from '@/utils/chips'
+import { hardwareLabel } from '@/utils/chips'
 import type { DeviceHealth, DeviceSummaryDTO } from '@/types/models'
 
 // ── Connection state (client-side, so pelo lastSeen) ─────────────────────
@@ -266,7 +266,7 @@ onMounted(load)
           <div class="card-title-block">
             <h3 class="card-title">{{ d.name }}</h3>
             <p class="card-sub mono">
-              {{ chipLabel(d.chip) }} · {{ d.deviceId.slice(0, 8) }}<span v-if="d.firmwareName"> · {{ d.firmwareName }}</span>
+              {{ hardwareLabel(d.chip, d.hardwareModel) }} · {{ d.deviceId.slice(0, 8) }}<span v-if="d.firmwareName"> · {{ d.firmwareName }}</span>
             </p>
           </div>
           <StatusLabel kind="conn" :code="connStateOf(d)" class="conn" />

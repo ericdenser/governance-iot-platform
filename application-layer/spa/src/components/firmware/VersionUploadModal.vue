@@ -5,11 +5,13 @@ import AppButton from '@/components/AppButton.vue'
 import { firmwareApi } from '@/services/firmware'
 import { sensorsApi } from '@/services/sensors'
 import { errorMessage } from '@/utils/errors'
-import type { SensorResponseDTO, UploadVersionRequest } from '@/types/models'
+import { chipInfo } from '@/utils/chips'
+import type { SensorResponseDTO, TargetChip, UploadVersionRequest } from '@/types/models'
 
 const props = defineProps<{
   firmwareId: string
   firmwareName: string
+  targetChip?: TargetChip | null
 }>()
 
 const emit = defineEmits<{
@@ -64,8 +66,8 @@ onMounted(async () => {
 <template>
   <AppModal size="md" :title="`Nova Versão de ${firmwareName}`" @close="emit('close')">
     <div class="form-group">
-      <label for="firmwaredetail-f1">Arquivo .bin</label>
-      <input id="firmwaredetail-f1" type="file" accept=".bin" @change="e => file = (e.target as HTMLInputElement).files?.[0] ?? null" />
+      <label for="firmwaredetail-f1">{{ chipInfo(props.targetChip).fileLabel }}</label>
+      <input id="firmwaredetail-f1" type="file" :accept="chipInfo(props.targetChip).fileAccept || undefined" @change="e => file = (e.target as HTMLInputElement).files?.[0] ?? null" />
     </div>
 
     <div class="form-group">

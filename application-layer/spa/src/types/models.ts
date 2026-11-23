@@ -23,7 +23,7 @@ export type CommandStatus =
 export type CommandAggregateStatus = 'IN_PROGRESS' | 'SUCCESS' | 'PARTIAL' | 'FAILED'
 export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK'
 // Chip alvo de firmware/device (capacidades em utils/chips.ts)
-export type TargetChip = 'ESP32_S3' | 'ESP8266'
+export type TargetChip = 'ESP32_S3' | 'ESP8266' | 'LINUX_ARM64'
 export type ErrorStatus = 'PENDING' | 'FIXED' | 'RETRY_FAILED' | 'NOT_FIXABLE'
 export type GroupRole = 'VIEWER' | 'MEMBER' | 'OWNER'
 export type DeviceError =
@@ -149,6 +149,7 @@ export interface DeviceSummaryDTO {
   health: DeviceHealth
   healthReason: string | null
   chip: TargetChip
+  hardwareModel: string | null
   macAddress: string | null
   firmwareId: string | null
   firmwareName: string | null
@@ -173,6 +174,7 @@ export interface DeviceDetailDTO {
   health: DeviceHealth
   healthReason: string | null
   chip: TargetChip
+  hardwareModel: string | null
   macAddress: string | null
   createdAt: string
   lastSeen: string | null

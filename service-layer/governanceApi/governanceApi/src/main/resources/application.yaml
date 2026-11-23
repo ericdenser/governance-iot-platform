@@ -119,6 +119,12 @@ provisioning:
   nvs-script-path: ${NVS_SCRIPT_PATH}
   nvs-partition-size: "0x5000"
   token-ttl-seconds: 86400
+  # Public addresses written into the Linux install package
+  linux:
+    mqtt-uri: ${DEVICE_MQTT_URI:}
+    keycloak-url: ${DEVICE_KEYCLOAK_URL:}
+    keycloak-realm: ${DEVICE_KEYCLOAK_REALM:}
+    api-url: ${DEVICE_API_URL:}
   # Intervalo em ms para o job de limpeza de devices fantasma (padrão: 5 min)
   cleanup-interval-ms: 300000
 
