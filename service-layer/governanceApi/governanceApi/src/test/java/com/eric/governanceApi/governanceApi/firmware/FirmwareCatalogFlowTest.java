@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verify;
 
 import java.util.List;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
@@ -113,7 +112,6 @@ class FirmwareCatalogFlowTest extends FlowTest {
     }
 
     @Test
-    @Disabled("known bug: the new firmware is marked before the old one is unmarked, and the unique index refuses it")
     void choosingAnotherProvisioningFirmwareUnmarksThePreviousOne() {
         Firmware current = firmware("prov-old", TargetChip.ESP32_S3, null);
         current.setProvisioningFirmware(true);

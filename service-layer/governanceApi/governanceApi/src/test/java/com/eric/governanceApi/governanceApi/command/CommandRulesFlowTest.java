@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
@@ -16,11 +17,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
 import com.eric.governanceApi.governanceApi.enums.GroupRole;
 import com.eric.governanceApi.governanceApi.enums.TargetChip;
+import com.eric.governanceApi.governanceApi.enums.status.CommandStatus;
 import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
 import com.eric.governanceApi.governanceApi.model.entity.Device;
 import com.eric.governanceApi.governanceApi.model.entity.DeviceGroup;
 import com.eric.governanceApi.governanceApi.model.request.CommandRequest;
+import com.eric.governanceApi.governanceApi.model.response.AgentBroadcastResultDTO;
 import com.eric.governanceApi.governanceApi.model.response.CommandResultResponseDTO;
+import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
 import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.service.CommandsService;
 import com.eric.governanceApi.governanceApi.support.FlowTest;
@@ -31,6 +35,7 @@ class CommandRulesFlowTest extends FlowTest {
 
     @Autowired CommandsService commands;
     @Autowired DeviceRepository devices;
+    @Autowired CommandRecordRepository records;
 
     private Device activeDevice(String name) {
         return device(name, DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
@@ -103,6 +108,19 @@ class CommandRulesFlowTest extends FlowTest {
         TestAuth.user("viewer-1");
 
         assertThrows(SecurityException.class, () -> send(DeviceCommands.REBOOT, null, target));
+    }
+
+    @Test
+    void whenTheBrokerPublishFailsTheCommandIsRecordedAndTheDeviceFreed() throws Exception {
+        Device target = activeDevice("a");
+        when(agent.broadcastCommands(any(), any(), any())).thenAnswer(call ->
+            new AgentBroadcastResultDTO(List.of(), call.getArgument(2)));
+
+        send(DeviceCommands.REBOOT, null, target);
+        sync();
+
+        assertEquals(DeviceStatus.ACTIVE, devices.findByDeviceId(target.getDeviceId()).orElseThrow().getStatus());
+        assertEquals(CommandStatus.PUBLISH_FAILED, records.findAll().get(0).getStatus());
     }
 
     @Test

@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -154,7 +153,6 @@ class FirmwareDeployFlowTest extends FlowTest {
     }
 
     @Test
-    @Disabled("known bug: the record stays PENDING in the database until the timeout job (see deploy())")
     void whenTheBrokerPublishFailsTheCommandIsRecordedAsPublishFailed() throws Exception {
         Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
         brokerRefusesEverything();
