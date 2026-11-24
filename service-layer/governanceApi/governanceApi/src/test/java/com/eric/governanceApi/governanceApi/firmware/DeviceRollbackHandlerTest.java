@@ -13,17 +13,17 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.EventRegistry;
-import com.eric.governanceApi.governanceApi.model.entity.Firmware;
-import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
-import com.eric.governanceApi.governanceApi.model.request.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.model.request.DeviceInfoDTO;
-import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.repository.EventRegistryRepository;
-import com.eric.governanceApi.governanceApi.service.EventHandlers.DeviceRollbackHandler;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
+import com.eric.governanceApi.governanceApi.firmware.domain.Firmware;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceInfoDTO;
+import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
+import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
+import com.eric.governanceApi.governanceApi.event.handler.DeviceRollbackHandler;
 
 class DeviceRollbackHandlerTest {
 

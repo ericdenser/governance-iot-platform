@@ -22,19 +22,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.eric.governanceApi.governanceApi.enums.TargetChip;
-import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
-import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.exceptions.ResourceNotFoundException;
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
-import com.eric.governanceApi.governanceApi.model.entity.ProvisioningToken;
-import com.eric.governanceApi.governanceApi.model.request.GenerateFlashPackageRequest;
-import com.eric.governanceApi.governanceApi.repository.FirmwareVersionRepository;
-import com.eric.governanceApi.governanceApi.service.DeviceProvisioningService;
-import com.eric.governanceApi.governanceApi.service.FirmwareStorageService;
-import com.eric.governanceApi.governanceApi.service.FlashPackageService;
-import com.eric.governanceApi.governanceApi.service.FlashPackageService.GeneratedPackage;
+import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
+import com.eric.governanceApi.governanceApi.device.dto.GenerateFlashPackageRequest;
+import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.device.service.DeviceProvisioningService;
+import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
+import com.eric.governanceApi.governanceApi.device.service.FlashPackageService;
+import com.eric.governanceApi.governanceApi.device.service.FlashPackageService.GeneratedPackage;
 import com.eric.governanceApi.governanceApi.support.Build;
 
 // The zip a Linux device is installed from

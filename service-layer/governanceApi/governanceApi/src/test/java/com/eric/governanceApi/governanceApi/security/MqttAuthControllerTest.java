@@ -13,7 +13,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
-import com.eric.governanceApi.governanceApi.controller.MqttAuthController;
+import com.eric.governanceApi.governanceApi.device.web.MqttAuthController;
 
 // What the broker asks before letting a client connect, publish or subscribe
 class MqttAuthControllerTest {

@@ -15,22 +15,22 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
-import com.eric.governanceApi.governanceApi.enums.DeviceError;
-import com.eric.governanceApi.governanceApi.enums.status.CommandStatus;
-import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
-import com.eric.governanceApi.governanceApi.enums.status.ErrorStatus;
-import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.model.entity.CommandRecord;
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.ErrorRecord;
-import com.eric.governanceApi.governanceApi.model.request.DeviceErrorDTO;
-import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.repository.ErrorRecordRepository;
-import com.eric.governanceApi.governanceApi.service.ErrorDispatcherService;
-import com.eric.governanceApi.governanceApi.service.ErrorHandlers.ErrorOtaFailedHandler;
-import com.eric.governanceApi.governanceApi.service.ErrorHandlers.ErrorRollbackFailedHandler;
+import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
+import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
+import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
+import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
+import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
+import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
+import com.eric.governanceApi.governanceApi.error.service.ErrorDispatcherService;
+import com.eric.governanceApi.governanceApi.error.handler.ErrorOtaFailedHandler;
+import com.eric.governanceApi.governanceApi.error.handler.ErrorRollbackFailedHandler;
 import com.eric.governanceApi.governanceApi.support.Build;
 
 class DeviceErrorHandlingTest {

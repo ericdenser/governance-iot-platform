@@ -19,16 +19,16 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.EventRegistry;
-import com.eric.governanceApi.governanceApi.model.entity.Sensor;
-import com.eric.governanceApi.governanceApi.model.request.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.model.request.DeviceInfoDTO;
-import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.repository.EventRegistryRepository;
-import com.eric.governanceApi.governanceApi.repository.SensorRepository;
-import com.eric.governanceApi.governanceApi.service.SensorService;
-import com.eric.governanceApi.governanceApi.service.EventHandlers.DeviceSensorStatusHandler;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
+import com.eric.governanceApi.governanceApi.sensor.domain.Sensor;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceInfoDTO;
+import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
+import com.eric.governanceApi.governanceApi.sensor.repository.SensorRepository;
+import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
+import com.eric.governanceApi.governanceApi.event.handler.DeviceSensorStatusHandler;
 
 class SensorCatalogTest {
 

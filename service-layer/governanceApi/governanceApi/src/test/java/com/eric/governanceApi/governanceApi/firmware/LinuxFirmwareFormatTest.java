@@ -9,9 +9,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.eric.governanceApi.governanceApi.service.FirmwareManifestReader;
-import com.eric.governanceApi.governanceApi.service.FirmwareManifestReader.SensorInfo;
-import com.eric.governanceApi.governanceApi.service.LinuxFirmwareFormat;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareManifestReader;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareManifestReader.SensorInfo;
+import com.eric.governanceApi.governanceApi.firmware.service.LinuxFirmwareFormat;
 
 class LinuxFirmwareFormatTest {
 

@@ -13,15 +13,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.eric.governanceApi.governanceApi.enums.DeviceCommands;
-import com.eric.governanceApi.governanceApi.enums.status.CommandStatus;
-import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
-import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.model.entity.CommandRecord;
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
-import com.eric.governanceApi.governanceApi.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.service.CommandTimeoutScheduler;
+import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
+import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
+import com.eric.governanceApi.governanceApi.command.service.CommandTimeoutScheduler;
 import com.eric.governanceApi.governanceApi.support.Build;
 
 class CommandTimeoutSchedulerTest {

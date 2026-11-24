@@ -13,18 +13,18 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
-import com.eric.governanceApi.governanceApi.enums.status.DeviceStatus;
-import com.eric.governanceApi.governanceApi.exceptions.ConflictException;
-import com.eric.governanceApi.governanceApi.exceptions.ResourceNotFoundException;
-import com.eric.governanceApi.governanceApi.model.entity.Device;
-import com.eric.governanceApi.governanceApi.model.entity.ProvisioningToken;
-import com.eric.governanceApi.governanceApi.repository.DeviceGroupMembershipRepository;
-import com.eric.governanceApi.governanceApi.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.repository.ProvisioningTokenRepository;
-import com.eric.governanceApi.governanceApi.service.DeviceRevokeService;
-import com.eric.governanceApi.governanceApi.service.HotStateService;
-import com.eric.governanceApi.governanceApi.service.KeycloakDeviceClientService;
-import com.eric.governanceApi.governanceApi.service.PendingDeviceCleanupScheduler;
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
+import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
+import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
+import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.repository.ProvisioningTokenRepository;
+import com.eric.governanceApi.governanceApi.device.service.DeviceRevokeService;
+import com.eric.governanceApi.governanceApi.live.service.HotStateService;
+import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
+import com.eric.governanceApi.governanceApi.device.service.PendingDeviceCleanupScheduler;
 import com.eric.governanceApi.governanceApi.support.Build;
 
 // Revoking a device and discarding the ones that never activated

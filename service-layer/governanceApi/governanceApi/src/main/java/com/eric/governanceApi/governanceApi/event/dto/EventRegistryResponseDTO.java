@@ -1,0 +1,31 @@
+package com.eric.governanceApi.governanceApi.event.dto;
+
+import java.time.Instant;
+
+import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
+
+public record EventRegistryResponseDTO(
+    String eventId,
+    String eventType,
+    String deviceId,
+    String deviceName,
+    String previousStatus,
+    String newStatus,
+    boolean completed,
+    String resultMessage,
+    Instant occurredAt
+) {
+    public static EventRegistryResponseDTO from(EventRegistry e) {
+        return new EventRegistryResponseDTO(
+            e.getEventId(),
+            e.getEventName(),
+            e.getDevice() != null ? e.getDevice().getDeviceId() : null,
+            e.getDevice() != null ? e.getDevice().getName() : null,
+            e.getPreviousStatus(),
+            e.getNewStatus(),
+            e.isCompleted(),
+            e.getResultMessage(),
+            e.getOcurredAt()
+        );
+    }
+}

@@ -13,7 +13,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
 import tools.jackson.databind.ObjectMapper;
-import com.eric.governanceApi.governanceApi.config.RoleManager;
+import com.eric.governanceApi.governanceApi.shared.security.RoleManager;
 
 // Checks the real regras-acesso.json: which role reaches which route
 class RoleManagerTest {

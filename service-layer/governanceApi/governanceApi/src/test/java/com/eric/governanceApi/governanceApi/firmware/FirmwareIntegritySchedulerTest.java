@@ -14,12 +14,12 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import com.eric.governanceApi.governanceApi.enums.status.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.model.entity.Firmware;
-import com.eric.governanceApi.governanceApi.model.entity.FirmwareVersion;
-import com.eric.governanceApi.governanceApi.repository.FirmwareVersionRepository;
-import com.eric.governanceApi.governanceApi.service.FirmwareIntegrityScheduler;
-import com.eric.governanceApi.governanceApi.service.FirmwareStorageService;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
+import com.eric.governanceApi.governanceApi.firmware.domain.Firmware;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
+import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareIntegrityScheduler;
+import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 import com.eric.governanceApi.governanceApi.support.Build;
 
 class FirmwareIntegritySchedulerTest {

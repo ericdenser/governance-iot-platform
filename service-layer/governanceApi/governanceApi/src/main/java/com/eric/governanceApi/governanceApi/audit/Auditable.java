@@ -5,7 +5,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-import com.eric.governanceApi.governanceApi.enums.AuditAction;
+import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

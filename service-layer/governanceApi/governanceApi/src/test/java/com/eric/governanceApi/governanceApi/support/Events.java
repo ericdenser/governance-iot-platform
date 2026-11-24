@@ -3,8 +3,8 @@ package com.eric.governanceApi.governanceApi.support;
 import java.time.Instant;
 import java.util.Map;
 
-import com.eric.governanceApi.governanceApi.model.request.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.model.request.DeviceInfoDTO;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceInfoDTO;
 
 // Builders for the events the event-handler service posts to the API
 public final class Events {

@@ -13,9 +13,9 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import com.eric.governanceApi.governanceApi.model.entity.FirmwareSensorConfig;
-import com.eric.governanceApi.governanceApi.service.FirmwareManifestReader;
-import com.eric.governanceApi.governanceApi.service.FirmwareManifestReader.SensorInfo;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareManifestReader;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareManifestReader.SensorInfo;
 
 class FirmwareManifestReaderTest {
 

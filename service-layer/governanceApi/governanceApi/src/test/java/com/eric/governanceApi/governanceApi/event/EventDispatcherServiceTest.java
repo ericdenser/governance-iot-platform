@@ -10,10 +10,10 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.eric.governanceApi.governanceApi.enums.EventType;
-import com.eric.governanceApi.governanceApi.model.request.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.service.EventDispatcherService;
-import com.eric.governanceApi.governanceApi.service.EventHandlers.DeviceEventHandler;
+import com.eric.governanceApi.governanceApi.event.domain.EventType;
+import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
+import com.eric.governanceApi.governanceApi.event.service.EventDispatcherService;
+import com.eric.governanceApi.governanceApi.event.handler.DeviceEventHandler;
 import com.eric.governanceApi.governanceApi.support.Events;
 
 class EventDispatcherServiceTest {
