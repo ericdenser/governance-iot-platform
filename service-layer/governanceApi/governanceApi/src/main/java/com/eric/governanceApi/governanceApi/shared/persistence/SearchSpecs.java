@@ -3,6 +3,9 @@ package com.eric.governanceApi.governanceApi.shared.persistence;
 import java.time.Instant;
 import java.util.Locale;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.eric.governanceApi.governanceApi.group.domain.DeviceGroupMembership;
@@ -19,6 +22,12 @@ import jakarta.persistence.criteria.Subquery;
 public final class SearchSpecs {
 
     private SearchSpecs() {}
+
+    // Keeps the caller's sort, otherwise newest first by this attribute
+    public static Pageable newestFirst(Pageable pageable, String attr) {
+        if (pageable.getSort().isSorted()) return pageable;
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, attr));
+    }
 
     public static <T> Specification<T> all() {
         return (root, query, cb) -> cb.conjunction();

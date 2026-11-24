@@ -5,15 +5,11 @@ import com.eric.governanceApi.governanceApi.live.service.HotStateService;
 
 import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
-import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
-import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
-import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
-import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceIdNameProjection;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceSummaryProjection;
@@ -23,18 +19,15 @@ import com.eric.governanceApi.governanceApi.device.dto.DeviceMapPositionDTO;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceSummaryDTO;
 import com.eric.governanceApi.governanceApi.error.dto.ErrorRecordResponseDTO;
 import com.eric.governanceApi.governanceApi.event.dto.EventRegistryResponseDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepository;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
+import com.eric.governanceApi.governanceApi.command.service.CommandHistory;
 import com.eric.governanceApi.governanceApi.group.service.Groups;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
-import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
-import com.eric.governanceApi.governanceApi.shared.persistence.SearchSpecs;
+import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
+import com.eric.governanceApi.governanceApi.event.service.DeviceEvents;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService.LiveState;
 
 import lombok.extern.slf4j.Slf4j;
 
-import java.time.Instant;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -43,10 +36,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,25 +45,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class DeviceService {
 
     private final DeviceRepository deviceRepository;
-    private final CommandRecordRepository commandRecordRepository;
-    private final ErrorRecordRepository errorRecordRepository;
-    private final EventRegistryRepository eventRegistryRepository;
+    private final CommandHistory commandHistory;
+    private final DeviceErrors deviceErrors;
+    private final DeviceEvents deviceEvents;
     private final Groups groups;
     private final HotStateService hotStateService;
-    private final CommandBatchRepository commandBatchRepository;
 
     public DeviceService(DeviceRepository deviceRepository,
-                         CommandRecordRepository commandRecordRepository,
-                         ErrorRecordRepository errorRecordRepository,
-                         EventRegistryRepository eventRegistryRepository,
-                         Groups groups, HotStateService hotStateService, CommandBatchRepository commandBatchRepository) {
+                         CommandHistory commandHistory,
+                         DeviceErrors deviceErrors,
+                         DeviceEvents deviceEvents,
+                         Groups groups, HotStateService hotStateService) {
         this.deviceRepository = deviceRepository;
-        this.commandRecordRepository = commandRecordRepository;
-        this.errorRecordRepository = errorRecordRepository;
-        this.eventRegistryRepository = eventRegistryRepository;
+        this.commandHistory = commandHistory;
+        this.deviceErrors = deviceErrors;
+        this.deviceEvents = deviceEvents;
         this.groups = groups;
         this.hotStateService = hotStateService;
-        this.commandBatchRepository = commandBatchRepository;
     }
     
     @Transactional(readOnly = true)
@@ -195,8 +183,7 @@ public class DeviceService {
         if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
-        return commandRecordRepository.findByTargetDevice_DeviceId(deviceId, pageable)
-                .map(CommandRecordResponseDTO::from);
+        return commandHistory.of(deviceId, pageable);
     }
 
     @Transactional(readOnly = true)
@@ -206,8 +193,7 @@ public class DeviceService {
         if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
-        return errorRecordRepository.findByDevice_DeviceId(deviceId, pageable)
-                .map(ErrorRecordResponseDTO::from);
+        return deviceErrors.of(deviceId, pageable);
     }
 
     @Transactional(readOnly = true)
@@ -217,47 +203,7 @@ public class DeviceService {
         if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
-        return eventRegistryRepository.findByDevice_DeviceIdOrderByOcurredAtDesc(deviceId, pageable)
-                .map(EventRegistryResponseDTO::from);
-    }
-
-    @Transactional(readOnly = true)
-    // Search on id/device, type and date; non-admins only see devices of their groups
-    public Page<EventRegistryResponseDTO> listAllEvents(String q, String type, Instant from, Instant to, Pageable pageable) {
-        Specification<EventRegistry> spec = Specification.allOf(
-                SearchSpecs.textSearch(q, "eventId", "device.name", "device.deviceId"),
-                SearchSpecs.equal("eventName", type == null || type.isBlank() ? null : type),
-                SearchSpecs.between("ocurredAt", from, to));
-        if (!CurrentUser.isAdmin()) {
-            String actorId = CurrentUser.id();
-            if (actorId == null) return Page.empty(pageable);
-            spec = spec.and(SearchSpecs.deviceInUserGroups(actorId));
-        }
-        return eventRegistryRepository.findAll(spec, newestFirst(pageable, "ocurredAt"))
-                .map(EventRegistryResponseDTO::from);
-    }
-
-    private static Pageable newestFirst(Pageable pageable, String attr) {
-        if (pageable.getSort().isSorted()) return pageable;
-        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, attr));
-    }
-
-    @Transactional(readOnly = true)
-    // Search on id/device/message, error code, status and date; non-admins only see their groups
-    public Page<ErrorRecordResponseDTO> listAllErrors(String q, DeviceError code, ErrorStatus status,
-                                                      Instant from, Instant to, Pageable pageable) {
-        Specification<ErrorRecord> spec = Specification.allOf(
-                SearchSpecs.textSearch(q, "errorId", "message", "device.name", "device.deviceId"),
-                SearchSpecs.equal("error", code),
-                SearchSpecs.equal("status", status),
-                SearchSpecs.between("reportedAt", from, to));
-        if (!CurrentUser.isAdmin()) {
-            String actorId = CurrentUser.id();
-            if (actorId == null) return Page.empty(pageable);
-            spec = spec.and(SearchSpecs.deviceInUserGroups(actorId));
-        }
-        return errorRecordRepository.findAll(spec, newestFirst(pageable, "reportedAt"))
-                .map(ErrorRecordResponseDTO::from);
+        return deviceEvents.of(deviceId, pageable);
     }
 
     @Auditable(action = AuditAction.DEVICE_DELETED, targetType = "DEVICE", targetIdArg = 0)
@@ -279,10 +225,9 @@ public class DeviceService {
 
         Long deviceDbId = device.getId();
         groups.removeDevice(deviceDbId);
-        errorRecordRepository.deleteByDeviceId(deviceDbId);
-        eventRegistryRepository.deleteByDeviceId(deviceDbId);
-        commandRecordRepository.deleteByDeviceId(deviceDbId);
-        int orphanedBatches = commandBatchRepository.deleteOrphanedBatches();
+        deviceErrors.deleteOf(deviceDbId);
+        deviceEvents.deleteOf(deviceDbId);
+        int orphanedBatches = commandHistory.deleteOf(deviceDbId);
 
         deviceRepository.delete(device);
         hotStateService.evict(deviceUUID);

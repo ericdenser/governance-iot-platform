@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -16,6 +17,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.eric.governanceApi.governanceApi.command.service.CommandHistory;
+import com.eric.governanceApi.governanceApi.event.service.DeviceEvents;
+import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
+import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
+import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
+import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
@@ -40,7 +47,7 @@ import com.eric.governanceApi.governanceApi.support.FlowTest;
 import com.eric.governanceApi.governanceApi.support.TestAuth;
 
 // Which devices a user sees, and what deleting a device cleans up
-@Import(DeviceService.class)
+@Import({ DeviceService.class, CommandHistory.class, DeviceEvents.class })
 class DeviceAccessFlowTest extends FlowTest {
 
     @MockitoBean HotStateService hotState;
@@ -49,6 +56,8 @@ class DeviceAccessFlowTest extends FlowTest {
     @Autowired DeviceRepository devices;
     @Autowired FirmwareVersionRepository versions;
     @Autowired CommandBatchRepository batches;
+    @Autowired DeviceEvents deviceEvents;
+    @Autowired DeviceErrors deviceErrors;
 
     @BeforeEach
     void noLiveData() {
@@ -140,5 +149,37 @@ class DeviceAccessFlowTest extends FlowTest {
         FirmwareVersion released = versions.findByFirmwareVersionId(v1.getFirmwareVersionId()).orElseThrow();
         assertEquals(0, released.getDeployCount());
         assertEquals(FirmwareStatus.STAGED, released.getStatus());
+    }
+
+    @Test
+    void eventAndErrorSearchShowAUserOnlyTheirGroupsDevices() {
+        DeviceGroup team = group("team");
+        Device mine = device("mine", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device hidden = device("hidden", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        join(mine, team);
+        assign("viewer-1", team, GroupRole.VIEWER);
+        for (Device d : List.of(mine, hidden)) {
+            EventRegistry event = new EventRegistry();
+            event.setEventName("DEVICE_HEALTH");
+            event.setDevice(d);
+            event.setOcurredAt(Instant.now());
+            em.persist(event);
+            ErrorRecord error = new ErrorRecord();
+            error.setError(DeviceError.NVS_WRITE_FAIL);
+            error.setDevice(d);
+            em.persist(error);
+        }
+        sync();
+        PageRequest page = PageRequest.of(0, 10);
+
+        assertEquals(2, deviceEvents.search(null, "DEVICE_HEALTH", null, null, page).getTotalElements());
+        assertEquals(0, deviceEvents.search(null, "OTHER", null, null, page).getTotalElements());
+        assertEquals(2, deviceErrors.search(null, null, null, null, null, page).getTotalElements());
+
+        TestAuth.user("viewer-1");
+        assertEquals(1, deviceEvents.search(null, null, null, null, page).getTotalElements());
+        assertEquals(1, deviceErrors.search(null, null, null, null, null, page).getTotalElements());
+        assertEquals(1, deviceService.getEvents(mine.getDeviceId(), page).getTotalElements());
+        assertEquals(1, deviceService.getErrors(mine.getDeviceId(), page).getTotalElements());
     }
 }

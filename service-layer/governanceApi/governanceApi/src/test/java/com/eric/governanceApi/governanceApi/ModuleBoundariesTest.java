@@ -20,13 +20,6 @@ class ModuleBoundariesTest {
     private static final Pattern REPOSITORY_IMPORT =
         Pattern.compile("^import com\\.eric\\.governanceApi\\.governanceApi\\.(\\w+)\\.repository\\.", Pattern.MULTILINE);
 
-    // Uses that predate the rule; the list may only shrink
-    private static final Set<String> KNOWN = Set.of(
-        "device/service/DeviceService.java -> command",
-        "device/service/DeviceService.java -> error",
-        "device/service/DeviceService.java -> event"
-    );
-
     private static Set<String> repositoryUsesAcrossModules() throws IOException {
         Set<String> found = new TreeSet<>();
         try (Stream<Path> files = Files.walk(SOURCES)) {
@@ -46,19 +39,9 @@ class ModuleBoundariesTest {
     }
 
     @Test
-    void noNewModuleUsesAnotherModulesRepository() throws IOException {
-        Set<String> unexpected = new TreeSet<>(repositoryUsesAcrossModules());
-        unexpected.removeAll(KNOWN);
+    void noModuleUsesAnotherModulesRepository() throws IOException {
+        Set<String> found = repositoryUsesAcrossModules();
 
-        assertTrue(unexpected.isEmpty(),
-            "Use the other module's public classes instead of its repository: " + unexpected);
-    }
-
-    @Test
-    void theKnownListIsTrimmedWhenAUseIsRemoved() throws IOException {
-        Set<String> gone = new TreeSet<>(KNOWN);
-        gone.removeAll(repositoryUsesAcrossModules());
-
-        assertTrue(gone.isEmpty(), "Remove from KNOWN, these no longer exist: " + gone);
+        assertTrue(found.isEmpty(), "Use the other module's public classes instead of its repository: " + found);
     }
 }

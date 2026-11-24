@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
 import com.eric.governanceApi.governanceApi.shared.web.ApiResponse;
 import com.eric.governanceApi.governanceApi.event.dto.EventRegistryResponseDTO;
-import com.eric.governanceApi.governanceApi.device.service.DeviceService;
+import com.eric.governanceApi.governanceApi.event.service.DeviceEvents;
 import com.eric.governanceApi.governanceApi.event.service.EventDispatcherService;
 
 import java.time.Instant;
@@ -29,11 +29,11 @@ import lombok.extern.slf4j.Slf4j;
 @RequestMapping("/events")
 public class EventController {
     
-    private final DeviceService deviceService;
+    private final DeviceEvents deviceEvents;
     private final EventDispatcherService eventDispatcherService;
 
-    public EventController(EventDispatcherService eventDispatcherService, DeviceService deviceService) {
-        this.deviceService = deviceService;
+    public EventController(EventDispatcherService eventDispatcherService, DeviceEvents deviceEvents) {
+        this.deviceEvents = deviceEvents;
         this.eventDispatcherService = eventDispatcherService;
     }
 
@@ -54,7 +54,7 @@ public class EventController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @PageableDefault(size = 50) Pageable pageable,
             HttpServletRequest httpRequest) {
-        return ResponseEntity.ok(ApiResponse.success(deviceService.listAllEvents(q, type, from, to, pageable), httpRequest.getRequestURI()));
+        return ResponseEntity.ok(ApiResponse.success(deviceEvents.search(q, type, from, to, pageable), httpRequest.getRequestURI()));
     }
 
 

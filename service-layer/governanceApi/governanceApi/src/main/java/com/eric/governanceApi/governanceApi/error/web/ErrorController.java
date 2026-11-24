@@ -14,7 +14,7 @@ import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.shared.web.ApiResponse;
 import com.eric.governanceApi.governanceApi.error.dto.ErrorRecordResponseDTO;
-import com.eric.governanceApi.governanceApi.device.service.DeviceService;
+import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
 
 import java.time.Instant;
 
@@ -33,10 +33,10 @@ import lombok.extern.slf4j.Slf4j;
 @RequestMapping("/error")
 public class ErrorController {
 
-    private final DeviceService deviceService;
+    private final DeviceErrors deviceErrors;
 
-    public ErrorController(DeviceService deviceService) {
-        this.deviceService = deviceService;
+    public ErrorController(DeviceErrors deviceErrors) {
+        this.deviceErrors = deviceErrors;
     }
 
     @GetMapping
@@ -49,7 +49,7 @@ public class ErrorController {
             @PageableDefault(size = 50) Pageable pageable,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(ApiResponse.success(
-                deviceService.listAllErrors(q, code, status, from, to, pageable),
+                deviceErrors.search(q, code, status, from, to, pageable),
                 httpRequest.getRequestURI()
         ));
     }
