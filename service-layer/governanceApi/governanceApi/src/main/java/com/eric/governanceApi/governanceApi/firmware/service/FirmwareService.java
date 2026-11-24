@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.firmware.service;
 
+import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 
@@ -11,9 +12,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -22,7 +20,6 @@ import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
-import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
@@ -44,7 +41,7 @@ import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareRepository;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
 import com.eric.governanceApi.governanceApi.sensor.repository.SensorRepository;
-import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 
 import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -57,7 +54,7 @@ public class FirmwareService {
     private final FirmwareVersionRepository firmwareVersionRepository;
     private final Devices devices;
     private final SensorRepository sensorRepository;
-    private final UserGroupAssignmentRepository assignmentRepository;
+    private final Groups groups;
     private final FirmwareStorageService storageService;
     private final SensorService sensorService;
 
@@ -80,14 +77,14 @@ public class FirmwareService {
                            FirmwareVersionRepository firmwareVersionRepository,
                            Devices devices,
                            SensorRepository sensorRepository,
-                           UserGroupAssignmentRepository assignmentRepository, FirmwareStorageService storageService,
+                           Groups groups, FirmwareStorageService storageService,
                            SensorService sensorService) {
         this.sensorService = sensorService;
         this.firmwareRepository = firmwareRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
         this.devices = devices;
         this.sensorRepository = sensorRepository;
-        this.assignmentRepository = assignmentRepository;
+        this.groups = groups;
         this.storageService = storageService;
     }
 
@@ -145,7 +142,7 @@ public class FirmwareService {
         requireFirmwareManagement(fw);
 
         // Firmware de provisioning: só ADMIN pode subir novas versões
-        if (fw.isProvisioningFirmware() && !isAdmin()) {
+        if (fw.isProvisioningFirmware() && !CurrentUser.isAdmin()) {
             throw new SecurityException("Apenas administradores podem subir versões do firmware de provisionamento.");
         }
 
@@ -382,7 +379,7 @@ public class FirmwareService {
     @Auditable(action = AuditAction.FIRMWARE_SET_PROVISIONING, targetType = "FIRMWARE", targetIdArg = 0)
     @Transactional
     public FirmwareResponseDTO setProvisioningFirmware(String firmwareId) {
-        if (!isAdmin()) {
+        if (!CurrentUser.isAdmin()) {
             throw new SecurityException("Apenas administradores podem definir o firmware de provisionamento.");
         }
 
@@ -465,7 +462,7 @@ public class FirmwareService {
 
     @Transactional(readOnly = true)
     public List<FirmwareResponseDTO> listFirmware() {
-        List<FirmwareListProjection> rows = isAdmin()
+        List<FirmwareListProjection> rows = CurrentUser.isAdmin()
             ? firmwareRepository.findAllRowsAdmin()
             : firmwareRepository.findVisibleRowsByGroup(currentUserGroupIds());
 
@@ -514,7 +511,7 @@ public class FirmwareService {
 
     @Transactional(readOnly = true)
     public List<DeployableVersionProjection> listDeployable() {
-        return isAdmin()
+        return CurrentUser.isAdmin()
             ? firmwareVersionRepository.findAllDeployableAdmin()
             : firmwareVersionRepository.findDeployableByGroups(currentUserGroupIds());
     }
@@ -522,35 +519,16 @@ public class FirmwareService {
 
     // ─── Auth helpers ──────────────────────────────────────────────────────────
 
-    private boolean isAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    }
-
-    private String currentActorId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            return jwt.getSubject();
-        }
-        return null;
-    }
-
     private List<String> currentUserGroupIds() {
-        String uid = currentActorId();
-        if (uid == null) return List.of();
-        return assignmentRepository.findGroupUuidsByKeycloakUserId(uid);
+        return groups.of(CurrentUser.id());
     }
 
     private List<String> currentUserManagementGroupIds() {
-        String uid = currentActorId();
-        if (uid == null) return List.of();
-        return assignmentRepository.findGroupUuidsByKeycloakUserIdAndRoles(
-            uid, List.of(GroupRole.MEMBER, GroupRole.OWNER));
+        return groups.managedBy(CurrentUser.id());
     }
 
     private void requireFirmwareAccess(Firmware fw) {
-        if (isAdmin()) return;
+        if (CurrentUser.isAdmin()) return;
         if (fw.getOwnerGroupId() == null) return; // firmware de plataforma é visível a todos
         List<String> groupIds = currentUserGroupIds();
         if (!groupIds.contains(fw.getOwnerGroupId())) {
@@ -561,20 +539,18 @@ public class FirmwareService {
 
     // Delete é destrutivo: só OWNER do grupo dono (ou admin). MEMBER não basta.
     private void requireFirmwareOwnership(Firmware fw) {
-        if (isAdmin()) return;
+        if (CurrentUser.isAdmin()) return;
         if (fw.getOwnerGroupId() == null) {
             throw new SecurityException("Apenas administradores podem deletar firmware de plataforma.");
         }
-        String uid = currentActorId();
-        List<String> ownerGroupIds = uid == null ? List.of()
-            : assignmentRepository.findGroupUuidsByKeycloakUserIdAndRoles(uid, List.of(GroupRole.OWNER));
+        List<String> ownerGroupIds = groups.ownedBy(CurrentUser.id());
         if (!ownerGroupIds.contains(fw.getOwnerGroupId())) {
             throw new SecurityException("Você precisa ser OWNER do grupo dono deste firmware para deletá-lo.");
         }
     }
 
     private void requireFirmwareManagement(Firmware fw) {
-        if (isAdmin()) return;
+        if (CurrentUser.isAdmin()) return;
         if (fw.getOwnerGroupId() == null) {
             throw new SecurityException("Apenas administradores podem gerenciar firmware de plataforma.");
         }
@@ -586,7 +562,7 @@ public class FirmwareService {
 
     private String resolveOwnerGroupIdForCreate(CreateFirmwareRequestDTO requestDTO) {
         if (requestDTO.isProvisioning()) {
-            if (!isAdmin()) {
+            if (!CurrentUser.isAdmin()) {
                 throw new SecurityException("Apenas administradores podem criar firmware de provisionamento.");
             }
             TargetChip chip = TargetChip.orDefault(requestDTO.targetChip());
@@ -596,16 +572,14 @@ public class FirmwareService {
             }
             return null;
         }
-        if (isAdmin()) {
+        if (CurrentUser.isAdmin()) {
             return requestDTO.ownerGroupId();
         }
         String ownerGroupId = requestDTO.ownerGroupId();
         if (ownerGroupId == null || ownerGroupId.isBlank()) {
             throw new IllegalArgumentException("Informe o grupo ao qual o firmware pertence.");
         }
-        String actorId = currentActorId();
-        List<String> managementGroupIds = assignmentRepository.findGroupUuidsByKeycloakUserIdAndRoles(
-            actorId, List.of(GroupRole.MEMBER, GroupRole.OWNER));
+        List<String> managementGroupIds = currentUserManagementGroupIds();
         if (!managementGroupIds.contains(ownerGroupId)) {
             throw new SecurityException("Você não é MEMBER ou OWNER do grupo informado.");
         }

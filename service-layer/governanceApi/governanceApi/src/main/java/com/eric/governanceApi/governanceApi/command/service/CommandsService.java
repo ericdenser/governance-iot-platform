@@ -1,12 +1,12 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
 
+import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.audit.service.AuditService;
 import com.eric.governanceApi.governanceApi.command.client.AgentClient;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
-import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
@@ -21,13 +21,10 @@ import com.eric.governanceApi.governanceApi.command.dto.CommandResultResponseDTO
 import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepository;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
-import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,26 +35,25 @@ import java.util.*;
 @Slf4j
 public class CommandsService {
 
-    private static final List<GroupRole> MEMBER_OR_OWNER = List.of(GroupRole.MEMBER, GroupRole.OWNER);
 
     private final Devices devices;
     private final AgentClient agentClient;
     private final UpdateDeployment updateDeployment;
     private final AuditService auditService;
-    private final UserGroupAssignmentRepository assignmentRepository;
+    private final Groups groups;
     private final CommandBatchRepository commandBatchRepository;
     private final CommandRecordRepository commandRecordRepository;
 
     public CommandsService(Devices devices, AgentClient agentClient,
                            UpdateDeployment updateDeployment, AuditService auditService,
-                           UserGroupAssignmentRepository assignmentRepository,
+                           Groups groups,
                            CommandBatchRepository commandBatchRepository,
                            CommandRecordRepository commandRecordRepository) {
         this.devices = devices;
         this.agentClient = agentClient;
         this.updateDeployment = updateDeployment;
         this.auditService = auditService;
-        this.assignmentRepository = assignmentRepository;
+        this.groups = groups;
         this.commandBatchRepository = commandBatchRepository;
         this.commandRecordRepository = commandRecordRepository;
     }
@@ -76,13 +72,12 @@ public class CommandsService {
     }
 
     private CommandRequest filterAuthorizedDevices(CommandRequest request) {
-        if (isAdmin()) return request;
-        String actorId = currentActorId();
+        if (CurrentUser.isAdmin()) return request;
+        String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
 
         List<String> allowed = request.targetDevices().stream()
-                .filter(devId -> assignmentRepository
-                        .countByUserAndDeviceWithRoles(actorId, devId, MEMBER_OR_OWNER) > 0)
+                .filter(devId -> groups.canCommand(actorId, devId))
                 .toList();
 
         if (allowed.isEmpty()) {
@@ -92,26 +87,9 @@ public class CommandsService {
         return new CommandRequest(request.command(), allowed, request.params());
     }
 
-    private boolean isAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    }
-
-    private String currentActorId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) return jwt.getSubject();
-        return null;
-    }
-
     private CommandResultResponseDTO handleSimpleCommand(CommandRequest request) {
-        String actorId = null;
-        String actorUsername = null;
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            actorId = jwt.getSubject();
-            actorUsername = jwt.getClaimAsString("preferred_username");
-        }
+        String actorId = CurrentUser.id();
+        String actorUsername = CurrentUser.username();
 
         log.info("Verificando situação dos devices destinatários.");
 
@@ -218,9 +196,9 @@ public class CommandsService {
 
     @Transactional(readOnly = true)
     public Page<CommandBatchResponseDTO> listBatches(Pageable pageable) {
-        Page<CommandBatch> page = isAdmin()
+        Page<CommandBatch> page = CurrentUser.isAdmin()
                 ? commandBatchRepository.findAllByOrderBySentAtDesc(pageable)
-                : commandBatchRepository.findAllByKeycloakUserId(currentActorId(), pageable);
+                : commandBatchRepository.findAllByKeycloakUserId(CurrentUser.id(), pageable);
 
         @SuppressWarnings("null")
         List<Long> batchIds = page.getContent().stream().map(CommandBatch::getId).toList();
@@ -242,9 +220,9 @@ public class CommandsService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.COMMAND_NOT_FOUND,
                         "Batch de comando " + batchId + " não encontrado."));
 
-        List<CommandRecord> records = isAdmin()
+        List<CommandRecord> records = CurrentUser.isAdmin()
                 ? commandRecordRepository.findByBatch_BatchIdOrderByIdAsc(batchId)
-                : commandRecordRepository.findByBatchIdVisibleTo(batchId, currentActorId());
+                : commandRecordRepository.findByBatchIdVisibleTo(batchId, CurrentUser.id());
 
         return records.stream().map(CommandRecordResponseDTO::from).toList();
     }

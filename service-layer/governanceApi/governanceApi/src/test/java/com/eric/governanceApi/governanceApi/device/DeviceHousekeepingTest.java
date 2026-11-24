@@ -19,6 +19,9 @@ import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundExc
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
+import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupRepository;
+import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.device.repository.ProvisioningTokenRepository;
 import com.eric.governanceApi.governanceApi.device.service.DeviceRevokeService;
@@ -37,7 +40,8 @@ class DeviceHousekeepingTest {
 
     private final ProvisioningTokenRepository tokens = mock(ProvisioningTokenRepository.class);
     private final DeviceGroupMembershipRepository memberships = mock(DeviceGroupMembershipRepository.class);
-    private final PendingDeviceCleanupScheduler cleanup = new PendingDeviceCleanupScheduler(tokens, devices, memberships);
+    private final PendingDeviceCleanupScheduler cleanup = new PendingDeviceCleanupScheduler(tokens, devices,
+            new Groups(mock(DeviceGroupRepository.class), memberships, mock(UserGroupAssignmentRepository.class)));
 
     @Test
     void revokingRemovesTheCredentialsAndTheLiveState() throws Exception {

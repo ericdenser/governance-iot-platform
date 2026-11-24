@@ -4,12 +4,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
@@ -63,8 +61,8 @@ public class GroupService {
 
     @Transactional(readOnly = true)
     public List<DeviceGroupResponseDTO> listGroups(boolean all) {
-        String actorId = currentActorId();
-        if (actorId == null || isAdmin()) {
+        String actorId = CurrentUser.id();
+        if (actorId == null || CurrentUser.isAdmin()) {
             return groupRepository.findAll().stream().map(DeviceGroupResponseDTO::from).toList();
         }
         List<UserGroupAssignment> mine = assignmentRepository.findByIdKeycloakUserId(actorId);
@@ -109,8 +107,7 @@ public class GroupService {
                 "Device " + deviceId + " já pertence ao grupo " + groupId + ".");
         }
 
-        String[] actor = currentActor();
-        membershipRepository.save(new DeviceGroupMembership(device, group, actor[0], actor[1]));
+        membershipRepository.save(new DeviceGroupMembership(device, group, CurrentUser.id(), CurrentUser.username()));
         log.info("Device {} adicionado ao grupo {}", deviceId, groupId);
     }
 
@@ -131,8 +128,8 @@ public class GroupService {
     public List<GroupDeviceMemberDTO> listDevicesInGroup(String groupId) {
         DeviceGroup group = findGroupOrThrow(groupId);
 
-        if (!isAdmin()) {
-            String actorId = currentActorId();
+        if (!CurrentUser.isAdmin()) {
+            String actorId = CurrentUser.id();
             if (actorId == null || !assignmentRepository.existsByIdKeycloakUserIdAndGroupGroupId(actorId, groupId)) {
                 throw new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND, "Grupo " + groupId + " não encontrado.");
             }
@@ -155,17 +152,16 @@ public class GroupService {
     @Transactional
     public GroupMemberResponseDTO assignUser(String groupId, AssignUserRequest request) {
         requireOwnerOrAdmin(groupId);
-        if (request.role() == GroupRole.OWNER && !isAdmin()) {
+        if (request.role() == GroupRole.OWNER && !CurrentUser.isAdmin()) {
             throw new SecurityException("Apenas administradores podem atribuir o papel OWNER.");
         }
 
         DeviceGroup group = findGroupOrThrow(groupId);
-        String[] actor = currentActor();
 
         UserGroupAssignment assignment = assignmentRepository
                 .findByIdKeycloakUserIdAndGroupGroupId(request.keycloakUserId(), groupId)
                 .orElseGet(() -> new UserGroupAssignment(
-                        request.keycloakUserId(), group, request.role(), actor[0], actor[1]));
+                        request.keycloakUserId(), group, request.role(), CurrentUser.id(), CurrentUser.username()));
 
         assignment.setRole(request.role());
         assignmentRepository.save(assignment);
@@ -183,7 +179,7 @@ public class GroupService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.USER_NOT_FOUND,
                         "Usuário " + keycloakUserId + " não pertence ao grupo " + groupId + "."));
 
-        if (target.getRole() == GroupRole.OWNER && !isAdmin()) {
+        if (target.getRole() == GroupRole.OWNER && !CurrentUser.isAdmin()) {
             throw new SecurityException("OWNER não pode remover outro OWNER. Contate o administrador.");
         }
 
@@ -195,7 +191,7 @@ public class GroupService {
     @Transactional
     public GroupMemberResponseDTO updateUserRole(String groupId, String keycloakUserId, UpdateGroupRoleRequest request) {
         requireOwnerOrAdmin(groupId);
-        if (request.role() == GroupRole.OWNER && !isAdmin()) {
+        if (request.role() == GroupRole.OWNER && !CurrentUser.isAdmin()) {
             throw new SecurityException("Apenas administradores podem atribuir o papel OWNER.");
         }
 
@@ -204,7 +200,7 @@ public class GroupService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.USER_NOT_FOUND,
                         "Usuário " + keycloakUserId + " não pertence ao grupo " + groupId + "."));
 
-        if (assignment.getRole() == GroupRole.OWNER && !isAdmin()) {
+        if (assignment.getRole() == GroupRole.OWNER && !CurrentUser.isAdmin()) {
             throw new SecurityException("OWNER não pode alterar o papel de outro OWNER.");
         }
 
@@ -218,8 +214,8 @@ public class GroupService {
     public List<GroupMemberResponseDTO> listUsers(String groupId) {
         DeviceGroup group = findGroupOrThrow(groupId);
 
-        if (!isAdmin()) {
-            String actorId = currentActorId();
+        if (!CurrentUser.isAdmin()) {
+            String actorId = CurrentUser.id();
             if (actorId == null || !assignmentRepository.existsByIdKeycloakUserIdAndGroupGroupId(actorId, groupId)) {
                 throw new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND, "Grupo " + groupId + " não encontrado.");
             }
@@ -237,23 +233,9 @@ public class GroupService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND, "Grupo " + groupId + " não encontrado."));
     }
 
-    private boolean isAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    }
-
-    private String currentActorId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            return jwt.getSubject();
-        }
-        return null;
-    }
-
     private void requireOwnerOrAdmin(String groupId) {
-        if (isAdmin()) return;
-        String actorId = currentActorId();
+        if (CurrentUser.isAdmin()) return;
+        String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
         boolean isOwner = assignmentRepository
                 .findByIdKeycloakUserIdAndGroupGroupId(actorId, groupId)
@@ -263,8 +245,8 @@ public class GroupService {
     }
 
     private void requireMemberOrAbove(String groupId) {
-        if (isAdmin()) return;
-        String actorId = currentActorId();
+        if (CurrentUser.isAdmin()) return;
+        String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
         boolean hasMemberOrAbove = assignmentRepository
                 .findByIdKeycloakUserIdAndGroupGroupId(actorId, groupId)
@@ -273,12 +255,4 @@ public class GroupService {
         if (!hasMemberOrAbove) throw new SecurityException("Apenas MEMBER, OWNER ou administrador pode executar esta operação.");
     }
 
-    /** Returns [actorId, username]. */
-    private String[] currentActor() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            return new String[]{ jwt.getSubject(), jwt.getClaimAsString("preferred_username") };
-        }
-        return new String[]{ null, null };
-    }
 }

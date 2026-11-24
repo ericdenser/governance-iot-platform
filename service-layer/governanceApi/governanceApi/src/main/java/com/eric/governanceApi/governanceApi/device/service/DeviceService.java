@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService;
 
 import com.eric.governanceApi.governanceApi.audit.Auditable;
@@ -24,7 +25,7 @@ import com.eric.governanceApi.governanceApi.error.dto.ErrorRecordResponseDTO;
 import com.eric.governanceApi.governanceApi.event.dto.EventRegistryResponseDTO;
 import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepository;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
@@ -46,9 +47,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,7 +58,7 @@ public class DeviceService {
     private final CommandRecordRepository commandRecordRepository;
     private final ErrorRecordRepository errorRecordRepository;
     private final EventRegistryRepository eventRegistryRepository;
-    private final DeviceGroupMembershipRepository membershipRepository;
+    private final Groups groups;
     private final HotStateService hotStateService;
     private final CommandBatchRepository commandBatchRepository;
 
@@ -68,12 +66,12 @@ public class DeviceService {
                          CommandRecordRepository commandRecordRepository,
                          ErrorRecordRepository errorRecordRepository,
                          EventRegistryRepository eventRegistryRepository,
-                         DeviceGroupMembershipRepository membershipRepository, HotStateService hotStateService, CommandBatchRepository commandBatchRepository) {
+                         Groups groups, HotStateService hotStateService, CommandBatchRepository commandBatchRepository) {
         this.deviceRepository = deviceRepository;
         this.commandRecordRepository = commandRecordRepository;
         this.errorRecordRepository = errorRecordRepository;
         this.eventRegistryRepository = eventRegistryRepository;
-        this.membershipRepository = membershipRepository;
+        this.groups = groups;
         this.hotStateService = hotStateService;
         this.commandBatchRepository = commandBatchRepository;
     }
@@ -83,10 +81,10 @@ public class DeviceService {
         String normalizedSearch = (search == null || search.isBlank()) ? null : search.trim();
 
         Page<DeviceSummaryProjection> rows;
-        if (isAdmin()) {
+        if (CurrentUser.isAdmin()) {
             rows = deviceRepository.findAllSummaries(normalizedSearch, status, pageable);
         } else {
-            String actorId = currentActorId();
+            String actorId = CurrentUser.id();
             if (actorId == null) return Page.empty(pageable);
             rows = deviceRepository.findSummariesByUserGroups(actorId, normalizedSearch, status, pageable);
         }
@@ -133,10 +131,10 @@ public class DeviceService {
     @Transactional(readOnly = true)
     public List<DeviceMapPositionDTO> listMapPositions() {
         List<DeviceIdNameProjection> scope;
-        if (isAdmin()) {
+        if (CurrentUser.isAdmin()) {
             scope = deviceRepository.findAllIdAndNames();
         } else {
-            String actorId = currentActorId();
+            String actorId = CurrentUser.id();
             if (actorId == null) return List.of();
             scope = deviceRepository.findIdAndNamesByUserGroups(actorId);
         }
@@ -167,7 +165,7 @@ public class DeviceService {
         Device device = deviceRepository.findWithFirmwareByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
 
-        if (!isAdmin() && !canAccessDevice(device)) {
+        if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             // 404 pra não vazar existência do device pra quem não tem acesso
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
@@ -180,10 +178,10 @@ public class DeviceService {
     @Transactional(readOnly = true)
     public Set<String> getAccessibleDeviceIds() {
         List<String> ids;
-        if (isAdmin()) {
+        if (CurrentUser.isAdmin()) {
             ids = deviceRepository.findAllDeviceIds();
         } else {
-            String actorId = currentActorId();
+            String actorId = CurrentUser.id();
             if (actorId == null) return Collections.emptySet();
             ids = deviceRepository.findDeviceIdsByUserGroups(actorId);
         }
@@ -194,7 +192,7 @@ public class DeviceService {
     public Page<CommandRecordResponseDTO> getCommands(String deviceId, Pageable pageable) {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
-        if (!isAdmin() && !canAccessDevice(device)) {
+        if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
         return commandRecordRepository.findByTargetDevice_DeviceId(deviceId, pageable)
@@ -205,7 +203,7 @@ public class DeviceService {
     public Page<ErrorRecordResponseDTO> getErrors(String deviceId, Pageable pageable) {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
-        if (!isAdmin() && !canAccessDevice(device)) {
+        if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
         return errorRecordRepository.findByDevice_DeviceId(deviceId, pageable)
@@ -216,7 +214,7 @@ public class DeviceService {
     public Page<EventRegistryResponseDTO> getEvents(String deviceId, Pageable pageable) {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
-        if (!isAdmin() && !canAccessDevice(device)) {
+        if (!CurrentUser.isAdmin() && !canAccessDevice(device)) {
             throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
         }
         return eventRegistryRepository.findByDevice_DeviceIdOrderByOcurredAtDesc(deviceId, pageable)
@@ -230,8 +228,8 @@ public class DeviceService {
                 SearchSpecs.textSearch(q, "eventId", "device.name", "device.deviceId"),
                 SearchSpecs.equal("eventName", type == null || type.isBlank() ? null : type),
                 SearchSpecs.between("ocurredAt", from, to));
-        if (!isAdmin()) {
-            String actorId = currentActorId();
+        if (!CurrentUser.isAdmin()) {
+            String actorId = CurrentUser.id();
             if (actorId == null) return Page.empty(pageable);
             spec = spec.and(SearchSpecs.deviceInUserGroups(actorId));
         }
@@ -253,8 +251,8 @@ public class DeviceService {
                 SearchSpecs.equal("error", code),
                 SearchSpecs.equal("status", status),
                 SearchSpecs.between("reportedAt", from, to));
-        if (!isAdmin()) {
-            String actorId = currentActorId();
+        if (!CurrentUser.isAdmin()) {
+            String actorId = CurrentUser.id();
             if (actorId == null) return Page.empty(pageable);
             spec = spec.and(SearchSpecs.deviceInUserGroups(actorId));
         }
@@ -265,7 +263,7 @@ public class DeviceService {
     @Auditable(action = AuditAction.DEVICE_DELETED, targetType = "DEVICE", targetIdArg = 0)
     @Transactional
     public void deleteDevice(String deviceUUID) {
-        if (!isAdmin()) {
+        if (!CurrentUser.isAdmin()) {
             throw new SecurityException("Admin only feature");
         }
         Device device = deviceRepository.findByDeviceId(deviceUUID).orElseThrow(() ->
@@ -280,7 +278,7 @@ public class DeviceService {
         if (fw != null) fw.released();
 
         Long deviceDbId = device.getId();
-        membershipRepository.deleteByDeviceId(deviceDbId);
+        groups.removeDevice(deviceDbId);
         errorRecordRepository.deleteByDeviceId(deviceDbId);
         eventRegistryRepository.deleteByDeviceId(deviceDbId);
         commandRecordRepository.deleteByDeviceId(deviceDbId);
@@ -294,21 +292,7 @@ public class DeviceService {
 
     // ── Access helpers ────────────────────────────────────────────────────────
 
-    private boolean isAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    }
-
-    private String currentActorId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) return jwt.getSubject();
-        return null;
-    }
-
     private boolean canAccessDevice(Device device) {
-        String actorId = currentActorId();
-        if (actorId == null) return false;
-        return membershipRepository.countAccessibleByDeviceAndUser(device.getDeviceId(), actorId) > 0;
+        return groups.canSee(CurrentUser.id(), device.getDeviceId());
     }
 }

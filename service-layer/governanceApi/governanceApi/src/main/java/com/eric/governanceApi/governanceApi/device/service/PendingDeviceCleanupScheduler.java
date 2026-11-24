@@ -10,9 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
-import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.device.repository.ProvisioningTokenRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +24,7 @@ public class PendingDeviceCleanupScheduler {
 
     private final ProvisioningTokenRepository tokenRepository;
     private final DeviceRepository deviceRepository;
-    private final DeviceGroupMembershipRepository membershipRepository;
+    private final Groups groups;
 
     // Roda a cada 5 minutos. Remove devices criados no generate-package cujo token
     // expirou sem que o ESP32 tenha completado o provisioning (status ainda PENDING).
@@ -51,7 +51,7 @@ public class PendingDeviceCleanupScheduler {
             log.info("Removendo device fantasma {} ('{}') — token expirou sem provisioning.",
                     device.getDeviceId(), device.getName());
 
-            membershipRepository.deleteByDeviceId(device.getId());
+            groups.removeDevice(device.getId());
 
             deviceRepository.delete(device);
         }

@@ -22,16 +22,11 @@ class ModuleBoundariesTest {
 
     // Uses that predate the rule; the list may only shrink
     private static final Set<String> KNOWN = Set.of(
-        "command/service/CommandsService.java -> group",
         "device/service/DeviceProvisioningService.java -> firmware",
-        "device/service/DeviceProvisioningService.java -> group",
         "device/service/DeviceService.java -> command",
         "device/service/DeviceService.java -> error",
         "device/service/DeviceService.java -> event",
-        "device/service/DeviceService.java -> group",
         "device/service/FlashPackageService.java -> firmware",
-        "device/service/PendingDeviceCleanupScheduler.java -> group",
-        "firmware/service/FirmwareService.java -> group",
         "firmware/service/FirmwareService.java -> sensor",
         "group/service/GroupService.java -> device",
         "live/service/HotStatePersistenceScheduler.java -> device",

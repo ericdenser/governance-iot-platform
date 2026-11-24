@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
 
 import java.time.Instant;
@@ -10,9 +11,6 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,12 +18,10 @@ import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
-import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.group.domain.DeviceGroup;
-import com.eric.governanceApi.governanceApi.group.domain.DeviceGroupMembership;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceRegistrationRequest;
@@ -34,13 +30,11 @@ import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.dto.CreatedKeycloakClient;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceCredentialsDTO;
 import com.eric.governanceApi.governanceApi.device.dto.PendingDeviceDTO;
-import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
-import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupRepository;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareRepository;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
 import com.eric.governanceApi.governanceApi.device.repository.ProvisioningTokenRepository;
-import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
+import com.eric.governanceApi.governanceApi.group.service.Groups;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
@@ -50,9 +44,7 @@ public class DeviceProvisioningService {
     private final DeviceRepository deviceRepository;
     private final ProvisioningTokenRepository tokenRepository;
     private final FirmwareVersionRepository firmwareVersionRepository;
-    private final DeviceGroupRepository deviceGroupRepository;
-    private final DeviceGroupMembershipRepository deviceGroupMembershipRepository;
-    private final UserGroupAssignmentRepository assignmentRepository;
+    private final Groups groups;
     private final KeycloakDeviceClientService keycloakDeviceClientService;
 
     @Value("${provisioning.token-ttl-seconds}")
@@ -61,17 +53,13 @@ public class DeviceProvisioningService {
     public DeviceProvisioningService(DeviceRepository deviceRepository,
                                      ProvisioningTokenRepository tokenRepository,
                                      FirmwareRepository firmwareRepository,
-                                     DeviceGroupRepository deviceGroupRepository,
-                                     DeviceGroupMembershipRepository deviceGroupMembershipRepository,
-                                     UserGroupAssignmentRepository assignmentRepository, 
+                                     Groups groups,
                                      FirmwareVersionRepository firmwareVersionRepository, 
                                      KeycloakDeviceClientService keycloakDeviceClientService) {
         this.deviceRepository = deviceRepository;
         this.tokenRepository = tokenRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
-        this.deviceGroupRepository = deviceGroupRepository;
-        this.deviceGroupMembershipRepository = deviceGroupMembershipRepository;
-        this.assignmentRepository = assignmentRepository;
+        this.groups = groups;
         this.keycloakDeviceClientService = keycloakDeviceClientService;
     }
 
@@ -88,37 +76,26 @@ public class DeviceProvisioningService {
             throw new IllegalArgumentException("The field 'deviceName' is missing.");
         }
 
-        if (!isAdmin()) {
+        if (!CurrentUser.isAdmin()) {
             if (request.groupId() == null || request.groupId().isBlank()) {
                 throw new SecurityException("Usuários não-admin devem especificar um grupo ao provisionar.");
             }
-            String actorId = currentActor()[0];
-            boolean allowed = assignmentRepository
-                    .findByIdKeycloakUserIdAndGroupGroupId(actorId, request.groupId())
-                    .map(a -> a.getRole() == GroupRole.MEMBER || a.getRole() == GroupRole.OWNER)
-                    .orElse(false);
-            if (!allowed) {
+            if (!groups.canManage(CurrentUser.id(), request.groupId())) {
                 throw new SecurityException("Sem permissão de MEMBER/OWNER no grupo " + request.groupId() + ".");
             }
         }
 
-        String[] creator = currentActor();
         Device newDevice = new Device();
         newDevice.setName(deviceName);
         newDevice.setStatus(DeviceStatus.PENDING);
         newDevice.setChip(TargetChip.orDefault(request.chip()));
-        newDevice.setIssuedByActorId(creator[0]);
-        newDevice.setIssuedByUsername(creator[1]);
+        newDevice.setIssuedByActorId(CurrentUser.id());
+        newDevice.setIssuedByUsername(CurrentUser.username());
 
         deviceRepository.save(newDevice);
 
         if (request.groupId() != null && !request.groupId().isBlank()) {
-            DeviceGroup group = deviceGroupRepository.findByGroupId(request.groupId())
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND,
-                    "Grupo " + request.groupId() + " não encontrado."));
-
-            String[] actor = currentActor();
-            deviceGroupMembershipRepository.save(new DeviceGroupMembership(newDevice, group, actor[0], actor[1]));
+            groups.addDevice(newDevice, request.groupId(), CurrentUser.id(), CurrentUser.username());
             log.info("Device {} adicionado ao grupo {}", newDevice.getDeviceId(), request.groupId());
         } else {
             log.info("Nenhum groupId informado ao device {}.", newDevice.getDeviceId());
@@ -133,9 +110,8 @@ public class DeviceProvisioningService {
     // registro, remove device+token na hora em vez de esperar o token expirar (24h).
     // Groups where the caller can provision (MEMBER/OWNER); null means admin, no restriction
     private Set<String> provisionableGroupIds() {
-        if (isAdmin()) return null;
-        return new HashSet<>(assignmentRepository.findGroupUuidsByKeycloakUserIdAndRoles(
-                currentActor()[0], List.of(GroupRole.MEMBER, GroupRole.OWNER)));
+        if (CurrentUser.isAdmin()) return null;
+        return new HashSet<>(groups.managedBy(CurrentUser.id()));
     }
 
     // Devices waiting for activation, limited to the caller's MEMBER/OWNER groups
@@ -144,14 +120,13 @@ public class DeviceProvisioningService {
         Set<String> allowed = provisionableGroupIds();
         return deviceRepository.findByStatusIn(List.of(DeviceStatus.PENDING, DeviceStatus.PROVISIONING)).stream()
                 .map(d -> {
-                    List<DeviceGroup> groups = deviceGroupMembershipRepository.findByDeviceId(d.getId()).stream()
-                            .map(DeviceGroupMembership::getGroup).toList();
-                    if (allowed != null && groups.stream().noneMatch(g -> allowed.contains(g.getGroupId()))) return null;
+                    List<DeviceGroup> deviceGroups = groups.ofDevice(d.getId());
+                    if (allowed != null && deviceGroups.stream().noneMatch(g -> allowed.contains(g.getGroupId()))) return null;
                     ProvisioningToken token = d.getProvisioningToken();
                     return new PendingDeviceDTO(
                             d.getDeviceId(), d.getName(), d.getChip(), d.getStatus(), d.getCreatedAt(),
                             d.getIssuedByUsername(),
-                            groups.stream().map(DeviceGroup::getName).toList(),
+                            deviceGroups.stream().map(DeviceGroup::getName).toList(),
                             token != null ? token.getExp() : null);
                 })
                 .filter(Objects::nonNull)
@@ -166,8 +141,8 @@ public class DeviceProvisioningService {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
         Set<String> allowed = provisionableGroupIds();
-        if (allowed != null && deviceGroupMembershipRepository.findByDeviceId(device.getId()).stream()
-                .noneMatch(m -> allowed.contains(m.getGroup().getGroupId()))) {
+        if (allowed != null && groups.ofDevice(device.getId()).stream()
+                .noneMatch(g -> allowed.contains(g.getGroupId()))) {
             throw new SecurityException("Sem permissão de MEMBER/OWNER no grupo do device.");
         }
         if (device.getStatus() != DeviceStatus.PENDING) {
@@ -181,7 +156,7 @@ public class DeviceProvisioningService {
     public void discardPendingDevice(String deviceId) {
         deviceRepository.findByDeviceId(deviceId).ifPresent(device -> {
             if (device.getStatus() != DeviceStatus.PENDING) return;
-            deviceGroupMembershipRepository.deleteByDeviceId(device.getId());
+            groups.removeDevice(device.getId());
             deviceRepository.delete(device);
             log.info("Device PENDING {} descartado após falha na geração do flash package.", deviceId);
         });
@@ -246,17 +221,4 @@ public class DeviceProvisioningService {
         return new DeviceCredentialsDTO(created.clientId(), created.clientSecret());
     }
 
-    private boolean isAdmin() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-    }
-
-    private String[] currentActor() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
-            return new String[]{ jwt.getSubject(), jwt.getClaimAsString("preferred_username") };
-        }
-        return new String[]{ null, null };
-    }
 }
