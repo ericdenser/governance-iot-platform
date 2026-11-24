@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.sensors;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -90,7 +92,7 @@ class SensorCatalogTest {
             "OPERATIONAL", "OPERATIONAL", info, Instant.now(),
             Map.of("added", List.of("gps"), "removed", List.of("aht25")));
 
-        new DeviceSensorStatusHandler(devices, events, sensors).process(event);
+        new DeviceSensorStatusHandler(new Devices(devices), events, sensors).process(event);
 
         assertTrue(status.get("bmp280"));
         assertTrue(status.get("gps"));

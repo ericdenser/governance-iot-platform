@@ -7,15 +7,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
 import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,9 +23,9 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final ErrorRecordRepository errorRecordRepository;
-    private final CommandRecordRepository commandRecordRepository;
+    private final PendingCommands pendingCommands;
 
     @Override
     public DeviceError handles() { return DeviceError.FIRMWARE_ROLLBACK_FAILED; }
@@ -46,7 +44,7 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
         errorRecord.setDetails(errorDTO.extra());
         errorRecord.setStatus(ErrorStatus.NOT_FIXABLE);
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(errorDTO.deviceId());
+        Optional<Device> deviceOptional = devices.find(errorDTO.deviceId());
 
         if (deviceOptional.isEmpty()) {
             log.warn("Device de ID {} não encontrado.", errorDTO.deviceId());
@@ -60,22 +58,20 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
         errorRecord.setDevice(device);
 
 
-        Optional<CommandRecord> pendingCommand = commandRecordRepository
-                .findFirstByTargetDevice_DeviceIdAndStatus(device.getDeviceId(), CommandStatus.PENDING);
+        Optional<CommandRecord> pendingCommand = pendingCommands.of(device.getDeviceId());
 
 
         if (!pendingCommand.isPresent()) {
             log.warn("Device de ID {} falhou ao executar comando, mas não há comandos PENDING no banco", device.getDeviceId());
 
-            device.setStatus(DeviceStatus.ACTIVE);
+            device.commandFinished();
             errorRecordRepository.save(errorRecord);
             return;
         }
 
         CommandRecord record = pendingCommand.get();
-        record.setCompletedAt(ts);
-        record.setStatus(CommandStatus.FAILED);
-        device.setStatus(DeviceStatus.ACTIVE);
+        record.fail(ts, null);
+        device.commandFinished();
 
         
         log.warn("Device [{}] falhou ao executar comando {}. Detalhes: {}", errorDTO.deviceId(), record.getCommandType().toString(), errorDTO.errorMsg());

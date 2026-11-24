@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.device.domain;
 
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
+import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 
 import java.time.Instant;
@@ -150,6 +151,57 @@ public class Device {
     public void removeCommandRecord(CommandRecord command) {
         this.commandRecords.remove(command);
         command.setTargetDevice(null);
+    }
+
+    public boolean isWaitingCommand() {
+        return status == DeviceStatus.COMMAND_PENDING;
+    }
+
+    public void startCommand() {
+        this.status = DeviceStatus.COMMAND_PENDING;
+    }
+
+    public void startUpdate(FirmwareVersion target) {
+        this.attemptedFirmwareVersion = target;
+        this.status = DeviceStatus.COMMAND_PENDING;
+    }
+
+    public void commandFinished() {
+        this.status = DeviceStatus.ACTIVE;
+    }
+
+    // The update did not happen: the device keeps running what it had
+    public void updateAbandoned() {
+        this.attemptedFirmwareVersion = null;
+        this.status = DeviceStatus.ACTIVE;
+    }
+
+    // The update happened: the old version is kept for a rollback
+    public void updatedTo(FirmwareVersion version) {
+        this.previousFirmwareVersion = this.firmwareVersion;
+        this.firmwareVersion = version;
+        this.attemptedFirmwareVersion = null;
+        this.status = DeviceStatus.ACTIVE;
+        expectSensorsOf(version);
+    }
+
+    public void rolledBackTo(FirmwareVersion version) {
+        this.firmwareVersion = version;
+        this.previousFirmwareVersion = null;
+    }
+
+    // Reports a version the platform does not know
+    public void runsUnknownVersion() {
+        this.firmwareVersion = null;
+    }
+
+    // Sensors of a new version start inactive until the device reports them
+    public void expectSensorsOf(FirmwareVersion version) {
+        Map<String, Boolean> expected = new HashMap<>();
+        for (FirmwareSensorConfig cfg : version.getSensorConfigs()) {
+            expected.put(cfg.getSensor().getCode(), false);
+        }
+        this.sensorStatus = expected;
     }
 
 

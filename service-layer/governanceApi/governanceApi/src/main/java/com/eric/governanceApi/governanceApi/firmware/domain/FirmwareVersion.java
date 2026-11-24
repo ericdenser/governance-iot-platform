@@ -91,12 +91,21 @@ public class FirmwareVersion extends AuthoredEntity {
     private Instant uploadedAt = Instant.now();
 
 
-    public void decrementDeployCount() {
-        this.deployCount = Math.max(0, deployCount - 1);
+    // A device started running this version
+    public void installed() {
+        this.deployCount++;
+        if (status != FirmwareStatus.DEPRECATED) status = FirmwareStatus.DEPLOYED;
     }
 
-    public void incrementDeployCount() {
-        this.deployCount++;
+    // A device stopped running this version; with no device left it goes back to STAGED
+    public void released() {
+        this.deployCount = Math.max(0, deployCount - 1);
+        if (deployCount == 0 && status != FirmwareStatus.DEPRECATED) status = FirmwareStatus.STAGED;
+    }
+
+    // Taken out of use after breaking devices; it can be reactivated on the firmware page
+    public void retire() {
+        this.status = FirmwareStatus.DEPRECATED;
     }
 
     @PrePersist

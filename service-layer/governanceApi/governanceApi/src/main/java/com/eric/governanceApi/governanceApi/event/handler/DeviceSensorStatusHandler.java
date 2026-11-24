@@ -13,7 +13,7 @@ import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.sensor.domain.Sensor;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 
@@ -26,7 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class DeviceSensorStatusHandler implements DeviceEventHandler {
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
     private final SensorService sensorService;
 
@@ -45,7 +45,7 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
         
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
         
 
         // Device remetente não encontrado

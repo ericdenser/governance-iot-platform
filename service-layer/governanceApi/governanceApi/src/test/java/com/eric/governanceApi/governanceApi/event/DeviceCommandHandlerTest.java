@@ -1,5 +1,9 @@
 package com.eric.governanceApi.governanceApi.event;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -38,7 +42,7 @@ class DeviceCommandHandlerTest {
     private final EventRegistryRepository events = mock(EventRegistryRepository.class);
     private final FirmwareVersionRepository versions = mock(FirmwareVersionRepository.class);
     private final CommandRecordRepository commands = mock(CommandRecordRepository.class);
-    private final DeviceCommandHandler handler = new DeviceCommandHandler(devices, events, versions, commands);
+    private final DeviceCommandHandler handler = new DeviceCommandHandler(new Devices(devices), events, new FirmwareVersions(versions), new PendingCommands(commands));
 
     private final Firmware fw = Build.firmware("app");
     private final FirmwareVersion v1 = Build.version(fw, "1.0", FirmwareStatus.STAGED, 0);

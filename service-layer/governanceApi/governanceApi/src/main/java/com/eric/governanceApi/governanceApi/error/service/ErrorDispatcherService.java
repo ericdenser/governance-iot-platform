@@ -12,7 +12,7 @@ import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
 import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
 import com.eric.governanceApi.governanceApi.error.handler.ErrorHandlerInterface;
 import lombok.extern.slf4j.Slf4j;
@@ -21,15 +21,15 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ErrorDispatcherService {
     private final Map<DeviceError, ErrorHandlerInterface> handlers;
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final ErrorRecordRepository errorRecordRepository;
 
     @SuppressWarnings("null")
-    public ErrorDispatcherService(List<ErrorHandlerInterface> allHandlers, DeviceRepository deviceRepository, ErrorRecordRepository errorRecordRepository) {
+    public ErrorDispatcherService(List<ErrorHandlerInterface> allHandlers, Devices devices, ErrorRecordRepository errorRecordRepository) {
         this.handlers = allHandlers.stream()
         .collect(Collectors.toMap(ErrorHandlerInterface::handles, h -> h));   
 
-        this.deviceRepository = deviceRepository;
+        this.devices = devices;
         this.errorRecordRepository = errorRecordRepository;
     }
     
@@ -51,7 +51,7 @@ public class ErrorDispatcherService {
         if (handler == null) {
             log.warn("No handler registered for: {}", error);
 
-            Device device = deviceRepository.findByDeviceId(errorDTO.deviceId()).orElse(null);
+            Device device = devices.find(errorDTO.deviceId()).orElse(null);
             if (device == null) {
                 log.warn("Device {} not found — skipping ErrorRecord for error {}", errorDTO.deviceId(), error);
                 return;
@@ -69,7 +69,7 @@ public class ErrorDispatcherService {
             errorRecord.setDevice(device);
 
             device.setLastSeen(ts);
-            deviceRepository.save(device);
+            devices.save(device);
 
             if (errorDTO.resolved()) {
                 errorRecord.setFixedAt(ts);

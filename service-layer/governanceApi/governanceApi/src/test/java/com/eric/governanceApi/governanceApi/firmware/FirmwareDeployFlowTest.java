@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
@@ -34,14 +33,14 @@ import com.eric.governanceApi.governanceApi.command.dto.AgentBroadcastResultDTO;
 import com.eric.governanceApi.governanceApi.command.dto.CommandResultResponseDTO;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.firmware.service.FirmwareService;
+import com.eric.governanceApi.governanceApi.command.service.UpdateDeployment;
 import com.eric.governanceApi.governanceApi.support.FlowTest;
 import com.eric.governanceApi.governanceApi.support.TestAuth;
 
 // Who receives an update and who is skipped, and what is recorded for each one
 class FirmwareDeployFlowTest extends FlowTest {
 
-    @Autowired FirmwareService firmwareService;
+    @Autowired UpdateDeployment deployment;
     @Autowired DeviceRepository devices;
     @Autowired CommandRecordRepository records;
 
@@ -58,7 +57,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     private CommandResultResponseDTO deployV2To(Device... targets) throws Exception {
         sync();
-        CommandResultResponseDTO result = firmwareService.deploy(v2.getFirmwareVersionId(),
+        CommandResultResponseDTO result = deployment.deploy(v2.getFirmwareVersionId(),
             List.of(targets).stream().map(Device::getDeviceId).toList());
         sync();
         return result;
@@ -128,7 +127,7 @@ class FirmwareDeployFlowTest extends FlowTest {
         Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
         sync();
 
-        CommandResultResponseDTO result = firmwareService.deploy(v2.getFirmwareVersionId(),
+        CommandResultResponseDTO result = deployment.deploy(v2.getFirmwareVersionId(),
             List.of("00000000-0000-0000-0000-000000000000", target.getDeviceId()));
 
         assertEquals(List.of("00000000-0000-0000-0000-000000000000"), result.skipped());
@@ -173,7 +172,7 @@ class FirmwareDeployFlowTest extends FlowTest {
         sync();
         String corruptedId = fw.getVersions().get(2).getFirmwareVersionId();
         assertThrows(ConflictException.class,
-            () -> firmwareService.deploy(corruptedId, List.of(target.getDeviceId())));
+            () -> deployment.deploy(corruptedId, List.of(target.getDeviceId())));
         verify(agent, never()).broadcastCommands(any(), any(), any());
     }
 
@@ -203,6 +202,6 @@ class FirmwareDeployFlowTest extends FlowTest {
 
         TestAuth.user("outsider-1");
         assertThrows(ResourceNotFoundException.class,
-            () -> firmwareService.deploy(teamVersion.getFirmwareVersionId(), List.of(target.getDeviceId())));
+            () -> deployment.deploy(teamVersion.getFirmwareVersionId(), List.of(target.getDeviceId())));
     }
 }

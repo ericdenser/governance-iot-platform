@@ -7,13 +7,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -24,9 +22,9 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class DeviceOtaFailedHandler implements DeviceEventHandler {
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
-    private final CommandRecordRepository commandRecordRepository;
+    private final PendingCommands pendingCommands;
 
     @Override
     public EventType handles() { return EventType.DEVICE_UPDATE_FAILED; }
@@ -42,7 +40,7 @@ public class DeviceOtaFailedHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
 
         if (deviceOptional.isEmpty()) {
             log.warn("Device de ID {} não encontrado.", event.deviceId());
@@ -67,16 +65,10 @@ public class DeviceOtaFailedHandler implements DeviceEventHandler {
         log.warn("Device [{}] falhou ao atualizar para v{} — reason: {}", event.deviceId(), failedVersion, reason);
 
         // Fecha o CommandRecord PENDING do UPDATE para o batch não ficar IN_PROGRESS eterno
-        commandRecordRepository
-                .findFirstByTargetDevice_DeviceIdAndStatus(event.deviceId(), CommandStatus.PENDING)
-                .ifPresent(record -> {
-                    record.setStatus(CommandStatus.FAILED);
-                    record.setCompletedAt(event.timestamp());
-                    record.setErrorMessage("OTA falhou (reason: " + reason + ").");
-                });
+        pendingCommands.of(event.deviceId())
+                .ifPresent(record -> record.fail(event.timestamp(), "OTA falhou (reason: " + reason + ")."));
 
-        device.setStatus(DeviceStatus.ACTIVE);
-        device.setAttemptedFirmwareVersion(null);
+        device.updateAbandoned();
 
         eventRegistry.setResultMessage(String.format(
                 "OTA para v%.0f falhou no device [%s] (reason: %s). Device retornou para ACTIVE.",

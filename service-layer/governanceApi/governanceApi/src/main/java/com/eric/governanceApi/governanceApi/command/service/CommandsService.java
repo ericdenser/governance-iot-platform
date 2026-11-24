@@ -1,6 +1,5 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
-import com.eric.governanceApi.governanceApi.firmware.service.FirmwareService;
 
 import com.eric.governanceApi.governanceApi.audit.service.AuditService;
 import com.eric.governanceApi.governanceApi.command.client.AgentClient;
@@ -21,7 +20,7 @@ import com.eric.governanceApi.governanceApi.command.dto.CommandRecordResponseDTO
 import com.eric.governanceApi.governanceApi.command.dto.CommandResultResponseDTO;
 import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepository;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -41,35 +40,35 @@ public class CommandsService {
 
     private static final List<GroupRole> MEMBER_OR_OWNER = List.of(GroupRole.MEMBER, GroupRole.OWNER);
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final AgentClient agentClient;
-    private final FirmwareService firmwareService;
+    private final UpdateDeployment updateDeployment;
     private final AuditService auditService;
     private final UserGroupAssignmentRepository assignmentRepository;
     private final CommandBatchRepository commandBatchRepository;
     private final CommandRecordRepository commandRecordRepository;
 
-    public CommandsService(DeviceRepository deviceRepository, AgentClient agentClient,
-                           FirmwareService firmwareService, AuditService auditService,
+    public CommandsService(Devices devices, AgentClient agentClient,
+                           UpdateDeployment updateDeployment, AuditService auditService,
                            UserGroupAssignmentRepository assignmentRepository,
                            CommandBatchRepository commandBatchRepository,
                            CommandRecordRepository commandRecordRepository) {
-        this.deviceRepository = deviceRepository;
+        this.devices = devices;
         this.agentClient = agentClient;
-        this.firmwareService = firmwareService;
+        this.updateDeployment = updateDeployment;
         this.auditService = auditService;
         this.assignmentRepository = assignmentRepository;
         this.commandBatchRepository = commandBatchRepository;
         this.commandRecordRepository = commandRecordRepository;
     }
 
-    // UPDATE vai para FirmwareService que tem seu próprio @Auditable(FIRMWARE_DEPLOYED)
+    // UPDATE vai para UpdateDeployment que tem seu próprio @Auditable(FIRMWARE_DEPLOYED)
     // Simples (REBOOT, DEEP_SLEEP, ROLLBACK) auditamos manualmente para evitar duplo registro
     @Transactional
     public CommandResultResponseDTO execute(CommandRequest request) throws Exception {
         CommandRequest authorized = filterAuthorizedDevices(request);
         return switch (authorized.command()) {
-            case UPDATE           -> firmwareService.deploy(
+            case UPDATE           -> updateDeployment.deploy(
                                         authorized.params().get("versionId").toString(),
                                         authorized.targetDevices());
             case REBOOT, DEEP_SLEEP, FIRMWARE_ROLLBACK -> handleSimpleCommand(authorized);
@@ -130,7 +129,7 @@ public class CommandsService {
         commandBatchRepository.save(batch);
 
         for (String devId : request.targetDevices()) {
-            deviceRepository.findByDeviceId(devId).ifPresentOrElse(device -> {
+            devices.find(devId).ifPresentOrElse(device -> {
                 if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
                     skipped.add(devId);
                     addSkippedRecord(device, batch, request, "Já existe um comando pendente em execução.");
@@ -151,11 +150,11 @@ public class CommandsService {
                 device.addCommandRecord(record);
                 // persisted on its own: a cascade from the device would leave this instance untracked
                 record = commandRecordRepository.save(record);
-                device.setStatus(DeviceStatus.COMMAND_PENDING);
+                device.startCommand();
                 activeDevs.add(devId);
                 pendingByDeviceId.put(devId, record);
                 log.info("Device {} válido, status alterado para COMMAND_PENDING", devId);
-                deviceRepository.save(device);
+                devices.save(device);
 
             }, () -> {
                 skipped.add(devId);
@@ -183,9 +182,9 @@ public class CommandsService {
                 record.setStatus(CommandStatus.PUBLISH_FAILED);
                 record.setCompletedAt(Instant.now());
                 record.setErrorMessage("Falha ao publicar no broker MQTT (agent).");
-                deviceRepository.findByDeviceId(devId).ifPresent(device -> {
-                    device.setStatus(DeviceStatus.ACTIVE);
-                    deviceRepository.save(device);
+                devices.find(devId).ifPresent(device -> {
+                    device.commandFinished();
+                    devices.save(device);
                 });
                 log.warn("Device {}: publish falhou no agent — record marcado PUBLISH_FAILED e device liberado.", devId);
             }
@@ -212,7 +211,7 @@ public class CommandsService {
         record.setCompletedAt(Instant.now());
         record.setErrorMessage(reason);
         device.addCommandRecord(record);
-        deviceRepository.save(device);
+        devices.save(device);
     }
 
     // ─── Listagem de batches (histórico de comandos) ───────────────────────────

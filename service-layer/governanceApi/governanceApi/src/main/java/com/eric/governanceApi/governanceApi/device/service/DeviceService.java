@@ -8,7 +8,6 @@ import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
@@ -278,12 +277,7 @@ public class DeviceService {
         }
 
         FirmwareVersion fw = device.getFirmwareVersion();
-        if (fw != null) {
-            fw.decrementDeployCount();
-            if (fw.getDeployCount() <= 0 && fw.getStatus() != FirmwareStatus.DEPRECATED) {
-                fw.setStatus(FirmwareStatus.STAGED);
-            }
-        }
+        if (fw != null) fw.released();
 
         Long deviceDbId = device.getId();
         membershipRepository.deleteByDeviceId(deviceDbId);

@@ -7,12 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 // Evento de DeviceProvisioned ocorre quando temos um novo Device sendo provisionado na frota,
 // e este Device acaba de postar no broker que passou em todos os testes e esta pronto para operação.
 public class DeviceProvisionedHandler implements DeviceEventHandler {
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
 
     @Override
@@ -42,7 +40,7 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
         
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
         
 
         // Device remetente não encontrado
@@ -71,11 +69,7 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
 
         // Contabiliza que este device está rodando o provisioning firmware
         if (device.getFirmwareVersion() != null) {
-            FirmwareVersion fw = device.getFirmwareVersion();
-            fw.setDeployCount(fw.getDeployCount() + 1);
-            if (fw.getDeployCount() >= 1 && fw.getStatus() != FirmwareStatus.DEPRECATED) {
-                fw.setStatus(FirmwareStatus.DEPLOYED);
-            }
+            device.getFirmwareVersion().installed();
         }
 
         eventRegistry.setCompleted(true);

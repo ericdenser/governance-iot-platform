@@ -1,28 +1,21 @@
 package com.eric.governanceApi.governanceApi.event.handler;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
 import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
-import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -32,11 +25,11 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 public class DeviceUpdatedHandler implements DeviceEventHandler {
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
-    private final ErrorRecordRepository errorRecordRepository;
-    private final CommandRecordRepository commandRecordRepository;
-    private final FirmwareVersionRepository firmwareVersionRepository;
+    private final DeviceErrors deviceErrors;
+    private final PendingCommands pendingCommands;
+    private final FirmwareVersions firmwareVersions;
 
     public EventType handles() { return EventType.DEVICE_UPDATED; }
 
@@ -52,7 +45,7 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
         
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
         
 
         // Device remetente não encontrado
@@ -70,7 +63,7 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
 
         // ESTADO INVÁLIDO
-        if (device.getStatus() != DeviceStatus.COMMAND_PENDING) {
+        if (!device.isWaitingCommand()) {
             log.warn("Device de ID {} não estava com status de COMMAND_PENDING. STATUS atual: {}", device.getDeviceId(), device.getStatus());
             eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + " não estava com status COMMAND_PENDING (estava " + device.getStatus() + ").");
             eventRegistryRepository.save(eventRegistry);
@@ -79,30 +72,24 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
         // atualiza firmware antigo
         FirmwareVersion previous_firmware = device.getFirmwareVersion();
-        if (previous_firmware != null) {
-            previous_firmware.decrementDeployCount();
-            if (previous_firmware.getDeployCount() <= 0 && previous_firmware.getStatus() != FirmwareStatus.DEPRECATED) {
-                previous_firmware.setStatus(FirmwareStatus.STAGED);
-            }
-        }
+        if (previous_firmware != null) previous_firmware.released();
 
         // Resolve o firmware alvo pelo firmwareId gravado no CommandRecord 
         FirmwareVersion current_firmware = null;
         String current_firmware_version = event.deviceInfo().firmwareVersion();
 
-        Optional<CommandRecord> pendingForFirmware = commandRecordRepository
-                .findFirstByTargetDevice_DeviceIdAndStatus(device.getDeviceId(), CommandStatus.PENDING);
+        Optional<CommandRecord> pendingForFirmware = pendingCommands.of(device.getDeviceId());
 
         @SuppressWarnings("null")
         String targetVersionId = pendingForFirmware.map(CommandRecord::getTargetVersionId).orElse(null);
         Optional<FirmwareVersion> newVersion = targetVersionId != null
-                ? firmwareVersionRepository.findByFirmwareVersionId(targetVersionId)
+                ? firmwareVersions.find(targetVersionId)
                 : Optional.empty();
 
         if (!newVersion.isPresent()) {
             log.warn("Device de ID {} atualizou para uma versão não registrada [v{}].", event.deviceId(), current_firmware_version);
             eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + "atualizou para uma versão não registrada [v" + current_firmware_version + "]");
-            device.setFirmwareVersion(current_firmware); // null para indicar firmware inválido
+            device.runsUnknownVersion();
             eventRegistryRepository.save(eventRegistry);
             return;
         }
@@ -110,26 +97,12 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
         // Promove: previous = current, current = new (attempted), attempted = null
         current_firmware = newVersion.get();
 
-        device.setPreviousFirmwareVersion(previous_firmware); // pode ser null no provisioning
-        device.setFirmwareVersion(current_firmware);
-        device.setAttemptedFirmwareVersion(null); // OTA concluído com sucesso
-
-        current_firmware.incrementDeployCount();
-        if (current_firmware.getDeployCount() >= 1) {
-            current_firmware.setStatus(FirmwareStatus.DEPLOYED);
-        }
-        device.setStatus(DeviceStatus.ACTIVE);
+        device.updatedTo(current_firmware);
+        current_firmware.installed();
         
         log.info("Device de ID {} atualizou para a versão [v{}] com sucesso!.", event.deviceId(), current_firmware_version);
         eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + "atualizou para a versão [v" + current_firmware_version + "] com sucesso!!");
         eventRegistry.setCompleted(true);
-
-        Map<String, Boolean> sensorStatus = new HashMap<>();
-        for (FirmwareSensorConfig cfg : current_firmware.getSensorConfigs()) {
-                sensorStatus.put(cfg.getSensor().getCode(), false);
-        }
-
-        device.setSensorStatus(sensorStatus);
 
         eventRegistryRepository.save(eventRegistry);
 
@@ -140,15 +113,8 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
         }
 
         CommandRecord record = pendingForFirmware.get();
-        record.setCompletedAt(event.timestamp());
-        record.setStatus(CommandStatus.COMPLETED_SUCCESS);
-
-        final java.time.Instant ts = event.timestamp();
-        errorRecordRepository.findFirstByDevice_DeviceIdAndErrorOrderByReportedAtDesc(device.getDeviceId(), DeviceError.OTA_FAIL)
-            .ifPresent(err -> {
-                err.setFixedAt(ts);
-                err.setStatus(ErrorStatus.FIXED);
-            });
+        record.complete(event.timestamp());
+        deviceErrors.resolveLatest(device.getDeviceId(), DeviceError.OTA_FAIL, event.timestamp());
 
 
     }

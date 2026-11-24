@@ -10,7 +10,7 @@ import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 
 
@@ -21,7 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 public class DeviceBatteryRecoverHandler implements DeviceEventHandler {
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
 
     @Override
@@ -38,7 +38,7 @@ public class DeviceBatteryRecoverHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
 
         // Se não existe este device
         if (deviceOptional.isEmpty()) {

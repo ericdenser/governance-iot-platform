@@ -7,9 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,21 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.eric.governanceApi.governanceApi.audit.Auditable;
-import com.eric.governanceApi.governanceApi.command.client.AgentClient;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
-import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
-import com.eric.governanceApi.governanceApi.command.domain.CommandBatch;
-import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
-import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.firmware.domain.Firmware;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
 import com.eric.governanceApi.governanceApi.sensor.domain.Sensor;
@@ -46,19 +36,15 @@ import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareListProjecti
 import com.eric.governanceApi.governanceApi.firmware.dto.CreateFirmwareRequestDTO;
 import com.eric.governanceApi.governanceApi.firmware.dto.SensorConfigDTO;
 import com.eric.governanceApi.governanceApi.firmware.dto.UploadVersionRequestDTO;
-import com.eric.governanceApi.governanceApi.command.dto.AgentBroadcastResultDTO;
-import com.eric.governanceApi.governanceApi.command.dto.CommandResultResponseDTO;
 import com.eric.governanceApi.governanceApi.firmware.dto.FirmwareResponseDTO;
+import com.eric.governanceApi.governanceApi.firmware.dto.UpdatePackage;
 import com.eric.governanceApi.governanceApi.firmware.dto.FirmwareVersionResponseDTO;
 import com.eric.governanceApi.governanceApi.firmware.dto.FirmwareVersionSummaryDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepository;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareRepository;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
 import com.eric.governanceApi.governanceApi.sensor.repository.SensorRepository;
 import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -69,16 +55,12 @@ public class FirmwareService {
 
     private final FirmwareRepository firmwareRepository;
     private final FirmwareVersionRepository firmwareVersionRepository;
-    private final DeviceRepository deviceRepository;
-    private final AgentClient agentClient;
+    private final Devices devices;
     private final SensorRepository sensorRepository;
     private final UserGroupAssignmentRepository assignmentRepository;
     private final FirmwareStorageService storageService;
-    private final CommandBatchRepository commandBatchRepository;
-    private final CommandRecordRepository commandRecordRepository;
     private final SensorService sensorService;
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Value("${ota.max-firmware-size-mb:8}")
     private int maxSizeMb;
@@ -96,23 +78,17 @@ public class FirmwareService {
 
     public FirmwareService(FirmwareRepository firmwareRepository,
                            FirmwareVersionRepository firmwareVersionRepository,
-                           DeviceRepository deviceRepository,
-                           AgentClient agentClient,
+                           Devices devices,
                            SensorRepository sensorRepository,
                            UserGroupAssignmentRepository assignmentRepository, FirmwareStorageService storageService,
-                           CommandBatchRepository commandBatchRepository,
-                           CommandRecordRepository commandRecordRepository,
                            SensorService sensorService) {
-        this.commandRecordRepository = commandRecordRepository;
         this.sensorService = sensorService;
         this.firmwareRepository = firmwareRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
-        this.deviceRepository = deviceRepository;
-        this.agentClient = agentClient;
+        this.devices = devices;
         this.sensorRepository = sensorRepository;
         this.assignmentRepository = assignmentRepository;
         this.storageService = storageService;
-        this.commandBatchRepository = commandBatchRepository;
     }
 
 
@@ -243,141 +219,31 @@ public class FirmwareService {
         return FirmwareVersionResponseDTO.from(v);
     }
 
-    @Auditable(action = AuditAction.FIRMWARE_DEPLOYED, targetType = "FIRMWARE", targetIdArg = 0)
-    @Transactional
-    public CommandResultResponseDTO deploy(String versionId, List<String> targetDevices) throws Exception {
-
+    // Checks that a version may be sent and gives what a device needs to download it
+    public UpdatePackage prepareUpdate(String versionId, int targetCount) {
         FirmwareVersion v = firmwareVersionRepository.findByFirmwareVersionId(versionId)
             .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.FIRMWARE_VERSION_NOT_FOUND,
                 "Versão " + versionId + " não encontrada."));
-                
+
         requireFirmwareAccess(v.getFirmware());
-            
+
         if (v.getStatus() == FirmwareStatus.DEPRECATED) {
             throw new IllegalArgumentException(
                 "Versão v" + v.getVersion() + " está DEPRECATED e não pode ser deployada.");
         }
-
         if (v.getStatus() == FirmwareStatus.CORRUPTED) {
             throw new ConflictException(ErrorCode.FIRMWARE_VERSION_CORRUPTED,
                 "Versão v" + v.getVersion() + " está CORRUPTED (binário ausente no storage). Reenvie o binário antes de deployar.");
         }
 
-        // Presigned url for object storage — TTL cobre a última wave do rollout
-        String signedUrl = storageService.presignDownloadUrl(v.getFilename(), presignTtlFor(targetDevices.size()));
-
+        String signedUrl = storageService.presignDownloadUrl(v.getFilename(), presignTtlFor(targetCount));
         Map<String, Object> payload = Map.of(
             "version", v.getVersion(),
             "url",     signedUrl,
             "versionSHA", v.getSha256(),
             "force", v.isReactivated()
         );
-
-        List<String> activeDevs = new ArrayList<>();
-        List<String> skipped    = new ArrayList<>();
-        List<String> notFound   = new ArrayList<>();
-        Map<String, CommandRecord> pendingByDeviceId = new HashMap<>();
-
-        String payloadJson = MAPPER.writeValueAsString(payload);
-
-        CommandBatch batch = new CommandBatch();
-        batch.setCommandType(DeviceCommands.UPDATE);
-        batch.setTargetVersionId(v.getFirmwareVersionId());
-        batch.setTargetVersionLabel(v.getVersion());
-        batch.setPayload(payloadJson);
-        commandBatchRepository.save(batch);
-
-        TargetChip fwChip = v.getFirmware().getTargetChip();
-
-        for (String devId : targetDevices) {
-            deviceRepository.findByDeviceId(devId).ifPresentOrElse(
-                device -> {
-                    if (device.getChip() != fwChip) {
-                        skipped.add(devId);
-                        addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
-                            "Firmware para " + fwChip + ", device é " + device.getChip() + ".");
-                        log.warn("Device {} ignorado. Chip {} incompatível com firmware {}", devId, device.getChip(), fwChip);
-                        return;
-                    }
-                    if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
-                        skipped.add(devId);
-                        addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
-                            "Já existe um comando pendente em execução.");
-                        log.warn("Device {} ignorado. Já existe um comando pendente em execução.", devId);
-                        return;
-                    }
-                    if (device.getStatus() != DeviceStatus.ACTIVE) {
-                        skipped.add(devId);
-                        addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
-                            "Device não está ACTIVE (status=" + device.getStatus() + ").");
-                        log.info("Device de ID {} não está ACTIVE, skippando...", devId);
-                        return;
-                    }
-                    FirmwareVersion currentVer = device.getFirmwareVersion();
-                    if (currentVer != null && currentVer.getFirmwareVersionId().equals(v.getFirmwareVersionId())) {
-                        skipped.add(devId);
-                        addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
-                            "Já está na versão v" + v.getVersion() + ".");
-                        log.warn("Device {} ignorado. Já está na versão v{}", devId, v.getVersion());
-                        return;
-                    }
-                    CommandRecord record = new CommandRecord();
-                    record.setCommandType(DeviceCommands.UPDATE);
-                    record.setPayload(payloadJson);
-                    record.setTargetVersionId(v.getFirmwareVersionId());
-                    record.setBatch(batch);
-                    device.addCommandRecord(record);
-                    // persisted on its own: a cascade from the device would leave this instance untracked
-                    CommandRecord tracked = commandRecordRepository.save(record);
-                    device.setAttemptedFirmwareVersion(v);  // marca OTA em andamento
-                    device.setStatus(DeviceStatus.COMMAND_PENDING);
-                    activeDevs.add(devId);
-                    pendingByDeviceId.put(devId, tracked);
-                    log.info("Device de ID {} válido, status alterado para COMMAND_PENDING", devId);
-                    deviceRepository.save(device);
-                }, () -> {
-                    skipped.add(devId);
-                    notFound.add(devId);
-                    log.info("Device de ID {} não encontrado, skippando...", devId);
-                });
-        }
-
-        if (!notFound.isEmpty()) {
-            batch.setNotFoundIds(String.join(",", notFound));
-            commandBatchRepository.save(batch);
-        }
-
-        if (activeDevs.isEmpty()) {
-            return new CommandResultResponseDTO(
-                DeviceCommands.UPDATE.toString(),
-                List.of(),
-                List.of(),
-                skipped
-            );
-        }
-
-        AgentBroadcastResultDTO agentResult = agentClient.broadcastCommands(DeviceCommands.UPDATE, payload, activeDevs);
-
-        // Devices que o agent não conseguiu publicar: fecha o record e libera o device
-        for (String devId : agentResult.failed()) {
-            CommandRecord record = pendingByDeviceId.get(devId);
-            if (record == null) continue;
-            record.setStatus(CommandStatus.PUBLISH_FAILED);
-            record.setCompletedAt(Instant.now());
-            record.setErrorMessage("Falha ao publicar no broker MQTT (agent).");
-            deviceRepository.findByDeviceId(devId).ifPresent(device -> {
-                device.setStatus(DeviceStatus.ACTIVE);
-                device.setAttemptedFirmwareVersion(null);
-                deviceRepository.save(device);
-            });
-            log.warn("Device {}: publish falhou no agent — record marcado PUBLISH_FAILED e device liberado.", devId);
-        }
-
-        return new CommandResultResponseDTO(
-            DeviceCommands.UPDATE.toString(),
-            agentResult.publishedTo(),
-            agentResult.failed(),
-            skipped);
+        return new UpdatePackage(v, payload);
     }
 
     private Duration presignTtlFor(int targetCount) {
@@ -385,19 +251,6 @@ public class FirmwareService {
         return Duration.ofMinutes(presignBaseTtlMin).plusMillis(waves * waveIntervalMs);
     }
 
-    private void addSkippedRecord(Device device, CommandBatch batch, String payloadJson,
-                                  String targetVersionId, String reason) {
-        CommandRecord record = new CommandRecord();
-        record.setCommandType(DeviceCommands.UPDATE);
-        record.setPayload(payloadJson);
-        record.setTargetVersionId(targetVersionId);
-        record.setBatch(batch);
-        record.setStatus(CommandStatus.SKIPPED);
-        record.setCompletedAt(Instant.now());
-        record.setErrorMessage(reason);
-        device.addCommandRecord(record);
-        deviceRepository.save(device);
-    }
 
     /**
      * Restore binary of a CORRUPTED version. The file must have the exactly SHA-256 registered on CMDB — its the same binary, not a new version.
@@ -456,7 +309,7 @@ public class FirmwareService {
                 + v.getStatus() + ").");
         }
 
-        long refs = deviceRepository.countDevicesReferencingVersion(v.getId());
+        long refs = devices.countUsing(v.getId());
         if (refs > 0) {
             throw new ConflictException(ErrorCode.FIRMWARE_VERSION_IN_USE,
                 "Versão v" + v.getVersion() + " ainda é referenciada por " + refs + " device(s).");
@@ -500,7 +353,7 @@ public class FirmwareService {
         }
 
         for (FirmwareVersion v : fw.getVersions()) {
-            long refs = deviceRepository.countDevicesReferencingVersion(v.getId());
+            long refs = devices.countUsing(v.getId());
             if (refs > 0) {
                 throw new ConflictException(ErrorCode.FIRMWARE_VERSION_IN_USE,
                     "Versão v" + v.getVersion() + " ainda é referenciada por " + refs + " device(s).");

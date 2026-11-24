@@ -6,18 +6,15 @@ import org.springframework.stereotype.Component;
 
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
-import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -27,10 +24,10 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 public class DeviceCommandHandler implements DeviceEventHandler{
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
-    private final FirmwareVersionRepository firmwareVersionRepository;
-    private final CommandRecordRepository commandRecordRepository;
+    private final FirmwareVersions firmwareVersions;
+    private final PendingCommands pendingCommands;
 
 
     @Override
@@ -47,7 +44,7 @@ public class DeviceCommandHandler implements DeviceEventHandler{
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
 
         // Se não existe este device
         if (deviceOptional.isEmpty()) {
@@ -63,7 +60,7 @@ public class DeviceCommandHandler implements DeviceEventHandler{
         eventRegistry.setDevice(device);
 
         // Se não estava com status válido
-        if (device.getStatus() != DeviceStatus.COMMAND_PENDING) {
+        if (!device.isWaitingCommand()) {
             log.warn("Device de ID {} não possuia um comando pendente. Status atual: [{}] Status esperado: [COMMAND_PENDING]", 
                      device.getDeviceId(), device.getStatus());
             
@@ -73,20 +70,18 @@ public class DeviceCommandHandler implements DeviceEventHandler{
         }
 
 
-        Optional<CommandRecord> pendingCommand = commandRecordRepository
-                .findFirstByTargetDevice_DeviceIdAndStatus(device.getDeviceId(), CommandStatus.PENDING);
+        Optional<CommandRecord> pendingCommand = pendingCommands.of(device.getDeviceId());
         
         if (!pendingCommand.isPresent()) {
             log.warn("Device de ID {} confirmou execução, mas não há comandos PENDING no banco", device.getDeviceId());
 
-            device.setStatus(DeviceStatus.ACTIVE);
+            device.commandFinished();
             return;
         }
 
         CommandRecord record = pendingCommand.get();
-        record.setCompletedAt(event.timestamp());
-        record.setStatus(CommandStatus.COMPLETED_SUCCESS);
-        device.setStatus(DeviceStatus.ACTIVE);
+        record.complete(event.timestamp());
+        device.commandFinished();
     
 
 
@@ -96,12 +91,7 @@ public class DeviceCommandHandler implements DeviceEventHandler{
             FirmwareVersion currentFirmware = device.getFirmwareVersion();
             FirmwareVersion previousFirmware = device.getPreviousFirmwareVersion();
 
-            if (currentFirmware != null) {
-                currentFirmware.decrementDeployCount();
-                if (currentFirmware.getDeployCount() <= 0 && currentFirmware.getStatus() != FirmwareStatus.DEPRECATED) {
-                    currentFirmware.setStatus(FirmwareStatus.STAGED);
-                }
-            }
+            if (currentFirmware != null) currentFirmware.released();
 
             String reportedVersion = event.deviceInfo().firmwareVersion(); // versão que o esp está agora (reportado em seu payload)
             FirmwareVersion rolledBackTo = null;
@@ -112,8 +102,7 @@ public class DeviceCommandHandler implements DeviceEventHandler{
                 // fallback: ESP reportou versão diferente do esperado — busca pela família do previous
                 String firmwareId = previousFirmware != null ? previousFirmware.getFirmware().getFirmwareId() : null;
                 if (firmwareId != null) {
-                    rolledBackTo = firmwareVersionRepository
-                        .findByFirmware_FirmwareIdAndVersion(firmwareId, reportedVersion)
+                    rolledBackTo = firmwareVersions.find(firmwareId, reportedVersion)
                         .orElse(null);
                 }
                 log.warn("Rollback: device {} reportou v{}, mas previousFirmwareVersion era v{} — {}",
@@ -123,16 +112,12 @@ public class DeviceCommandHandler implements DeviceEventHandler{
             }
 
             if (rolledBackTo != null) {
-                device.setFirmwareVersion(rolledBackTo);
-                device.setPreviousFirmwareVersion(null);
-                rolledBackTo.incrementDeployCount();
-                if (rolledBackTo.getDeployCount() >= 1 && rolledBackTo.getStatus() != FirmwareStatus.DEPRECATED) {
-                    rolledBackTo.setStatus(FirmwareStatus.DEPLOYED);
-                }
+                device.rolledBackTo(rolledBackTo);
+                rolledBackTo.installed();
                 log.info("Rollback confirmado. Device {} revertido para firmware v{}.", device.getDeviceId(), reportedVersion);
             } else {
                 log.warn("Rollback confirmado, mas firmware v{} não está registrado no CMDB.", reportedVersion);
-                device.setFirmwareVersion(null);
+                device.runsUnknownVersion();
             }
         }
 

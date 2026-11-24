@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.firmware;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -30,7 +33,7 @@ class DeviceRollbackHandlerTest {
     private final DeviceRepository devices = mock(DeviceRepository.class);
     private final EventRegistryRepository events = mock(EventRegistryRepository.class);
     private final DeviceRollbackHandler handler =
-        new DeviceRollbackHandler(devices, events, mock(CommandRecordRepository.class));
+        new DeviceRollbackHandler(new Devices(devices), events, new PendingCommands(mock(CommandRecordRepository.class)));
 
     private static FirmwareVersion version(Firmware fw, String v, String sha, int deploys) {
         FirmwareVersion fv = new FirmwareVersion();

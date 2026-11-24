@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.event;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -60,7 +63,7 @@ class DeviceLifecycleHandlersTest {
         FirmwareVersion provisioning = Build.version(Build.firmware("prov"), "1.0", FirmwareStatus.STAGED, 0);
         device.setFirmwareVersion(provisioning);
 
-        new DeviceProvisionedHandler(devices, events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
+        new DeviceProvisionedHandler(new Devices(devices), events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
 
         assertEquals(DeviceStatus.ACTIVE, device.getStatus());
         assertEquals(1, provisioning.getDeployCount());
@@ -72,7 +75,7 @@ class DeviceLifecycleHandlersTest {
     void provisionedIsIgnoredForADeviceInAnyOtherStatus() {
         Device device = stored(DeviceStatus.REVOKED);
 
-        new DeviceProvisionedHandler(devices, events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
+        new DeviceProvisionedHandler(new Devices(devices), events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
 
         assertEquals(DeviceStatus.REVOKED, device.getStatus());
         assertFalse(savedEvent().isCompleted());
@@ -82,7 +85,7 @@ class DeviceLifecycleHandlersTest {
     void provisionedWorksForADeviceWithoutFirmwareVersion() {
         Device device = stored(DeviceStatus.PROVISIONING);
 
-        new DeviceProvisionedHandler(devices, events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
+        new DeviceProvisionedHandler(new Devices(devices), events).process(Events.of("DEVICE_PROVISIONED", "dev-1"));
 
         assertEquals(DeviceStatus.ACTIVE, device.getStatus());
     }
@@ -91,10 +94,10 @@ class DeviceLifecycleHandlersTest {
     void criticalBatteryAndRecoveryMoveTheStatusBackAndForth() {
         Device device = stored(DeviceStatus.ACTIVE);
 
-        new DeviceCriticalBatteryHandler(devices, events).process(Events.of("DEVICE_CRITICAL_BATTERY", "dev-1"));
+        new DeviceCriticalBatteryHandler(new Devices(devices), events).process(Events.of("DEVICE_CRITICAL_BATTERY", "dev-1"));
         assertEquals(DeviceStatus.CRITICAL_BATTERY, device.getStatus());
 
-        new DeviceBatteryRecoverHandler(devices, events).process(Events.of("DEVICE_BATTERY_RECOVERED", "dev-1"));
+        new DeviceBatteryRecoverHandler(new Devices(devices), events).process(Events.of("DEVICE_BATTERY_RECOVERED", "dev-1"));
         assertEquals(DeviceStatus.ACTIVE, device.getStatus());
         assertEquals(Events.AT, device.getLastSeen());
     }
@@ -103,7 +106,7 @@ class DeviceLifecycleHandlersTest {
     void healthWarningStoresTheReasonsAndDescribesTheReadings() {
         Device device = stored(DeviceStatus.ACTIVE);
 
-        new DeviceHealthWarningHandler(devices, events).process(Events.withDetails("DEVICE_HEALTH_WARNING", "dev-1",
+        new DeviceHealthWarningHandler(new Devices(devices), events).process(Events.withDetails("DEVICE_HEALTH_WARNING", "dev-1",
             Map.of("reasons", "LOW_BATTERY,HIGH_TEMP", "batteryMv", 3300, "tempC", 71.5)));
 
         assertEquals(DeviceHealth.WARNING, device.getHealth());
@@ -117,7 +120,7 @@ class DeviceLifecycleHandlersTest {
         device.setHealth(DeviceHealth.WARNING);
         device.setHealthReason("LOW_BATTERY");
 
-        new DeviceHealthRecoveredHandler(devices, events).process(Events.withDetails("DEVICE_HEALTH_RECOVERED", "dev-1", null));
+        new DeviceHealthRecoveredHandler(new Devices(devices), events).process(Events.withDetails("DEVICE_HEALTH_RECOVERED", "dev-1", null));
 
         assertEquals(DeviceHealth.OK, device.getHealth());
         assertNull(device.getHealthReason());
@@ -127,7 +130,7 @@ class DeviceLifecycleHandlersTest {
     void healthDoesNotTouchTheDeviceStatus() {
         Device device = stored(DeviceStatus.COMMAND_PENDING);
 
-        new DeviceHealthWarningHandler(devices, events).process(Events.withDetails("DEVICE_HEALTH_WARNING", "dev-1",
+        new DeviceHealthWarningHandler(new Devices(devices), events).process(Events.withDetails("DEVICE_HEALTH_WARNING", "dev-1",
             Map.of("reasons", "HIGH_TEMP")));
 
         assertEquals(DeviceStatus.COMMAND_PENDING, device.getStatus());
@@ -141,7 +144,7 @@ class DeviceLifecycleHandlersTest {
         when(commands.findFirstByTargetDevice_DeviceIdAndStatus("dev-1", CommandStatus.PENDING))
             .thenReturn(Optional.of(record));
 
-        new DeviceOtaFailedHandler(devices, events, commands).process(
+        new DeviceOtaFailedHandler(new Devices(devices), events, new PendingCommands(commands)).process(
             Events.withParams("DEVICE_UPDATE_FAILED", "dev-1", "1.0", Map.of("invalid_ver", 2, "reason", "sha_mismatch")));
 
         assertEquals(DeviceStatus.ACTIVE, device.getStatus());

@@ -11,7 +11,7 @@ import com.eric.governanceApi.governanceApi.device.domain.DeviceHealth;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -23,7 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public abstract class DeviceHealthHandler implements DeviceEventHandler {
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
 
     @Override
@@ -40,7 +40,7 @@ public abstract class DeviceHealthHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(newHealth.name());
         eventRegistry.setOcurredAt(event.timestamp());
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
         if (deviceOptional.isEmpty()) {
             log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);

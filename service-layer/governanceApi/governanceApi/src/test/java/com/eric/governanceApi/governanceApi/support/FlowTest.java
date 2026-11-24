@@ -1,5 +1,11 @@
 package com.eric.governanceApi.governanceApi.support;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
+import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
+import com.eric.governanceApi.governanceApi.command.service.UpdateDeployment;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -46,7 +52,8 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 // Each test runs in a transaction that is rolled back.
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({ FirmwareService.class, SensorService.class, CommandsService.class, DeviceProvisioningService.class,
+@Import({ FirmwareService.class, SensorService.class, CommandsService.class, UpdateDeployment.class,
+          Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
           DeviceRollbackHandler.class, DeviceProvisionedHandler.class })
 public abstract class FlowTest {

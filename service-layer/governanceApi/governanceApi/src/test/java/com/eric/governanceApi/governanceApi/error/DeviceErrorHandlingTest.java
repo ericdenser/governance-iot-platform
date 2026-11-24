@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.error;
 
+import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,10 +46,10 @@ class DeviceErrorHandlingTest {
     private final DeviceRepository devices = mock(DeviceRepository.class);
     private final ErrorRecordRepository errors = mock(ErrorRecordRepository.class);
     private final CommandRecordRepository commands = mock(CommandRecordRepository.class);
-    private final ErrorOtaFailedHandler otaFailed = new ErrorOtaFailedHandler(devices, errors, commands);
-    private final ErrorRollbackFailedHandler rollbackFailed = new ErrorRollbackFailedHandler(devices, errors, commands);
+    private final ErrorOtaFailedHandler otaFailed = new ErrorOtaFailedHandler(new Devices(devices), errors, new PendingCommands(commands));
+    private final ErrorRollbackFailedHandler rollbackFailed = new ErrorRollbackFailedHandler(new Devices(devices), errors, new PendingCommands(commands));
     private final ErrorDispatcherService dispatcher =
-        new ErrorDispatcherService(List.of(otaFailed, rollbackFailed), devices, errors);
+        new ErrorDispatcherService(List.of(otaFailed, rollbackFailed), new Devices(devices), errors);
 
     private static DeviceErrorDTO error(String code, boolean resolved) {
         return new DeviceErrorDTO("dev-1", "AA:BB", "1.0", "wifi", code, "message from device", "OtaManager",

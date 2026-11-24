@@ -72,6 +72,17 @@ public class CommandRecord extends AuthoredEntity {
     private CommandBatch batch;
 
 
+    public void complete(Instant at) {
+        this.status = CommandStatus.COMPLETED_SUCCESS;
+        this.completedAt = at;
+    }
+
+    public void fail(Instant at, String reason) {
+        this.status = CommandStatus.FAILED;
+        this.completedAt = at;
+        this.errorMessage = reason;
+    }
+
     @PrePersist
     private void generadeCommandID() {
         if (this.commandId == null) {

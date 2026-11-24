@@ -1,24 +1,18 @@
 package com.eric.governanceApi.governanceApi.event.handler;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
-import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
-import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.event.domain.EventRegistry;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
-import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -37,9 +31,9 @@ import lombok.extern.slf4j.Slf4j;
 //   Cenário B — Rollback TARDIO (attempted == null)
 //     currentFirmware operou por um tempo e falhou. Volta pro previousFirmwareVersion.
 public class DeviceRollbackHandler implements DeviceEventHandler {
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
-    private final CommandRecordRepository commandRecordRepository;
+    private final PendingCommands pendingCommands;
 
     @Override
     public EventType handles() { return EventType.DEVICE_FIRMWARE_ROLLBACK; }
@@ -56,7 +50,7 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
         eventRegistry.setNewStatus(event.newStatus());
         eventRegistry.setOcurredAt(event.timestamp());
 
-        Optional<Device> deviceOptional = deviceRepository.findByDeviceId(event.deviceId());
+        Optional<Device> deviceOptional = devices.find(event.deviceId());
 
         if (!deviceOptional.isPresent()) {
             log.warn("Device de ID {} não encontrado.", event.deviceId());
@@ -97,7 +91,7 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
             // Rollback durante OTA: device continua rodando currentFirmware.
             // Só limpa attempted e marca a versão que falhou.
             invalidVersion = attemptedVersion;
-            device.setAttemptedFirmwareVersion(null);
+            device.updateAbandoned();
 
             log.info("Rollback durante OTA. Device {} continua em v{}. Versão que falhou: v{} ({}).",
                      device.getDeviceId(), reportedVersion,
@@ -110,37 +104,17 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
 
             // O device nao confirma o UPDATE nesse caso; fecha o comando pendente como falha
             String failedMsg = "Rollback durante OTA: v" + invalidVersion.getVersion() + " " + why + ".";
-            commandRecordRepository
-                    .findFirstByTargetDevice_DeviceIdAndStatusAndCommandType(
-                            device.getDeviceId(), CommandStatus.PENDING, DeviceCommands.UPDATE)
-                    .ifPresent(record -> {
-                        record.setStatus(CommandStatus.FAILED);
-                        record.setCompletedAt(event.timestamp());
-                        record.setErrorMessage(failedMsg);
-                    });
+            pendingCommands.updateOf(device.getDeviceId())
+                    .ifPresent(record -> record.fail(event.timestamp(), failedMsg));
 
         } else if (scenarioB) {
             // Rollback tardio: currentFirmware operou por um tempo e falhou
             invalidVersion = currentFirmware;
 
-            currentFirmware.setDeployCount(currentFirmware.getDeployCount() - 1);
-            if (currentFirmware.getDeployCount() <= 0 && currentFirmware.getStatus() != FirmwareStatus.DEPRECATED) {
-                currentFirmware.setStatus(FirmwareStatus.STAGED);
-            }
-            previousVersion.setDeployCount(previousVersion.getDeployCount() + 1);
-            if (previousVersion.getDeployCount() >= 1 && previousVersion.getStatus() != FirmwareStatus.DEPRECATED) {
-                previousVersion.setStatus(FirmwareStatus.DEPLOYED);
-            }
-
-            device.setFirmwareVersion(previousVersion);
-            device.setPreviousFirmwareVersion(null);
-
-            // Sensor status volta pra config da versão pra qual voltamos
-            Map<String, Boolean> sensorStatus = new HashMap<>();
-            for (FirmwareSensorConfig cfg : previousVersion.getSensorConfigs()) {
-                sensorStatus.put(cfg.getSensor().getCode(), false);
-            }
-            device.setSensorStatus(sensorStatus);
+            currentFirmware.released();
+            previousVersion.installed();
+            device.rolledBackTo(previousVersion);
+            device.expectSensorsOf(previousVersion);
 
             log.info("Rollback tardio. Device {} revertido de {} v{} para {} v{}.",
                      device.getDeviceId(),
@@ -166,14 +140,14 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
         // Deprecação da versão inválida se o motivo justificar
         String baseReason = reason != null && reason.contains(":") ? reason.substring(0, reason.indexOf(':')) : reason;
         if (invalidVersion != null && ("crashCount".equals(baseReason) || "bootloader_rollback".equals(baseReason))) {
-            invalidVersion.setStatus(FirmwareStatus.DEPRECATED);
+            invalidVersion.retire();
             eventRegistry.setResultMessage(eventRegistry.getResultMessage()
                 + " Versão v" + invalidVersion.getVersion() + " descontinuada (pode ser reativada na tela do firmware).");
             log.info("Versão v{} de '{}' marcada como DEPRECATED (reason={}).",
                      invalidVersion.getVersion(), invalidVersion.getFirmware().getFirmwareName(), reason);
         }
 
-        device.setStatus(DeviceStatus.ACTIVE);
+        device.commandFinished();
         eventRegistry.setCompleted(scenarioA || scenarioB);
         eventRegistryRepository.save(eventRegistry);
     }
