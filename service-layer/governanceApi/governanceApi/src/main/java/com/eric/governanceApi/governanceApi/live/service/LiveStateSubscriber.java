@@ -8,7 +8,7 @@ import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
@@ -21,17 +21,17 @@ public class LiveStateSubscriber implements MessageListener{
 
     private final SseRegistry sseRegistry;
     private final ObjectMapper objectMapper;
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
 
     // deviceId -> name. O payload do event-handler não carrega nome (Redis não
     // conhece o CMDB); enriquecemos aqui com 1 query por device novo.
     private final ConcurrentHashMap<String, String> nameCache = new ConcurrentHashMap<>();
 
     public LiveStateSubscriber(SseRegistry sseRegistry, ObjectMapper objectMapper,
-                               DeviceRepository deviceRepository) {
+                               Devices devices) {
         this.objectMapper = objectMapper;
         this.sseRegistry = sseRegistry;
-        this.deviceRepository = deviceRepository;
+        this.devices = devices;
     }
 
 
@@ -57,7 +57,7 @@ public class LiveStateSubscriber implements MessageListener{
     private String resolveName(String deviceId) {
         // "" = device sem nome/não encontrado (cacheia pra não martelar o banco)
         String cached = nameCache.computeIfAbsent(deviceId,
-                id -> deviceRepository.findNameByDeviceId(id).orElse(""));
+                id -> devices.nameOf(id).orElse(""));
         return cached.isEmpty() ? null : cached;
     }
 

@@ -45,6 +45,7 @@ import com.eric.governanceApi.governanceApi.firmware.service.FirmwareService;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 import com.eric.governanceApi.governanceApi.group.service.GroupService;
 import com.eric.governanceApi.governanceApi.group.service.Groups;
+import com.eric.governanceApi.governanceApi.sensor.service.Sensors;
 import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
 import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 
@@ -54,7 +55,7 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({ FirmwareService.class, SensorService.class, CommandsService.class, UpdateDeployment.class,
-          Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, DeviceProvisioningService.class,
+          Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
           DeviceRollbackHandler.class, DeviceProvisionedHandler.class })
 public abstract class FlowTest {

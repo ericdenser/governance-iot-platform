@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -21,10 +21,10 @@ import lombok.extern.slf4j.Slf4j;
 public class SseRegistry {
 
     private final ConcurrentHashMap<String, ClientContext> clients = new ConcurrentHashMap<>();
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
 
-    public SseRegistry(DeviceRepository deviceRepository) {
-        this.deviceRepository = deviceRepository;
+    public SseRegistry(Devices devices) {
+        this.devices = devices;
     }
 
     public void register(String clientId, SseEmitter sseEmitter, String actorId,
@@ -73,7 +73,7 @@ public class SseRegistry {
         for (ClientContext ctx : clients.values()) {
             if (ctx.admin() || ctx.actorId() == null) continue;
             Set<String> fresh = byActor.computeIfAbsent(ctx.actorId(),
-                    id -> new HashSet<>(deviceRepository.findDeviceIdsByUserGroups(id)));
+                    id -> new HashSet<>(devices.idsVisibleTo(id)));
             ctx.visibleDeviceIds().set(fresh);
         }
     }

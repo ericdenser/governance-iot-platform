@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService.LiveState;
 
 import lombok.extern.slf4j.Slf4j;
@@ -58,16 +58,16 @@ public class HotStatePersistenceScheduler {
                AND d.last_seen > er.sent_at
             """;
 
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
     private final HotStateService hotStateService;
     private final JdbcTemplate jdbcTemplate;
 
     private volatile Instant cutoff;
 
-    public HotStatePersistenceScheduler(DeviceRepository deviceRepository,
+    public HotStatePersistenceScheduler(Devices devices,
                                         HotStateService hotStateService,
                                         JdbcTemplate jdbcTemplate) {
-        this.deviceRepository = deviceRepository;
+        this.devices = devices;
         this.hotStateService = hotStateService;
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -77,7 +77,7 @@ public class HotStatePersistenceScheduler {
     public void persistHotState() {
         Instant runStarted = Instant.now();
 
-        List<String> deviceIds = deviceRepository.findAllDeviceIds();
+        List<String> deviceIds = devices.allIds();
         if (deviceIds.isEmpty()) {
             cutoff = runStarted;
             return;

@@ -12,7 +12,7 @@ import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.device.dto.GenerateFlashPackageRequest;
 import com.eric.governanceApi.governanceApi.device.dto.RegisterDeviceRequest;
-import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,14 +65,14 @@ public class FlashPackageService {
     private String linuxApiUrl;
 
     private final DeviceProvisioningService provisioningService;
-    private final FirmwareVersionRepository firmwareVersionRepository;
+    private final FirmwareVersions firmwareVersions;
     private final FirmwareStorageService storageService;
 
 
     public FlashPackageService(DeviceProvisioningService provisioningService,
-                              FirmwareVersionRepository firmwareVersionRepository, FirmwareStorageService storageService) {
+                              FirmwareVersions firmwareVersions, FirmwareStorageService storageService) {
         this.provisioningService = provisioningService;
-        this.firmwareVersionRepository = firmwareVersionRepository;
+        this.firmwareVersions = firmwareVersions;
         this.storageService = storageService;
     }
 
@@ -303,7 +303,7 @@ public class FlashPackageService {
     }
 
     private FirmwareVersion resolveProvisioningFirmware(TargetChip chip) {
-        return firmwareVersionRepository.findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(chip)
+        return firmwareVersions.latestProvisioning(chip)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.FIRMWARE_NOT_FOUND,
                     "No provisioning firmware registered for " + chip + ". Upload a firmware with isProvisioning=true."));
     }

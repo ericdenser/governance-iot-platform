@@ -26,7 +26,7 @@ import com.eric.governanceApi.governanceApi.group.dto.GroupDeviceMemberDTO;
 import com.eric.governanceApi.governanceApi.group.dto.GroupMemberResponseDTO;
 import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupMembershipRepository;
 import com.eric.governanceApi.governanceApi.group.repository.DeviceGroupRepository;
-import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.group.repository.UserGroupAssignmentRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -40,7 +40,7 @@ public class GroupService {
     private final DeviceGroupRepository groupRepository;
     private final DeviceGroupMembershipRepository membershipRepository;
     private final UserGroupAssignmentRepository assignmentRepository;
-    private final DeviceRepository deviceRepository;
+    private final Devices devices;
 
     // ── Groups ────────────────────────────────────────────────────────────────
 
@@ -98,7 +98,7 @@ public class GroupService {
         requireMemberOrAbove(groupId);
 
         DeviceGroup group = findGroupOrThrow(groupId);
-        Device device = deviceRepository.findByDeviceId(deviceId)
+        Device device = devices.find(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND,
                     "Device " + deviceId + " não encontrado."));
 

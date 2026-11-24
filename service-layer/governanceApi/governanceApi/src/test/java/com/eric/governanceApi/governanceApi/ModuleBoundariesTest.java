@@ -22,16 +22,9 @@ class ModuleBoundariesTest {
 
     // Uses that predate the rule; the list may only shrink
     private static final Set<String> KNOWN = Set.of(
-        "device/service/DeviceProvisioningService.java -> firmware",
         "device/service/DeviceService.java -> command",
         "device/service/DeviceService.java -> error",
-        "device/service/DeviceService.java -> event",
-        "device/service/FlashPackageService.java -> firmware",
-        "firmware/service/FirmwareService.java -> sensor",
-        "group/service/GroupService.java -> device",
-        "live/service/HotStatePersistenceScheduler.java -> device",
-        "live/service/LiveStateSubscriber.java -> device",
-        "live/service/SseRegistry.java -> device"
+        "device/service/DeviceService.java -> event"
     );
 
     private static Set<String> repositoryUsesAcrossModules() throws IOException {

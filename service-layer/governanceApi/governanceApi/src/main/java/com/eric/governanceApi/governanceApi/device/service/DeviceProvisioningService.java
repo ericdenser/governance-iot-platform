@@ -31,8 +31,7 @@ import com.eric.governanceApi.governanceApi.device.dto.CreatedKeycloakClient;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceCredentialsDTO;
 import com.eric.governanceApi.governanceApi.device.dto.PendingDeviceDTO;
 import com.eric.governanceApi.governanceApi.device.repository.DeviceRepository;
-import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareRepository;
-import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 import com.eric.governanceApi.governanceApi.device.repository.ProvisioningTokenRepository;
 import com.eric.governanceApi.governanceApi.group.service.Groups;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +42,7 @@ public class DeviceProvisioningService {
 
     private final DeviceRepository deviceRepository;
     private final ProvisioningTokenRepository tokenRepository;
-    private final FirmwareVersionRepository firmwareVersionRepository;
+    private final FirmwareVersions firmwareVersions;
     private final Groups groups;
     private final KeycloakDeviceClientService keycloakDeviceClientService;
 
@@ -52,13 +51,12 @@ public class DeviceProvisioningService {
 
     public DeviceProvisioningService(DeviceRepository deviceRepository,
                                      ProvisioningTokenRepository tokenRepository,
-                                     FirmwareRepository firmwareRepository,
                                      Groups groups,
-                                     FirmwareVersionRepository firmwareVersionRepository, 
+                                     FirmwareVersions firmwareVersions,
                                      KeycloakDeviceClientService keycloakDeviceClientService) {
         this.deviceRepository = deviceRepository;
         this.tokenRepository = tokenRepository;
-        this.firmwareVersionRepository = firmwareVersionRepository;
+        this.firmwareVersions = firmwareVersions;
         this.groups = groups;
         this.keycloakDeviceClientService = keycloakDeviceClientService;
     }
@@ -187,8 +185,8 @@ public class DeviceProvisioningService {
         // Queima o token
         token.setUsed(true);
 
-        FirmwareVersion provisioningFirmware = firmwareVersionRepository
-                .findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(device.getChip())
+        FirmwareVersion provisioningFirmware = firmwareVersions
+                .latestProvisioning(device.getChip())
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.FIRMWARE_NOT_FOUND,
                     "No provisioning firmware registered for " + device.getChip()));
 

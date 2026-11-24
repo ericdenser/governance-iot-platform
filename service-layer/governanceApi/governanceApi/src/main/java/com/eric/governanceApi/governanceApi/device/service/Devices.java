@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
@@ -23,6 +24,19 @@ public class Devices {
 
     public Device save(Device device) {
         return repository.save(device);
+    }
+
+    public List<String> allIds() {
+        return repository.findAllDeviceIds();
+    }
+
+    public Optional<String> nameOf(String deviceId) {
+        return repository.findNameByDeviceId(deviceId);
+    }
+
+    // Devices in any group of the user
+    public List<String> idsVisibleTo(String userId) {
+        return repository.findDeviceIdsByUserGroups(userId);
     }
 
     // Devices running, keeping for rollback or trying to install this version

@@ -40,7 +40,7 @@ import com.eric.governanceApi.governanceApi.firmware.dto.FirmwareVersionSummaryD
 import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareRepository;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
-import com.eric.governanceApi.governanceApi.sensor.repository.SensorRepository;
+import com.eric.governanceApi.governanceApi.sensor.service.Sensors;
 import com.eric.governanceApi.governanceApi.group.service.Groups;
 
 import lombok.extern.slf4j.Slf4j;
@@ -53,7 +53,7 @@ public class FirmwareService {
     private final FirmwareRepository firmwareRepository;
     private final FirmwareVersionRepository firmwareVersionRepository;
     private final Devices devices;
-    private final SensorRepository sensorRepository;
+    private final Sensors sensorCatalog;
     private final Groups groups;
     private final FirmwareStorageService storageService;
     private final SensorService sensorService;
@@ -76,14 +76,14 @@ public class FirmwareService {
     public FirmwareService(FirmwareRepository firmwareRepository,
                            FirmwareVersionRepository firmwareVersionRepository,
                            Devices devices,
-                           SensorRepository sensorRepository,
+                           Sensors sensorCatalog,
                            Groups groups, FirmwareStorageService storageService,
                            SensorService sensorService) {
         this.sensorService = sensorService;
         this.firmwareRepository = firmwareRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
         this.devices = devices;
-        this.sensorRepository = sensorRepository;
+        this.sensorCatalog = sensorCatalog;
         this.groups = groups;
         this.storageService = storageService;
     }
@@ -452,14 +452,6 @@ public class FirmwareService {
         return FirmwareVersionResponseDTO.from(v);
     }
 
-    // Usado pelo FlashPackageService: versão mais recente do product de provisioning. 
-    @Transactional(readOnly = true)
-    public FirmwareVersion getProvisioningVersion(TargetChip chip) {
-        return firmwareVersionRepository.findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(chip)
-                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.FIRMWARE_NOT_FOUND,
-                    "Nenhum firmware de provisioning disponível."));
-    }
-
     @Transactional(readOnly = true)
     public List<FirmwareResponseDTO> listFirmware() {
         List<FirmwareListProjection> rows = CurrentUser.isAdmin()
@@ -650,7 +642,7 @@ public class FirmwareService {
 
         if (sensors == null || sensors.isEmpty()) return;
         for (SensorConfigDTO sensorDto : sensors) {
-            sensorRepository.findBySensorId(sensorDto.sensorId()).ifPresent(sensor -> {
+            sensorCatalog.find(sensorDto.sensorId()).ifPresent(sensor -> {
                 FirmwareSensorConfig cfg = new FirmwareSensorConfig();
                 cfg.setFirmwareVersion(v);
                 cfg.setSensor(sensor);

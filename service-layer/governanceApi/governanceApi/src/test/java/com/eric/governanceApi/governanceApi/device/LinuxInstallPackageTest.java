@@ -31,6 +31,7 @@ import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.device.dto.GenerateFlashPackageRequest;
 import com.eric.governanceApi.governanceApi.firmware.repository.FirmwareVersionRepository;
+import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 import com.eric.governanceApi.governanceApi.device.service.DeviceProvisioningService;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 import com.eric.governanceApi.governanceApi.device.service.FlashPackageService;
@@ -45,7 +46,7 @@ class LinuxInstallPackageTest {
     private final DeviceProvisioningService provisioning = mock(DeviceProvisioningService.class);
     private final FirmwareVersionRepository versions = mock(FirmwareVersionRepository.class);
     private final FirmwareStorageService storage = mock(FirmwareStorageService.class);
-    private final FlashPackageService service = new FlashPackageService(provisioning, versions, storage);
+    private final FlashPackageService service = new FlashPackageService(provisioning, new FirmwareVersions(versions), storage);
 
     private final GenerateFlashPackageRequest request =
         new GenerateFlashPackageRequest("gateway-1", null, null, null, TargetChip.LINUX_ARM64);
