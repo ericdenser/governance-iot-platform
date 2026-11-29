@@ -7,7 +7,6 @@ export type DeviceStatus =
   | 'PROVISIONING'
   | 'ACTIVE'
   | 'COMMAND_PENDING'
-  | 'OTA_PENDING'
   | 'REVOKED'
   | 'ERROR'
   | 'CRITICAL_BATTERY'

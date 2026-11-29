@@ -46,7 +46,6 @@ const MAP: Record<StatusKind, Record<string, StatusInfo>> = {
     PROVISIONING:     s('Provisionando', 'neutral', 'pending'),
     ACTIVE:           s('Ativo', 'success', 'check'),
     COMMAND_PENDING:  s('Comando em andamento', 'accent', 'pending'),
-    OTA_PENDING:      s('Atualização pendente', 'accent', 'pending'),
     REVOKED:          s('Revogado', 'danger', 'cross'),
     ERROR:            s('Erro', 'danger', 'cross'),
     CRITICAL_BATTERY: s('Bateria crítica', 'danger', 'alert'),

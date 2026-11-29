@@ -5,7 +5,6 @@ public enum DeviceStatus {
     PROVISIONING,
     ACTIVE, 
     REVOKED,
-    OTA_PENDING,
     COMMAND_PENDING,
     CRITICAL_BATTERY
 }

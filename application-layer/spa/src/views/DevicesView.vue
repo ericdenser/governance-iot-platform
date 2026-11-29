@@ -202,7 +202,7 @@ watch(liveDivergence, (sig) => {
 // Poll while some card still shows a pending command.
 const PENDING_POLL_MS = 5000
 const hasPendingCommand = computed(() =>
-  devices.value.some(d => d.status === 'COMMAND_PENDING' || d.status === 'OTA_PENDING'))
+  devices.value.some(d => d.status === 'COMMAND_PENDING'))
 const pendingPoll = setInterval(() => {
   if (document.visibilityState === 'visible' && hasPendingCommand.value) load(true)
 }, PENDING_POLL_MS)
@@ -287,7 +287,7 @@ onMounted(load)
           </div>
         </div>
 
-        <StatusLabel v-if="d.status === 'COMMAND_PENDING' || d.status === 'OTA_PENDING'" kind="device" :code="d.status" />
+        <StatusLabel v-if="d.status === 'COMMAND_PENDING'" kind="device" :code="d.status" />
         <StatusLabel v-if="isWarning(d)" kind="health" code="WARNING" :label="reasonLabel(d) || undefined" />
 
         <div class="card-footer">
