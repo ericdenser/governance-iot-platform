@@ -226,7 +226,7 @@ onMounted(load)
     <div class="page-header">
       <div class="header-left">
         <h2 class="page-title">Dispositivos</h2>
-        <p class="page-sub">{{ totalElements }} registrados · {{ counts.online }} online · {{ counts.warning }} com alerta</p>
+        <p class="page-sub">{{ totalElements }} registrados, {{ counts.online }} online, {{ counts.warning }} com alerta</p>
       </div>
       <div class="header-right">
         <AppButton v-if="authStore.canProvision" variant="primary" size="md" @click="router.push('/provisioning')">
@@ -237,7 +237,7 @@ onMounted(load)
 
     <div class="toolbar">
       <div class="search-wrap">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <svg aria-hidden="true" class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input v-model="search" class="search" placeholder="Buscar por nome, ID ou MAC..." aria-label="Buscar dispositivo" />
       </div>
       <div class="filter-group">
@@ -266,7 +266,7 @@ onMounted(load)
           <div class="card-title-block">
             <h3 class="card-title">{{ d.name }}</h3>
             <p class="card-sub mono">
-              {{ hardwareLabel(d.chip, d.hardwareModel) }} · {{ d.deviceId.slice(0, 8) }}<span v-if="d.firmwareName"> · {{ d.firmwareName }}</span>
+              {{ hardwareLabel(d.chip, d.hardwareModel) }}, {{ d.deviceId.slice(0, 8) }}<span v-if="d.firmwareName">, {{ d.firmwareName }}</span>
             </p>
           </div>
           <StatusLabel kind="conn" :code="connStateOf(d)" class="conn" />
@@ -292,7 +292,7 @@ onMounted(load)
 
         <div class="card-footer">
           <span class="footer-loc">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             <span class="mono">{{ fmtLocation(d.lat, d.lon) }}</span>
           </span>
           <span class="footer-time" :title="absoluteTime(d.lastSeen)">{{ relativeTime(d.lastSeen) }}</span>
@@ -320,17 +320,17 @@ onMounted(load)
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
 .search-wrap { position: relative; flex: 1; max-width: 320px; min-width: 200px; }
 .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
-.search { width: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 7px 12px 7px 32px; font-size: var(--text-sm); color: var(--text); font-family: var(--font-sans); box-sizing: border-box; }
+.search { width: 100%; background: var(--panel); border: 1px solid var(--field-border); border-radius: var(--radius-md); padding: 8px 12px 8px 32px; font-size: var(--text-sm); color: var(--text); font-family: var(--font-sans); box-sizing: border-box; }
 
 .filter-group { display: flex; gap: var(--space-1); }
-.filter-btn { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 12px; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; transition: border-color var(--transition), color var(--transition); }
+.filter-btn { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; white-space: nowrap; font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; transition: border-color var(--transition), color var(--transition); }
 .filter-btn:hover { color: var(--text); }
 .filter-btn.active { border-color: var(--accent-border); color: var(--accent); background: var(--accent-dim); }
 
 /* ── Grid de cards ───────────────────────────────────────────────────── */
-.dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-3); }
+.dev-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: var(--space-3); }
 
-.dev-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); cursor: pointer; display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--transition), transform var(--transition); }
+.dev-card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); cursor: pointer; display: flex; flex-direction: column; gap: var(--space-3); transition: border-color var(--transition), transform var(--transition); }
 .dev-card:hover { border-color: var(--border-strong); }
 .dev-card.state-offline { opacity: 0.72; }
 

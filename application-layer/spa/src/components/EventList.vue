@@ -40,11 +40,11 @@ const toggle = (id: string) => {
             <template v-if="e.previousStatus || e.newStatus">
               {{ e.previousStatus ?? '—' }} <span class="arrow">→</span> {{ e.newStatus ?? '—' }}
             </template>
-            <template v-else>—</template>
+            <template v-else>n/d</template>
           </td>
           <td class="cell-msg text-sm">
             <span v-if="e.resultMessage" class="msg">{{ e.resultMessage }}</span>
-            <span v-else class="text-muted">—</span>
+            <span v-else class="text-muted">n/d</span>
           </td>
           <td class="cell-date text-muted text-sm">{{ absoluteTime(e.occurredAt) }}</td>
         </tr>

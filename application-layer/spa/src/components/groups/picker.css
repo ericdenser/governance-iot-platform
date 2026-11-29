@@ -1,3 +1,5 @@
+/* Hallmark · checked: 2026-11-29 · genre: modern-minimal (inferred)
+ * built: the project · redesign: polish · v2.0.0 */
 .picker { display: flex; flex-direction: column; gap: var(--space-1); max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-1); }
 .picker-row { display: flex; align-items: center; gap: var(--space-2); background: none; border: none; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); cursor: pointer; text-align: left; transition: background var(--transition); width: 100%; }
 .picker-row:hover { background: var(--panel); }

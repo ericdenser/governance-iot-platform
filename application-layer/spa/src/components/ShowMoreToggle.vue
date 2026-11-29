@@ -18,7 +18,7 @@ defineEmits<{ (e: 'more'): void; (e: 'less'): void }>()
 
 <style scoped>
 .toggle-row { display: flex; justify-content: center; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); margin-top: var(--space-2); }
-.toggle { display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 4px 12px; font-family: var(--font-sans); font-size: var(--text-xs); color: var(--text-muted); cursor: pointer; transition: all var(--transition); }
+.toggle { min-height: 32px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; background: none; border: 1px solid var(--border); border-radius: var(--radius-pill); padding: 4px 12px; font-family: var(--font-sans); font-size: var(--text-xs); color: var(--text-muted); cursor: pointer; transition: color var(--transition), background-color var(--transition), border-color var(--transition); }
 .toggle:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); }
-.toggle:disabled { cursor: default; opacity: 0.6; }
+.toggle:disabled { background: var(--muted); color: var(--text-muted); cursor: not-allowed; }
 </style>

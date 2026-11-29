@@ -415,7 +415,7 @@ a.row-name:hover { color: var(--accent); }
 .row-sub { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 .row-status { font-size: var(--text-xs); }
 .row-role { font-size: var(--text-sm); color: var(--text-secondary); min-width: 96px; }
-.role-select { width: auto; min-width: 96px; padding: 5px 8px; }
+.role-select { width: auto; min-width: 96px; padding: 4px 8px; }
 .row-by { flex: 0 1 140px; font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-action { margin-left: auto; }
 

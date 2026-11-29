@@ -25,7 +25,7 @@ export default defineConfig({
         "script-src 'self'; " +
         "style-src 'self' 'unsafe-inline'; " +
         "font-src 'self'; " +
-        "img-src 'self' data: https://*.basemaps.cartocdn.com; " +
+        "img-src 'self' data: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com; " +
         "connect-src 'self' ws: wss:; " +
         "object-src 'none'; " +
         "base-uri 'self'; " +

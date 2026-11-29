@@ -108,7 +108,7 @@ const clearFilter = () => { config.value.statusFilter = [] }
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
@@ -118,7 +118,7 @@ const clearFilter = () => { config.value.statusFilter = [] }
   font-size: var(--text-xs);
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
 }
 
 .chip:hover { color: var(--text); background: var(--panel); }
@@ -148,7 +148,7 @@ const clearFilter = () => { config.value.statusFilter = [] }
 .autofit-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: var(--text-xs);
   color: var(--text-muted);
   cursor: pointer;

@@ -40,7 +40,7 @@ const info = computed(() => statusInfo(props.kind, props.code))
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;

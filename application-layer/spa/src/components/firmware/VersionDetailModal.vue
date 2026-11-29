@@ -152,7 +152,7 @@ onMounted(async () => {
 .sensor-tbl th { font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); text-align: left; padding: 0 12px var(--space-2) 0; }
 .sensor-tbl td { padding: var(--space-2) 12px var(--space-2) 0; border-top: 1px solid var(--border); vertical-align: top; }
 .sensor-name { font-size: var(--text-sm); font-weight: 500; color: var(--text); }
-.sensor-code { margin-left: 6px; }
+.sensor-code { margin-left: 8px; }
 .pin-pair { display: inline-block; margin-right: var(--space-3); white-space: nowrap; }
 .device-pills { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .device-pill { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 2px var(--space-2); font-size: var(--text-xs); font-family: var(--font-mono); color: var(--text); }

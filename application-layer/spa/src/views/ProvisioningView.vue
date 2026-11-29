@@ -383,7 +383,7 @@ onUnmounted(stopPolling)
   display: flex; flex-direction: column; gap: var(--space-2);
   padding: 0 0 var(--space-5) var(--space-6);
   border-left: 1px solid var(--border);
-  margin-left: 6px;
+  margin-left: 8px;
   font-size: var(--text-sm);
 }
 .step:last-child { padding-bottom: 0; border-left-color: transparent; }

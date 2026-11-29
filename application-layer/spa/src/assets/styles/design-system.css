@@ -1,3 +1,9 @@
+/* Hallmark · checked: 2026-11-29 · genre: modern-minimal (inferred)
+ * floor: see handoff · scope: app
+ * built: the project · redesign: polish · v2.0.0 */
+/* Hallmark · waive 39b · command cards are multi-line buttons, 61 to 77px · they hold a title and a hint, not a compact control */
+/* Hallmark · waive 38iii · .count beside a block title · it is a figure, not an accented word */
+/* Hallmark · waive 72 · .card-sub truncates with an ellipsis · the clipped text is intended */
 /* ─── Tokens ────────────────────────────────────────────────────────────────
    Para mudar a cara do SPA, mexa so aqui:
    - Destaque: --accent (botoes, links, item ativo, foco). Hover/fundo/borda derivam dele.
@@ -27,6 +33,15 @@
   --text-secondary:  #a6a9ae;
   --text-muted:      #8b8f96;
   --text-inverse:    #111214;
+
+  /* Field edge: 3:1 against the panel fill */
+  --field-border:    #6b6f76;
+
+  /* Overlays and masks */
+  --scrim:           rgba(0, 0, 0, 0.6);
+  --scrim-soft:      rgba(0, 0, 0, 0.55);
+  --mask-solid:      #000;
+  --mask-soft:       rgba(0, 0, 0, 0.35);
 
   /* ── Derivados (nao precisa editar) ── */
   --accent-hover:    color-mix(in srgb, var(--accent) 82%, white);
@@ -97,6 +112,7 @@
 
   /* Sombra (modal, toast, menu) */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-toast: 0 4px 12px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.4);
 
@@ -141,6 +157,7 @@ body {
 
 /* ─── Typography ─────────────────────────────────────────────────────────── */
 h1, h2, h3, h4, h5, h6 {
+  text-wrap: balance;
   font-family: var(--font-sans);
   font-weight: 600;
   line-height: 1.3;
@@ -230,22 +247,22 @@ input[type="checkbox"]::before {
 input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"]:checked::before { transform: rotate(45deg) scale(1); }
 input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
-input[type="checkbox"]:disabled { opacity: 0.45; cursor: not-allowed; }
+input[type="checkbox"]:disabled { background: var(--muted); border-color: var(--border); cursor: not-allowed; }
 
 /* Form field (input, select, textarea). Views only override what differs. */
 .field {
   width: 100%;
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--text);
   color-scheme: dark;
 }
 textarea.field { resize: vertical; }
-.field:disabled { opacity: 0.5; }
+.field:disabled { background: var(--muted); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
 .field:focus-visible,
 .search:focus-visible {
   outline: 2px solid var(--accent);
@@ -286,3 +303,6 @@ tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Pressed state for every button */
+button:active:not(:disabled) { transform: translateY(1px); }

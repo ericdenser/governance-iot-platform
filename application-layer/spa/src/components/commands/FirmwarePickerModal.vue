@@ -51,7 +51,7 @@ onMounted(async () => {
 
 <template>
   <AppModal size="md" @close="emit('close')">
-    <template #title>Escolher Firmware — UPDATE <span class="text-muted mono">{{ chipLabel(chip) }}</span></template>
+    <template #title>Escolher firmware: UPDATE <span class="text-muted mono">{{ chipLabel(chip) }}</span></template>
     <p class="modal-hint mono">{{ targets.length }} device(s) alvo</p>
 
     <AppSkeleton v-if="loading" variant="list" :rows="4" />

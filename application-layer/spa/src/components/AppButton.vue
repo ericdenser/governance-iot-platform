@@ -31,7 +31,7 @@ defineProps<{
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
   white-space: nowrap;
   line-height: 1;
 }
@@ -42,9 +42,9 @@ defineProps<{
 }
 
 /* Sizes */
-.sm { padding: 6px 12px; font-size: var(--text-xs); }
+.sm { padding: 8px 12px; font-size: var(--text-xs); }
 .md { padding: 8px 16px; font-size: var(--text-sm); }
-.lg { padding: 11px 22px; font-size: var(--text-base); }
+.lg { padding: 12px 24px; font-size: var(--text-base); }
 
 /* Variants */
 .primary {
@@ -74,7 +74,7 @@ defineProps<{
 }
 .danger:hover:not(:disabled) {
   background: var(--danger);
-  color: #fff;
+  color: var(--accent-contrast);
 }
 
 .ghost {

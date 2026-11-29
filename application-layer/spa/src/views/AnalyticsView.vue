@@ -262,13 +262,13 @@ onMounted(load)
 
       <div v-if="!loading && scopedDevices.length" class="stats mono">
         <span><strong>{{ stats.count }}</strong> dispositivo(s)</span>
-        <span class="sep">·</span>
+        <span class="sep" aria-hidden="true" />
         <span>média <strong>{{ fmtStat(stats.avg) }}</strong></span>
-        <span class="sep">·</span>
+        <span class="sep" aria-hidden="true" />
         <span>mediana <strong>{{ fmtStat(stats.median) }}</strong></span>
-        <span class="sep">·</span>
+        <span class="sep" aria-hidden="true" />
         <span class="danger"><strong>{{ stats.critical }}</strong> crítico(s)</span>
-        <span class="sep">·</span>
+        <span class="sep" aria-hidden="true" />
         <span class="muted"><strong>{{ stats.missing }}</strong> sem leitura</span>
       </div>
     </AppCard>
@@ -280,7 +280,7 @@ onMounted(load)
 .ctl { display: flex; flex-direction: column; gap: 4px; }
 .ctl-label { font-size: var(--text-xs); color: var(--text-muted); }
 .ctl.checkbox { flex-direction: row; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); }
-.field { width: auto; min-width: 160px; padding: 7px 12px; font-family: var(--font-mono); }
+.field { width: auto; min-width: 160px; padding: 8px 12px; font-family: var(--font-mono); }
 
 /* Ranked horizontal bars: name | track | value | level | age */
 .rank { display: flex; flex-direction: column; }
@@ -293,12 +293,12 @@ onMounted(load)
 .rank-scale { padding: 0 var(--space-2) var(--space-1); }
 .rank-scale-track { grid-column: 2; display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--text-muted); font-family: var(--font-mono); }
 
-.rank-row { padding: 7px var(--space-2); border-radius: var(--radius-md); color: var(--text); text-decoration: none; transition: background var(--transition); }
+.rank-row { padding: 8px var(--space-2); border-radius: var(--radius-md); color: var(--text); text-decoration: none; transition: background var(--transition); }
 .rank-row:hover { background: var(--panel); color: var(--text); }
 .rank-name { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .rank-track { position: relative; height: 10px; background: var(--muted); border-radius: var(--radius-pill); }
-.rank-bar { position: absolute; inset: 0 auto 0 0; min-width: 4px; border-radius: var(--radius-pill); background: var(--bar-color); transition: width 250ms ease; }
+.rank-bar { position: absolute; inset: 0 auto 0 0; min-width: 4px; border-radius: var(--radius-pill); background: var(--bar-color); }
 .rank-mark { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--border-strong); z-index: 1; }
 
 .rank-row.good { --bar-color: var(--chart-good); }
@@ -316,11 +316,10 @@ onMounted(load)
   .rank-row, .rank-scale { grid-template-columns: minmax(90px, 1fr) minmax(80px, 1.2fr) 68px; }
   .rank-level, .rank-age { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .rank-bar { transition: none; } }
 .empty { text-align: center; color: var(--text-muted); padding: var(--space-8) 0; font-size: var(--text-sm); }
 
 .stats { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border); font-size: var(--text-xs); color: var(--text-secondary); }
-.stats .sep { color: var(--text-muted); opacity: 0.5; }
+.stats .sep { width: 1px; height: 1em; background: var(--border-strong); }
 .stats .danger { color: var(--danger); }
 .stats .muted { color: var(--text-muted); }
 .mono { font-family: var(--font-mono); }

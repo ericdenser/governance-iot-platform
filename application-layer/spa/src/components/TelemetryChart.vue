@@ -253,7 +253,7 @@ const chartOptions = computed(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
 }
 .icon-btn:hover, .icon-btn.active { background: var(--panel); color: var(--text); }
 
@@ -271,7 +271,7 @@ const chartOptions = computed(() => {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -281,7 +281,7 @@ const chartOptions = computed(() => {
   font-size: var(--text-xs);
   font-weight: 500;
   cursor: pointer;
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
 }
 .chip:hover:not(:disabled) { color: var(--text); background: var(--panel); }
 .chip.active { color: var(--text); border-color: var(--border-strong); background: var(--panel); }
@@ -289,7 +289,7 @@ const chartOptions = computed(() => {
 .chip-dot { width: 7px; height: 7px; border-radius: 50%; }
 
 .legend { display: flex; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-3); font-size: var(--text-xs); color: var(--text-secondary); }
-.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-item { display: inline-flex; align-items: center; gap: 8px; }
 .legend-line { width: 14px; height: 2px; border-radius: 1px; }
 
 .chart-wrap { height: 280px; position: relative; }

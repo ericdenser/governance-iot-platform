@@ -41,7 +41,7 @@ const { items, dismiss } = useToast()
   background: var(--surface);
   font-size: var(--text-sm);
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-toast);
   min-width: 240px;
 }
 
@@ -53,7 +53,7 @@ const { items, dismiss } = useToast()
 .toast-msg { color: var(--text); }
 
 .toast-enter-active,
-.toast-leave-active { transition: all 0.25s ease; }
+.toast-leave-active { transition: opacity 0.25s ease, transform 0.25s ease; }
 .toast-enter-from   { opacity: 0; transform: translateX(30px); }
 .toast-leave-to     { opacity: 0; transform: translateX(30px); }
 </style>

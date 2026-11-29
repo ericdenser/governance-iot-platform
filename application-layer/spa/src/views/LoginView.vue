@@ -62,7 +62,7 @@ onUnmounted(() => observer?.disconnect())
 
       <button type="button" class="scroll-hint" @click="scrollToFeatures">
         Conheça a plataforma
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9" /></svg>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9" /></svg>
       </button>
     </section>
 
@@ -73,7 +73,7 @@ onUnmounted(() => observer?.disconnect())
         <article v-for="(f, i) in features" :key="f.kind" class="card" :style="{ transitionDelay: `${i * 90}ms` }">
           <div class="illustration">
             <!-- Provisioning: a packet travels from the device to the platform -->
-            <svg v-if="f.kind === 'provision'" viewBox="0 0 200 80">
+            <svg aria-hidden="true" v-if="f.kind === 'provision'" viewBox="0 0 200 80">
               <rect x="18" y="26" width="36" height="28" rx="4" class="stroke" />
               <line x1="58" y1="40" x2="152" y2="40" class="dash" />
               <circle cx="168" cy="40" r="14" class="stroke accent" />
@@ -81,7 +81,7 @@ onUnmounted(() => observer?.disconnect())
             </svg>
 
             <!-- OTA: version bar filling up -->
-            <svg v-else-if="f.kind === 'ota'" viewBox="0 0 200 80">
+            <svg aria-hidden="true" v-else-if="f.kind === 'ota'" viewBox="0 0 200 80">
               <text x="20" y="28" class="label">v1.0</text>
               <text x="180" y="28" class="label" text-anchor="end">v1.1</text>
               <rect x="20" y="36" width="160" height="10" rx="5" class="track" />
@@ -89,13 +89,13 @@ onUnmounted(() => observer?.disconnect())
             </svg>
 
             <!-- Telemetry: sparkline being drawn -->
-            <svg v-else-if="f.kind === 'telemetry'" viewBox="0 0 200 80">
+            <svg aria-hidden="true" v-else-if="f.kind === 'telemetry'" viewBox="0 0 200 80">
               <line x1="16" y1="62" x2="184" y2="62" class="axis" />
               <polyline points="16,50 40,44 62,52 86,30 108,38 130,22 152,34 184,18" class="spark" pathLength="100" />
             </svg>
 
             <!-- Governance: audit rows appear one by one -->
-            <svg v-else viewBox="0 0 200 80">
+            <svg aria-hidden="true" v-else viewBox="0 0 200 80">
               <g v-for="row in 3" :key="row" class="row" :style="{ animationDelay: `${row * 0.5}s` }">
                 <polyline :points="`28,${row * 20} 32,${row * 20 + 4} 39,${row * 20 - 4}`" class="check" />
                 <rect x="50" :y="row * 20 - 3" :width="120 - row * 18" height="6" rx="3" class="line" />
@@ -198,6 +198,7 @@ onUnmounted(() => observer?.disconnect())
 }
 .scroll-hint:hover { color: var(--text); }
 .scroll-hint svg { animation: nudge 2s ease-in-out infinite; }
+.scroll-hint:hover svg, .scroll-hint:focus-visible svg { animation-play-state: paused; }
 
 /* ── Features ─────────────────────────────────────── */
 .features {
@@ -224,12 +225,10 @@ onUnmounted(() => observer?.disconnect())
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: var(--space-5);
-  opacity: 0;
-  transform: translateY(16px);
-  transition: opacity 500ms ease, transform 500ms ease, border-color var(--transition);
+  transition: border-color var(--transition);
 }
 .card:hover { border-color: var(--border-strong); }
-.features.visible .card { opacity: 1; transform: none; }
+.features.visible .card { animation: rise 500ms ease both; }
 
 .card h3 { font-size: var(--text-md); font-weight: 600; margin: var(--space-4) 0 var(--space-2); }
 .card p { font-size: var(--text-sm); color: var(--text-muted); margin: 0; line-height: 1.55; }
@@ -248,7 +247,7 @@ onUnmounted(() => observer?.disconnect())
 .stroke.accent { stroke: var(--accent); }
 .dash { stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 4 5; }
 .packet { fill: var(--accent); }
-.label { font-family: var(--font-mono); font-size: 11px; fill: var(--text-muted); }
+.label { font-family: var(--font-sans); font-size: 11px; fill: var(--text-muted); }
 .track { fill: var(--muted); }
 .fill { fill: var(--accent); transform-origin: 20px 41px; transform: scaleX(1); }
 .axis { stroke: var(--border); stroke-width: 1; }
@@ -295,7 +294,7 @@ onUnmounted(() => observer?.disconnect())
 
 @media (prefers-reduced-motion: reduce) {
   .hero-content, .scroll-hint svg { animation: none; }
-  .card { opacity: 1; transform: none; transition: none; }
+  .features.visible .card { animation: none; }
   .features.visible .packet, .features.visible .fill,
   .features.visible .spark, .features.visible .row { animation: none; }
 }

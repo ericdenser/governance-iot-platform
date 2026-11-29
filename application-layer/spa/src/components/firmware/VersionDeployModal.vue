@@ -57,7 +57,7 @@ onMounted(async () => {
 
 <template>
   <AppModal size="md" @close="emit('close')">
-    <template #title>Deploy — <span class="mono">v{{ version }}</span></template>
+    <template #title>Deploy <span class="mono">v{{ version }}</span></template>
     <p class="modal-desc">Selecione os dispositivos que receberão o update via OTA.</p>
 
     <AppSkeleton v-if="loading" variant="list" :rows="3" />
@@ -91,5 +91,5 @@ onMounted(async () => {
 .device-chip:hover { border-color: var(--primary); }
 .device-chip.selected { border-color: var(--primary); background: var(--primary-dim); }
 .chip-name { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 500; color: var(--text); }
-.chip-ver { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
+.chip-ver { font-variant-numeric: tabular-nums; font-size: var(--text-xs); color: var(--text-muted); }
 </style>

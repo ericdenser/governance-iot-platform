@@ -51,7 +51,7 @@ defineExpose({ clear })
 
 <style scoped>
 .filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.field, :slotted(.field) { width: auto; padding: 7px 10px; }
+.field, :slotted(.field) { width: auto; padding: 8px 12px; }
 .search { flex: 1 1 240px; min-width: 200px; }
 .date { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); }
 :slotted(select.field) { min-width: 160px; }

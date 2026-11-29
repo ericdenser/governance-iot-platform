@@ -227,7 +227,7 @@ onMounted(load)
             <td class="text-sm">{{ fullName(u) }}</td>
             <td class="text-sm">
               <span v-if="u.email">{{ u.email }}</span>
-              <span v-else class="text-muted">—</span>
+              <span v-else class="text-muted">n/d</span>
             </td>
             <td>
               <AppBadge :variant="u.enabled ? 'success' : 'muted'">

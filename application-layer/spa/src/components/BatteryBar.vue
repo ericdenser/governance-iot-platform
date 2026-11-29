@@ -78,7 +78,7 @@ const tooltip = computed(() => {
 </script>
 
 <template>
-  <span v-if="mv == null && !isHibernating" class="battery-empty" :title="tooltip">—</span>
+  <span v-if="mv == null && !isHibernating" class="battery-empty" :title="tooltip">n/d</span>
   <span
     v-else
     class="battery-bar"
@@ -119,7 +119,7 @@ const tooltip = computed(() => {
   background: var(--panel);
 }
 .battery-bar--sm { height: 14px; width: 52px; }
-.battery-bar--lg { height: 22px; width: 96px; gap: 3px; padding: 3px; border-radius: 4px; }
+.battery-bar--lg { height: 22px; width: 96px; gap: 4px; padding: 4px; border-radius: 4px; }
 
 .battery-bar--stale { opacity: 0.5; }
 

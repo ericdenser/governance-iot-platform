@@ -105,7 +105,7 @@ onUnmounted(() => {
   height: 100%;
   pointer-events: none;
   /* Softer behind the title */
-  mask-image: radial-gradient(ellipse 45% 35% at 50% 45%, rgba(0, 0, 0, 0.35) 0%, #000 80%);
-  -webkit-mask-image: radial-gradient(ellipse 45% 35% at 50% 45%, rgba(0, 0, 0, 0.35) 0%, #000 80%);
+  mask-image: radial-gradient(ellipse 45% 35% at 50% 45%, var(--mask-soft) 0%, var(--mask-solid) 80%);
+  -webkit-mask-image: radial-gradient(ellipse 45% 35% at 50% 45%, var(--mask-soft) 0%, var(--mask-solid) 80%);
 }
 </style>

@@ -173,7 +173,7 @@ const fazerLogout = async () => {
 .mobile-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim-soft);
   z-index: var(--z-backdrop);
 }
 
@@ -191,7 +191,6 @@ const fazerLogout = async () => {
   height: 100dvh;
   z-index: var(--z-sidebar);
   overflow: hidden;
-  transition: width 220ms ease;
 }
 
 .sidebar.collapsed {
@@ -234,7 +233,7 @@ const fazerLogout = async () => {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
@@ -416,7 +415,7 @@ const fazerLogout = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all var(--transition), opacity 180ms ease, max-width 220ms ease;
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition), opacity 180ms ease, max-width 220ms ease;
   flex-shrink: 0;
   overflow: hidden;
   max-width: 30px;
@@ -445,7 +444,6 @@ const fazerLogout = async () => {
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
-  transition: margin-left 220ms ease;
 }
 
 .main-wrapper.sidebar-collapsed {
@@ -494,7 +492,7 @@ const fazerLogout = async () => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: all var(--transition);
+  transition: color var(--transition), background-color var(--transition), border-color var(--transition);
 }
 
 .menu-btn:hover {
@@ -522,7 +520,7 @@ const fazerLogout = async () => {
 @media (max-width: 767px) {
   .sidebar {
     transform: translateX(-100%);
-    transition: transform 220ms ease, width 220ms ease;
+    transition: transform 220ms ease;
     width: var(--sidebar-width) !important;
   }
 

@@ -296,14 +296,14 @@ onMounted(async () => {
 .header-actions { display: flex; gap: var(--space-2); }
 .back-btn { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: var(--text-sm); margin-bottom: var(--space-2); padding: 0; }
 .back-btn:hover { color: var(--text); }
-.firmware-name { font-size: var(--text-xl); font-weight: 600; color: var(--text); margin: 0 0 var(--space-1); }
+.firmware-name { font-size: var(--text-xl); font-weight: 600; color: var(--text); margin: 0 0 var(--space-1); overflow-wrap: break-word; min-width: 0; }
 .firmware-meta { display: flex; align-items: center; flex-wrap: wrap; margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
 .firmware-meta > span + span::before { content: '·'; margin: 0 var(--space-2); color: var(--text-muted); }
 .firmware-desc { color: var(--text-muted); font-size: var(--text-sm); margin: var(--space-2) 0 0; }
 
 
 .block-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); margin: 0 0 var(--space-2); }
-.count { font-weight: 400; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+.count { font-weight: 400; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .tbl { width: 100%; border-collapse: collapse; }
 .tbl th { font-size: var(--text-xs); font-weight: 500; color: var(--text-muted); padding: var(--space-3) var(--space-4); text-align: left; white-space: nowrap; }
 .tbl td { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); font-size: var(--text-sm); }

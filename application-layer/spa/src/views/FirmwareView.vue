@@ -188,7 +188,7 @@ onMounted(async () => {
           <span v-if="provisioningFirmware.latestVersion" class="mono">v{{ provisioningFirmware.latestVersion.version }}</span>
           <StatusLabel v-if="provisioningFirmware.latestVersion" kind="firmware" :code="provisioningFirmware.latestVersion.status" no-icon />
           <span class="text-muted" :title="absoluteTime(updatedAt(provisioningFirmware))">atualizado em {{ fmtDate(updatedAt(provisioningFirmware)) }}</span>
-          <span class="chevron">→</span>
+          <svg class="chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6" /></svg>
         </button>
         <p v-else class="prov-empty">
           Nenhum firmware de provisioning para {{ chipLabel(selectedChip) }}.
@@ -217,7 +217,7 @@ onMounted(async () => {
                     <span class="mono">v{{ fw.latestVersion.version }}</span>
                     <StatusLabel kind="firmware" :code="fw.latestVersion.status" no-icon class="ver-status" />
                   </template>
-                  <span v-else class="text-muted">—</span>
+                  <span v-else class="text-muted">n/d</span>
                 </td>
                 <td class="text-muted">{{ fw.versionsCount }}</td>
                 <td>
@@ -341,7 +341,7 @@ onMounted(async () => {
 .prov-line .chevron { margin-left: auto; color: var(--text-muted); }
 .prov-line:hover .chevron { color: var(--accent); }
 .prov-empty { font-size: var(--text-sm); color: var(--text-muted); margin: 0; padding: var(--space-3) 0; }
-.link-btn { background: none; border: none; padding: 0; margin-left: var(--space-1); color: var(--accent); font: inherit; cursor: pointer; }
+.link-btn { background: none; border: none; padding: var(--space-2) 0; min-height: 32px; margin-left: var(--space-1); color: var(--accent); font: inherit; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
 
 .tbl { width: 100%; border-collapse: collapse; }

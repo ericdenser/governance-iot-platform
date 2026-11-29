@@ -30,7 +30,7 @@ const model = defineModel<TargetChip>({ required: true })
   border-radius: var(--radius-md);
 }
 .tab {
-  padding: 5px var(--space-3);
+  padding: 4px var(--space-3);
   background: none;
   border: none;
   border-radius: var(--radius-sm);

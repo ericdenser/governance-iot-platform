@@ -185,7 +185,7 @@ onMounted(async () => {
               <span class="mono text-muted"> v{{ device.firmwareVersion.version }}</span>
               <span v-if="device.firmware.isProvisioning" class="text-muted"> · provisioning</span>
             </span>
-            <span v-else class="text-muted">—</span>
+            <span v-else class="text-muted">n/d</span>
           </div>
           <div class="info-row"><span class="info-label">Criado em</span><span>{{ fmt(device.createdAt) }}</span></div>
           <div class="info-row"><span class="info-label">Última atividade</span><span>{{ fmt(liveLastSeen) }}</span></div>
@@ -203,7 +203,7 @@ onMounted(async () => {
               {{ device.issuedByUsername }}
               <span class="text-muted text-xs"> ({{ device.issuedByActorId }})</span>
             </span>
-            <span v-else class="text-muted">—</span>
+            <span v-else class="text-muted">n/d</span>
           </div>
           <div v-if="device.sensorStatus && Object.keys(device.sensorStatus).length" class="info-row info-row-sensors">
             <span class="info-label">Sensores</span>
@@ -254,10 +254,10 @@ onMounted(async () => {
 .back-btn:hover { color: var(--text); }
 .device-name { font-size: var(--text-2xl); font-weight: 700; color: var(--text); margin: 0 0 var(--space-2); }
 .device-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-.hw-tag { font-size: var(--text-xs); color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 1px 6px; }
+.hw-tag { font-size: var(--text-xs); color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0 8px; }
 
 .tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--border); padding-bottom: 0; overflow-x: auto; }
-.tab-btn { background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; font-size: var(--text-sm); font-weight: 500; padding: var(--space-2) var(--space-4); margin-bottom: -1px; transition: all var(--transition); }
+.tab-btn { background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-muted); cursor: pointer; font-size: var(--text-sm); font-weight: 500; padding: var(--space-2) var(--space-4); margin-bottom: -1px; transition: color var(--transition), background-color var(--transition), border-color var(--transition); }
 .tab-btn:hover { color: var(--text); }
 .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
 
@@ -268,7 +268,7 @@ onMounted(async () => {
 .info-row-sensors { align-items: flex-start; }
 .battery-info { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .sensor-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.sensor-chip { display: flex; align-items: center; gap: var(--space-2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 3px var(--space-2); font-size: var(--text-xs); }
+.sensor-chip { display: flex; align-items: center; gap: var(--space-2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px var(--space-2); font-size: var(--text-xs); }
 .sensor-name { color: var(--text); font-weight: 500; }
 
 .tbl { width: 100%; border-collapse: collapse; }

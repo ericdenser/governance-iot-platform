@@ -260,6 +260,8 @@ onUnmounted(() => {
 
 <style>
 
+.leaflet-container .leaflet-control-attribution { font-size: var(--text-xs); color: var(--text-secondary); background: var(--scrim); }
+.leaflet-container .leaflet-control-attribution a { color: var(--text); }
 .leaflet-popup-content-wrapper {
   background: var(--surface);
   color: var(--text);
@@ -285,7 +287,7 @@ onUnmounted(() => {
 .device-map-popup .dmp-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text-muted);
   font-size: var(--text-xs);
 }

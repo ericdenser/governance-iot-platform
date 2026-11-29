@@ -300,9 +300,9 @@ onUnmounted(() => {
           </div>
         </template>
 
-        <p class="panel-hint mono">
-          {{ targetDevices.length }} ACTIVE
-          <span v-if="selectedCount" class="selected-count"> · {{ selectedCount }} selecionado(s) · {{ chipLabel(selectedChip) }}</span>
+        <p class="panel-hint">
+          {{ targetDevices.length }} ativos
+          <span v-if="selectedCount" class="selected-count">, {{ selectedCount }} selecionado(s), {{ chipLabel(selectedChip) }}</span>
         </p>
 
         <AppSkeleton v-if="loadingDevices" variant="list" :rows="5" />
@@ -348,10 +348,10 @@ onUnmounted(() => {
             @click="onCommandClick(cmd)">
             <span class="cmd-icon-slot" :class="{ destructive: cmd.destructive }">
               <!-- Icon per command -->
-              <svg v-if="cmd.value === 'UPDATE'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-              <svg v-else-if="cmd.value === 'REBOOT'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ spin: runningCommand === cmd.value }"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-              <svg v-else-if="cmd.value === 'DEEP_SLEEP'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-              <svg v-else-if="cmd.value === 'FIRMWARE_ROLLBACK'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+              <svg aria-hidden="true" v-if="cmd.value === 'UPDATE'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+              <svg aria-hidden="true" v-else-if="cmd.value === 'REBOOT'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ spin: runningCommand === cmd.value }"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <svg aria-hidden="true" v-else-if="cmd.value === 'DEEP_SLEEP'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <svg aria-hidden="true" v-else-if="cmd.value === 'FIRMWARE_ROLLBACK'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             </span>
             <div class="cmd-body">
               <span class="cmd-label">{{ cmd.label }}</span>
@@ -385,7 +385,7 @@ onUnmounted(() => {
               </div>
               <div class="hist-footer">
                 <span>{{ b.createdByUsername ?? '—' }}</span>
-                <span class="sep">·</span>
+                <span class="sep" aria-hidden="true" />
                 <span :title="absoluteTime(b.sentAt)">{{ relativeTime(b.sentAt) }}</span>
                 <span class="chevron" :class="{ open: expanded.has(b.batchId) }">›</span>
               </div>
@@ -481,11 +481,11 @@ onUnmounted(() => {
 .spin { animation: spin 1s linear infinite; }
 
 /* ── History cards ────────────────────────────────────────────────────── */
-.hist-list { display: flex; flex-direction: column; gap: var(--space-2); max-height: 520px; overflow-y: auto; }
+.hist-list { position: relative; z-index: 1; display: flex; flex-direction: column; gap: var(--space-2); max-height: 520px; overflow-y: auto; }
 /* flex-shrink: 0 pra cards nao serem comprimidos — scroll do .hist-list assume. */
 .hist-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; flex-shrink: 0; }
 
-.hist-header { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); background: none; border: none; cursor: pointer; text-align: left; color: inherit; }
+.hist-header { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: var(--space-3); background: none; border: none; cursor: pointer; text-align: left; color: inherit; }
 .hist-header:hover { background: var(--muted); }
 
 .hist-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -493,7 +493,7 @@ onUnmounted(() => {
 
 .hist-meta { font-size: var(--text-xs); color: var(--text-muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .hist-meta .counts { color: var(--text-secondary); }
-.sep { color: var(--text-muted); opacity: 0.5; }
+.sep { width: 1px; height: 1em; background: var(--border-strong); }
 
 .hist-footer { display: flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-muted); }
 .hist-footer .chevron { margin-left: auto; font-size: var(--text-md); transition: transform var(--transition); }
@@ -501,7 +501,7 @@ onUnmounted(() => {
 
 .hist-detail { border-top: 1px solid var(--border); padding: var(--space-2) var(--space-3); background: var(--surface); }
 .record-list { display: flex; flex-direction: column; }
-.record-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
+.record-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: var(--text-xs); }
 .record-row:last-child { border-bottom: none; }
 .rec-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .rec-name { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

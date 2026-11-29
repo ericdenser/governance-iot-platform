@@ -15,10 +15,10 @@ defineProps<{ errors: ErrorRecordResponseDTO[] }>()
       </div>
       <div class="item-meta">
         <span class="device-name">{{ e.deviceName ?? e.deviceId ?? '—' }}</span>
-        <span class="sep">·</span>
+        <span class="sep" aria-hidden="true" />
         <span class="date" :title="absoluteTime(e.reportedAt)">{{ relativeTime(e.reportedAt) }}</span>
         <template v-if="e.fixedAt">
-          <span class="sep">·</span>
+          <span class="sep" aria-hidden="true" />
           <span class="fixed-at" :title="absoluteTime(e.fixedAt)">resolvido {{ relativeTime(e.fixedAt) }}</span>
         </template>
       </div>
@@ -34,7 +34,7 @@ defineProps<{ errors: ErrorRecordResponseDTO[] }>()
 .item-badges { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .item-meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-muted); min-width: 0; }
 .device-name { font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sep { flex-shrink: 0; }
+.sep { flex-shrink: 0; width: 1px; height: 1em; background: var(--border-strong); }
 .date, .fixed-at { flex-shrink: 0; white-space: nowrap; }
 .empty { color: var(--text-muted); font-size: var(--text-sm); padding: var(--space-2) 0; }
 </style>

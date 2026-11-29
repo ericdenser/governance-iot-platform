@@ -17,7 +17,7 @@ defineProps<{
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);
