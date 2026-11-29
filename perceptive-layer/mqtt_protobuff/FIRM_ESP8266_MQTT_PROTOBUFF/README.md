@@ -54,7 +54,7 @@ O binário fica em `FIRM_ESP8266_MQTT_PROTOBUFF/build/esp8266.esp8266.nodemcuv2/
 Só endereços da plataforma. Use o `HOST_IP` do `.env` da stack:
 
 ```c
-#define GOV_MDM_BASE_URL   "http://<HOST_IP>:8082"
+#define GOV_MDM_BASE_URL   "http://<HOST_IP>:5173"
 #define GOV_KEYCLOAK_URL   "http://<HOST_IP>:8080"
 #define GOV_KEYCLOAK_REALM "IOT-REALM"
 #define GOV_MQTT_HOST      "<HOST_IP>"

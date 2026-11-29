@@ -15,6 +15,7 @@ spring:
     redis:
       host: ${REDIS_SESSION_HOST:localhost}
       port: ${REDIS_SESSION_PORT:6379}
+      password: ${REDIS_SESSION_PASSWORD:}
 
   security:
     oauth2:

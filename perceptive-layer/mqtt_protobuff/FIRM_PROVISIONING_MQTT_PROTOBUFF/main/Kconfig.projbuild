@@ -64,12 +64,12 @@ menu "Governance IoT"
 
     config GOV_MDM_BASE_URL
         string "MDM (govApi) base URL"
-        default "http://xxx.xxx.xx.xx:8080"
+        default "http://xxx.xxx.xx.xx:5173"
         help
             URL base do govApi, SEM barra final. Os endpoints
             (/provisioning/activate etc) são concatenados pelo firmware.
             Exemplos:
-              http://xxx.xxx.xx.xx:8080
+              http://xxx.xxx.xx.xx:5173 (lab: nginx da SPA)
               https://mackenzie.br/apps/govApi
               https://iot.mackenzie.br
 

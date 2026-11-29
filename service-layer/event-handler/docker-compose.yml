@@ -29,6 +29,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}
       REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
+      REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
       GOVAPI_URL: ${GOVAPI_URL:-http://govapi:8082}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health/liveness 2>/dev/null | grep -q UP || exit 1"]

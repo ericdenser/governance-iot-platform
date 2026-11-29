@@ -16,7 +16,7 @@ spring:
     redis:
       host: ${REDIS_STREAMS_HOST:localhost}
       port: ${REDIS_STREAMS_PORT:6380}
-      # password: ${REDIS_STREAMS_PASSWORD:}
+      password: ${REDIS_STREAMS_PASSWORD:}
       timeout: 5000ms
       lettuce:
         pool:

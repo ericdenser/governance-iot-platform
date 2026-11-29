@@ -7,7 +7,7 @@
 
 // ---- Plataforma ----
 // URLs sem barra final. https sem validar CA (setInsecure).
-#define GOV_MDM_BASE_URL          "http://REPLACE_ME:8082"
+#define GOV_MDM_BASE_URL          "http://REPLACE_ME:5173"
 #define GOV_KEYCLOAK_URL          "http://REPLACE_ME:8080"
 #define GOV_KEYCLOAK_REALM        "IOT-REALM"
 #define GOV_KC_TOKEN_MARGIN_S     300

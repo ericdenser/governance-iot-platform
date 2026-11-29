@@ -62,6 +62,7 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 	@# MinIO limits: access key 3-20 chars, secret key 8-40 chars.
 	@for var in GOVAPI_CLIENT_SECRET BFF_CLIENT_SECRET AGENT_MQTT_CLIENT_SECRET \
 	            POSTGRES_PASSWORD INFLUX_PASSWORD INFLUX_TOKEN \
+            REDIS_SESSION_PASSWORD REDIS_STREAMS_PASSWORD \
 	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY; do \
 		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
 		if [ -z "$$current" ] || [ "$$current" = "changeme" ] || [ "$$current" = "changeme-influx-token" ]; then \
