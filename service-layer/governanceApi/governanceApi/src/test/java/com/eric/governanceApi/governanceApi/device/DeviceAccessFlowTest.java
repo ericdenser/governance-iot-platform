@@ -14,7 +14,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.eric.governanceApi.governanceApi.command.service.CommandHistory;
@@ -45,6 +51,7 @@ import com.eric.governanceApi.governanceApi.live.service.HotStateService;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService.LiveState;
 import com.eric.governanceApi.governanceApi.support.FlowTest;
 import com.eric.governanceApi.governanceApi.support.TestAuth;
+import com.eric.governanceApi.governanceApi.shared.web.GlobalExceptionHandler;
 
 // Which devices a user sees, and what deleting a device cleans up
 @Import({ DeviceService.class, CommandHistory.class, DeviceEvents.class })
@@ -181,5 +188,25 @@ class DeviceAccessFlowTest extends FlowTest {
         assertEquals(1, deviceErrors.search(null, null, null, null, null, page).getTotalElements());
         assertEquals(1, deviceService.getEvents(mine.getDeviceId(), page).getTotalElements());
         assertEquals(1, deviceService.getErrors(mine.getDeviceId(), page).getTotalElements());
+    }
+
+    @Test
+    void injectedSortIsRejectedBeforeAnySqlAndAnswers400() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        for (String field : List.of("createdAt", "keycloakInternalIdx")) {
+            PropertyReferenceException ex = assertThrows(PropertyReferenceException.class,
+                () -> deviceEvents.search(null, null, null, null, PageRequest.of(0, 10, Sort.by(field))));
+            assertEquals(HttpStatus.BAD_REQUEST, handler.handlePropertyReference(ex, request).getStatusCode());
+        }
+        for (String field : List.of("desc ORDER BY 1-- BwOw", "ocurredAt; DROP TABLE devices", "(select 1)")) {
+            InvalidDataAccessApiUsageException ex = assertThrows(InvalidDataAccessApiUsageException.class,
+                () -> deviceEvents.search(null, null, null, null, PageRequest.of(0, 10, Sort.by(field))));
+            assertEquals(HttpStatus.BAD_REQUEST,
+                handler.handleInvalidDataAccess(ex, request, new MockHttpServletResponse()).getStatusCode());
+        }
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, handler.handleInvalidDataAccess(
+            new InvalidDataAccessApiUsageException("other misuse"), request, new MockHttpServletResponse()).getStatusCode());
+        assertEquals(0, deviceEvents.search(null, null, null, null, PageRequest.of(0, 10, Sort.by("ocurredAt"))).getTotalElements());
     }
 }

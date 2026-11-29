@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.apache.catalina.connector.ClientAbortException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +47,29 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(ErrorCode.INVALID_REQUEST, ex.getMessage(), request.getRequestURI()));
+    }
+
+    // Unknown sort/filter property: Spring Data rejects it before any SQL is built
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePropertyReference(PropertyReferenceException ex, HttpServletRequest request) {
+        log.warn("Invalid property '{}' in {}", ex.getPropertyName(), request.getRequestURI());
+        return invalidSort(request);
+    }
+
+    // Sort with spaces or symbols is refused by Spring Data too; other misuses stay a 500
+    @ExceptionHandler(InvalidDataAccessApiUsageException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidDataAccess(InvalidDataAccessApiUsageException ex, HttpServletRequest request, HttpServletResponse response) {
+        if (ex.getMessage() != null && ex.getMessage().startsWith("Sort expression")) {
+            log.warn("Invalid sort expression in {}", request.getRequestURI());
+            return invalidSort(request);
+        }
+        return handleGenericException(ex, request, response);
+    }
+
+    private ResponseEntity<ApiResponse<Void>> invalidSort(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(ErrorCode.INVALID_REQUEST, "Campo de ordenação inválido.", request.getRequestURI()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
