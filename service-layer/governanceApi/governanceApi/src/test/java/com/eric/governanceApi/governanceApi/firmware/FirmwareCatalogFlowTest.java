@@ -43,6 +43,7 @@ class FirmwareCatalogFlowTest extends FlowTest {
     private static MockMultipartFile espImage(String name) {
         byte[] bytes = new byte[40_000];
         bytes[0] = (byte) 0xE9;
+        bytes[12] = 9;   // chip id: ESP32-S3
         return new MockMultipartFile("file", name, "application/octet-stream", bytes);
     }
 
@@ -83,6 +84,28 @@ class FirmwareCatalogFlowTest extends FlowTest {
         assertThrows(IllegalArgumentException.class,
             () -> firmwareService.createFirmware(espImage("app.bin"), request("b", false, null, "LINUX_ARM64")));
         verify(storage, never()).store(any(), any(), anyLong());
+    }
+
+    @Test
+    void anImageBuiltForAnotherEspChipIsRefused() {
+        byte[] classicEsp32 = new byte[40_000];
+        classicEsp32[0] = (byte) 0xE9;   // chip id 0: classic ESP32
+        MockMultipartFile file = new MockMultipartFile("file", "app.bin", "application/octet-stream", classicEsp32);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> firmwareService.createFirmware(file, request("app", false, null, "ESP32_S3")));
+        assertTrue(e.getMessage().contains("ESP32-S3"));
+    }
+
+    @Test
+    void anExecutableForAnotherArchitectureIsRefused() {
+        byte[] x86 = new byte[64];
+        x86[0] = 0x7F; x86[1] = 'E'; x86[2] = 'L'; x86[3] = 'F'; x86[4] = 2; x86[5] = 1; x86[18] = 62;
+        MockMultipartFile file = new MockMultipartFile("file", "gov-linux", "application/octet-stream", x86);
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> firmwareService.createFirmware(file, request("agent", false, null, "LINUX_ARM64")));
+        assertTrue(e.getMessage().contains("x86_64"));
     }
 
     @Test

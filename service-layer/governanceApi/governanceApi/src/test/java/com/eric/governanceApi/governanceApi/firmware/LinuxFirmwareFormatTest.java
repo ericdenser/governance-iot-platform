@@ -26,7 +26,7 @@ class LinuxFirmwareFormatTest {
     }
 
     private static String check(byte[] bytes) {
-        return LinuxFirmwareFormat.check(bytes, bytes.length);
+        return LinuxFirmwareFormat.check(bytes, bytes.length, 183);
     }
 
     @Test
@@ -40,6 +40,13 @@ class LinuxFirmwareFormatTest {
     void refusesOtherArchitectures() {
         assertNotNull(check(elf(2, 62)));   // x86-64
         assertNotNull(check(elf(1, 40)));   // 32-bit ARM
+    }
+
+    @Test
+    void theArchitectureComesFromTheHardwareProfile() {
+        assertNull(LinuxFirmwareFormat.check(elf(2, 62), 20, 62));     // x86-64 profile
+        assertNotNull(LinuxFirmwareFormat.check(elf(2, 183), 20, 62));
+        assertNull(LinuxFirmwareFormat.check(elf(2, 62), 20, null));   // profile without a restriction
     }
 
     @Test

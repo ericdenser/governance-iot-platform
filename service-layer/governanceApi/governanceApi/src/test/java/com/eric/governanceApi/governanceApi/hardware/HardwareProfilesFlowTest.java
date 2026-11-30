@@ -35,6 +35,7 @@ class HardwareProfilesFlowTest extends FlowTest {
     private static MockMultipartFile espImage() {
         byte[] bytes = new byte[40_000];
         bytes[0] = (byte) 0xE9;
+        bytes[12] = 9;   // chip id: ESP32-S3
         return new MockMultipartFile("file", "app.bin", "application/octet-stream", bytes);
     }
 

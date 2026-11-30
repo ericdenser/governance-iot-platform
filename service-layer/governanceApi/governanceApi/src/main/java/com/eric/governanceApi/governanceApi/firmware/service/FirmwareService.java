@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.firmware.service;
 
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFamily;
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
@@ -662,8 +664,9 @@ public class FirmwareService {
             throw new IllegalArgumentException("Arquivo vazio.");
         }
 
-        if (hardwareProfiles.require(chip).isLinux()) {
-            validateLinuxFile(file);
+        HardwareProfile hardware = hardwareProfiles.require(chip);
+        if (hardware.isLinux()) {
+            validateLinuxFile(file, hardware.getElfMachine());
             return;
         }
 
@@ -699,10 +702,18 @@ public class FirmwareService {
             throw new IllegalArgumentException(String.format(
                 "Magic byte 0x%02X inválido. Esperado: 0xE9.", header[0] & 0xFF));
         }
+        // An ESP-IDF image says which chip it was built for; another chip would refuse the OTA
+        if (hardware.getFamily() == HardwareFamily.ESP_IDF && hardware.getImageChipId() != null) {
+            String problem = EspImageFormat.checkChip(header, header.length, hardware.getImageChipId(), hardware.getLabel());
+            if (problem != null) {
+                log.warn("Binário recusado: {}", problem);
+                throw new IllegalArgumentException(problem);
+            }
+        }
     }
 
     // Linux firmware is one file: an ELF for the board architecture, a script or a Python zipapp
-    private void validateLinuxFile(MultipartFile file) throws IOException {
+    private void validateLinuxFile(MultipartFile file, Integer elfMachine) throws IOException {
         long maxBytes = (long) maxSizeMb * 1024 * 1024;
         if (file.getSize() > maxBytes) {
             throw new IllegalArgumentException(String.format(
@@ -715,7 +726,7 @@ public class FirmwareService {
             read = is.readNBytes(header, 0, header.length);
         }
 
-        String problem = LinuxFirmwareFormat.check(header, read);
+        String problem = LinuxFirmwareFormat.check(header, read, elfMachine);
         if (problem != null) {
             log.warn("Arquivo Linux recusado: {}", problem);
             throw new IllegalArgumentException(problem);

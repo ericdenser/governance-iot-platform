@@ -36,8 +36,6 @@ public class FlashPackageService {
     private static final String PLATFORM_BOOTLOADER_KEY = "platform/bootloader.bin";
     private static final String PLATFORM_PARTITION_TABLE_KEY = "platform/partition-table.bin";
 
-    // ESP8266 (core Arduino 3.1.2, Flash Size 4MB FS:2MB): inicio do LittleFS
-    private static final String ESP8266_FS_OFFSET = "0x200000";
 
     // Erased otadata (0xe000, 8 KB). Without it a board that already ran an OTA keeps
     // booting the old ota_1 app and ignores the provisioning firmware written to ota_0.
@@ -114,9 +112,9 @@ public class FlashPackageService {
                 if (hardware.isLinux()) {
                     zip = buildLinuxPackage(request, token.getToken(), deviceId, firmware, firmwarePath, tempDir);
                 } else if (hardware.getFamily() == HardwareFamily.ESP8266) {
-                    zip = buildEsp8266Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
+                    zip = buildEsp8266Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir, hardware);
                 } else {
-                    zip = buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
+                    zip = buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir, hardware);
                 }
 
                 log.info("Package generated for '{}' — firmware='{}'", request.deviceName(), firmwareLabel);
@@ -135,14 +133,15 @@ public class FlashPackageService {
 
     private byte[] buildEsp32Package(GenerateFlashPackageRequest request, String token, String deviceId,
                                      FirmwareVersion firmware, Path firmwarePath, String firmwareLabel,
-                                     Path tempDir) throws IOException {
+                                     Path tempDir, HardwareProfile hardware) throws IOException {
+        requireFlashLayout(hardware);
         Path bootloaderPath = fetchFromStorage(PLATFORM_BOOTLOADER_KEY, tempDir, "bootloader.bin");
         Path partTablePath  = fetchFromStorage(PLATFORM_PARTITION_TABLE_KEY, tempDir, "partition-table.bin");
         Path csvPath    = tempDir.resolve("nvs_data.csv");
         Path nvsBinPath = tempDir.resolve("nvs_device.bin");
 
         writeCsv(csvPath, request, token, deviceId, firmware.getVersion());
-        generateNvsBin(csvPath, nvsBinPath);
+        generateNvsBin(csvPath, nvsBinPath, hardware.getNvsSize() != null ? hex(hardware.getNvsSize()) : nvsPartitionSize);
 
         Path otadataPath = tempDir.resolve("ota_data_initial.bin");
         byte[] erased = new byte[OTADATA_SIZE];
@@ -155,13 +154,16 @@ public class FlashPackageService {
                 new ZipItem(otadataPath,    "ota_data_initial.bin"),
                 new ZipItem(firmwarePath,   firmwareLabel),
                 new ZipItem(nvsBinPath,     "nvs_device.bin")),
-            buildReadme(request.deviceName(), token, firmwareLabel));
+            espIdfReadme(request.deviceName(), token, firmwareLabel, hardware));
     }
 
     // ESP8266 nao tem NVS: os dados de provisioning vao num /prov.txt dentro de uma imagem LittleFS
     private byte[] buildEsp8266Package(GenerateFlashPackageRequest request, String token, String deviceId,
                                        FirmwareVersion firmware, Path firmwarePath, String firmwareLabel,
-                                       Path tempDir) throws IOException {
+                                       Path tempDir, HardwareProfile hardware) throws IOException {
+        if (hardware.getFsOffset() == null) {
+            throw new IllegalArgumentException("Hardware " + hardware.getCode() + " sem o endereço do LittleFS.");
+        }
         Path scriptPath = tempDir.resolve("gen_prov_littlefs.py");
         try (InputStream in = getClass().getResourceAsStream(LITTLEFS_SCRIPT_RESOURCE)) {
             if (in == null) throw new IOException("Recurso " + LITTLEFS_SCRIPT_RESOURCE + " não encontrado");
@@ -183,7 +185,7 @@ public class FlashPackageService {
         return buildZip(List.of(
                 new ZipItem(firmwarePath, firmwareLabel),
                 new ZipItem(fsPath,       "littlefs.bin")),
-            buildEsp8266Readme(request.deviceName(), token, firmwareLabel));
+            esp8266Readme(request.deviceName(), token, firmwareLabel, hex(hardware.getFsOffset())));
     }
 
     private void requireLinuxEndpoints() {
@@ -421,8 +423,8 @@ public class FlashPackageService {
         Files.writeString(csvPath, csv);
     }
 
-    private void generateNvsBin(Path csvPath, Path outPath) throws IOException {
-        List<String> cmd = buildNvsCommand(csvPath, outPath);
+    private void generateNvsBin(Path csvPath, Path outPath, String partitionSize) throws IOException {
+        List<String> cmd = buildNvsCommand(csvPath, outPath, partitionSize);
         log.info("Executing: {}", cmd);
         runPython(cmd, "nvs_partition_gen");
     }
@@ -446,7 +448,7 @@ public class FlashPackageService {
         }
     }
 
-    private List<String> buildNvsCommand(Path csvPath, Path outPath) {
+    private List<String> buildNvsCommand(Path csvPath, Path outPath, String partitionSize) {
         List<String> cmd = new ArrayList<>();
         cmd.add(nvsPythonPath);
         if (!nvsScriptPath.isBlank()) {
@@ -461,7 +463,7 @@ public class FlashPackageService {
         cmd.add("generate");
         cmd.add(csvPath.toString());
         cmd.add(outPath.toString());
-        cmd.add(nvsPartitionSize);
+        cmd.add(partitionSize);
         return cmd;
     }
 
@@ -486,9 +488,26 @@ public class FlashPackageService {
         zip.closeEntry();
     }
 
-    private String buildReadme(String deviceName, String token, String firmwareLabel) {
+    static String hex(int value) {
+        return String.format("0x%x", value);
+    }
+
+    // An ESP-IDF install package cannot be built without every flash address of the hardware
+    private static void requireFlashLayout(HardwareProfile hw) {
+        if (hw.getBootloaderOffset() == null || hw.getPartitionTableOffset() == null || hw.getNvsOffset() == null
+                || hw.getOtadataOffset() == null || hw.getAppOffset() == null) {
+            throw new IllegalArgumentException("Hardware " + hw.getCode() + " sem os endereços de gravação completos.");
+        }
+    }
+
+    static String espIdfReadme(String deviceName, String token, String firmwareLabel, HardwareProfile hw) {
+        String boot = hex(hw.getBootloaderOffset());
+        String table = hex(hw.getPartitionTableOffset());
+        String nvs = hex(hw.getNvsOffset());
+        String otadata = hex(hw.getOtadataOffset());
+        String app = hex(hw.getAppOffset());
         return """
-                Flash Package — %s
+                Flash Package (%s) — %s
                 ==========================================
                 Token: %s
                 Firmware: %s
@@ -498,31 +517,33 @@ public class FlashPackageService {
                 Comando de flash completo (substituir <PORT> pela porta serial):
 
                   python3 -m esptool --port <PORT> --baud 460800 write_flash \\
-                    0x0     bootloader.bin \\
-                    0x8000  partition-table.bin \\
-                    0x9000  nvs_device.bin \\
-                    0xe000  ota_data_initial.bin \\
-                    0x10000 %s
+                    %-8s bootloader.bin \\
+                    %-8s partition-table.bin \\
+                    %-8s nvs_device.bin \\
+                    %-8s ota_data_initial.bin \\
+                    %-8s %s
 
                 Enderecos de flash:
-                  Bootloader       -> 0x0
-                  Partition table  -> 0x8000
-                  NVS              -> 0x9000
-                  OTA data         -> 0xe000  (zerado: garante boot no firmware gravado)
-                  Firmware         -> 0x10000
+                  Bootloader       -> %s
+                  Partition table  -> %s
+                  NVS              -> %s
+                  OTA data         -> %s  (zerado: garante boot no firmware gravado)
+                  Firmware         -> %s
 
                 ATENCAO: nao use erase_flash antes deste comando.
                 O write_flash apaga automaticamente apenas os setores necessarios.
 
                 Apos o flash, o device ira:
-                  1. Conectar ao WiFi automaticamente (sem captive portal)
-                  2. Gerar chaves ECC localmente
-                  3. Registrar-se no govApi usando o token acima
-                  4. Aguardar comando OTA para receber firmware definitivo
-                """.formatted(deviceName, token, firmwareLabel, firmwareLabel);
+                  1. Conectar ao WiFi (o do pacote, ou o configurado no portal)
+                  2. Registrar-se na plataforma usando o token acima
+                  3. Obter as credenciais e conectar no broker
+                  4. Aguardar o comando OTA com o firmware definitivo
+                """.formatted(hw.getLabel(), deviceName, token, firmwareLabel,
+                    boot, table, nvs, otadata, app, firmwareLabel,
+                    boot, table, nvs, otadata, app);
     }
 
-    private String buildEsp8266Readme(String deviceName, String token, String firmwareLabel) {
+    static String esp8266Readme(String deviceName, String token, String firmwareLabel, String fsOffset) {
         return """
                 Flash Package (ESP8266) — %s
                 ==========================================
@@ -547,7 +568,7 @@ public class FlashPackageService {
                   1. Ler WiFi, token e device_id do /prov.txt
                   2. Registrar-se no govApi usando o token acima
                   3. Apagar o /prov.txt e seguir operando no mesmo firmware
-                """.formatted(deviceName, token, firmwareLabel, firmwareLabel, ESP8266_FS_OFFSET, ESP8266_FS_OFFSET);
+                """.formatted(deviceName, token, firmwareLabel, firmwareLabel, fsOffset, fsOffset);
     }
 
     private void deleteDirectory(Path dir) {
