@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
 
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
@@ -52,7 +51,7 @@ class FirmwareCatalogFlowTest extends FlowTest {
             "#!/usr/bin/env python3\nprint('{}')\n".getBytes());
     }
 
-    private static CreateFirmwareRequestDTO request(String name, boolean provisioning, String groupId, TargetChip chip) {
+    private static CreateFirmwareRequestDTO request(String name, boolean provisioning, String groupId, String chip) {
         return new CreateFirmwareRequestDTO(name, "description", "1.0", provisioning, groupId, false, null, null, chip);
     }
 
@@ -67,12 +66,12 @@ class FirmwareCatalogFlowTest extends FlowTest {
     @Test
     void creatingStoresTheBinaryAndTheFirstVersionAsStaged() throws Exception {
         FirmwareResponseDTO created = firmwareService.createFirmware(espImage("app.bin"),
-            request("app", false, null, TargetChip.ESP32_S3));
+            request("app", false, null, "ESP32_S3"));
         sync();
 
         assertEquals("1.0", created.latestVersion().version());
         assertEquals(FirmwareStatus.STAGED, created.latestVersion().status());
-        assertEquals(TargetChip.ESP32_S3, created.targetChip());
+        assertEquals("ESP32_S3", created.targetChip());
         verify(storage).store(any(), any(), eq(40_000L));
         assertEquals(1, firmwares.findByFirmwareId(created.firmwareId()).orElseThrow().getVersions().size());
     }
@@ -80,43 +79,55 @@ class FirmwareCatalogFlowTest extends FlowTest {
     @Test
     void theFileMustMatchTheHardware() {
         assertThrows(IllegalArgumentException.class,
-            () -> firmwareService.createFirmware(script(), request("a", false, null, TargetChip.ESP32_S3)));
+            () -> firmwareService.createFirmware(script(), request("a", false, null, "ESP32_S3")));
         assertThrows(IllegalArgumentException.class,
-            () -> firmwareService.createFirmware(espImage("app.bin"), request("b", false, null, TargetChip.LINUX_ARM64)));
+            () -> firmwareService.createFirmware(espImage("app.bin"), request("b", false, null, "LINUX_ARM64")));
         verify(storage, never()).store(any(), any(), anyLong());
     }
 
     @Test
     void aLinuxFirmwareAcceptsAScript() throws Exception {
         FirmwareResponseDTO created = firmwareService.createFirmware(script(),
-            request("collector", false, null, TargetChip.LINUX_ARM64));
+            request("collector", false, null, "LINUX_ARM64"));
 
-        assertEquals(TargetChip.LINUX_ARM64, created.targetChip());
+        assertEquals("LINUX_ARM64", created.targetChip());
     }
 
     @Test
     void twoFirmwaresCannotShareANameInTheSameScope() throws Exception {
-        firmwareService.createFirmware(espImage("app.bin"), request("app", false, null, TargetChip.ESP32_S3));
+        firmwareService.createFirmware(espImage("app.bin"), request("app", false, null, "ESP32_S3"));
 
         assertThrows(ConflictException.class,
-            () -> firmwareService.createFirmware(espImage("app.bin"), request("app", false, null, TargetChip.ESP32_S3)));
+            () -> firmwareService.createFirmware(espImage("app.bin"), request("app", false, null, "ESP32_S3")));
+    }
+
+    @Test
+    void theSameNameIsAllowedOnDifferentHardware() throws Exception {
+        firmwareService.createFirmware(espImage("prov.bin"), request("provisioning", true, null, "ESP32_S3"));
+
+        FirmwareResponseDTO linux = firmwareService.createFirmware(script(),
+            request("provisioning", true, null, "LINUX_ARM64"));
+
+        assertEquals("LINUX_ARM64", linux.targetChip());
+        assertThrows(ConflictException.class,
+            () -> firmwareService.createFirmware(script(), request("provisioning", true, null, "LINUX_ARM64")));
     }
 
     @Test
     void thereIsOnlyOneProvisioningFirmwarePerHardware() throws Exception {
-        firmwareService.createFirmware(espImage("prov.bin"), request("prov-esp32", true, null, TargetChip.ESP32_S3));
+        firmwareService.createFirmware(espImage("prov.bin"), request("prov-esp32", true, null, "ESP32_S3"));
 
         assertThrows(ConflictException.class,
-            () -> firmwareService.createFirmware(espImage("prov.bin"), request("prov-2", true, null, TargetChip.ESP32_S3)));
-        firmwareService.createFirmware(espImage("prov.bin"), request("prov-esp8266", true, null, TargetChip.ESP8266));
+            () -> firmwareService.createFirmware(espImage("prov.bin"), request("prov-2", true, null, "ESP32_S3")));
+        firmwareService.createFirmware(espImage("prov.bin"), request("prov-esp8266", true, null, "ESP8266"));
     }
 
     @Test
     void choosingAnotherProvisioningFirmwareUnmarksThePreviousOne() {
-        Firmware current = firmware("prov-old", TargetChip.ESP32_S3, null);
+        Firmware current = firmware("prov-old", "ESP32_S3", null);
         current.setProvisioningFirmware(true);
         version(current, "1.0", FirmwareStatus.DEPLOYED);
-        Firmware next = firmware("prov-new", TargetChip.ESP32_S3, null);
+        Firmware next = firmware("prov-new", "ESP32_S3", null);
         version(next, "1.0", FirmwareStatus.STAGED);
         sync();
 
@@ -130,9 +141,9 @@ class FirmwareCatalogFlowTest extends FlowTest {
     @Test
     void aGroupFirmwareOrADeprecatedOneCannotBecomeProvisioning() {
         DeviceGroup team = group("team");
-        Firmware teamFw = firmware("team-app", TargetChip.ESP32_S3, team.getGroupId());
+        Firmware teamFw = firmware("team-app", "ESP32_S3", team.getGroupId());
         version(teamFw, "1.0", FirmwareStatus.STAGED);
-        Firmware retired = firmware("retired", TargetChip.ESP32_S3, null);
+        Firmware retired = firmware("retired", "ESP32_S3", null);
         version(retired, "1.0", FirmwareStatus.DEPRECATED);
         sync();
 
@@ -142,7 +153,7 @@ class FirmwareCatalogFlowTest extends FlowTest {
 
     @Test
     void aVersionNumberCannotBeUploadedTwice() throws Exception {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         version(fw, "1.0", FirmwareStatus.STAGED);
         sync();
 
@@ -154,14 +165,14 @@ class FirmwareCatalogFlowTest extends FlowTest {
     @Test
     void deepSleepNeedsAnIntervalOfAtLeastThirtySeconds() {
         CreateFirmwareRequestDTO sleepy = new CreateFirmwareRequestDTO("sleepy", null, "1.0", false, null,
-            true, 10, null, TargetChip.ESP32_S3);
+            true, 10, null, "ESP32_S3");
 
         assertThrows(IllegalArgumentException.class, () -> firmwareService.createFirmware(espImage("s.bin"), sleepy));
     }
 
     @Test
     void reactivatingReturnsToTheStatusTheDeployCountImplies() {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         FirmwareVersion unused = version(fw, "1.0", FirmwareStatus.DEPRECATED);
         FirmwareVersion inUse = version(fw, "2.0", FirmwareStatus.DEPRECATED);
         inUse.setDeployCount(2);
@@ -178,11 +189,11 @@ class FirmwareCatalogFlowTest extends FlowTest {
 
     @Test
     void aVersionIsOnlyDeletedWhenDeprecatedAndUnused() {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         FirmwareVersion active = version(fw, "1.0", FirmwareStatus.STAGED);
         FirmwareVersion inUse = version(fw, "2.0", FirmwareStatus.DEPRECATED);
         FirmwareVersion free = version(fw, "3.0", FirmwareStatus.DEPRECATED);
-        device("d", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, inUse);
+        device("d", DeviceStatus.ACTIVE, "ESP32_S3", inUse);
         sync();
 
         assertThrows(ConflictException.class, () -> firmwareService.deleteVersion(active.getFirmwareVersionId()));
@@ -198,7 +209,7 @@ class FirmwareCatalogFlowTest extends FlowTest {
 
     @Test
     void aFirmwareIsOnlyDeletedWhenEveryVersionIsDeprecated() {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         FirmwareVersion v1 = version(fw, "1.0", FirmwareStatus.DEPRECATED);
         FirmwareVersion v2 = version(fw, "2.0", FirmwareStatus.STAGED);
         sync();
@@ -219,9 +230,9 @@ class FirmwareCatalogFlowTest extends FlowTest {
     void usersSeePlatformFirmwareAndTheFirmwareOfTheirGroupsOnly() {
         DeviceGroup team = group("team");
         DeviceGroup other = group("other");
-        version(firmware("platform", TargetChip.ESP32_S3, null), "1.0", FirmwareStatus.STAGED);
-        version(firmware("team-app", TargetChip.ESP32_S3, team.getGroupId()), "1.0", FirmwareStatus.STAGED);
-        Firmware hidden = firmware("other-app", TargetChip.ESP32_S3, other.getGroupId());
+        version(firmware("platform", "ESP32_S3", null), "1.0", FirmwareStatus.STAGED);
+        version(firmware("team-app", "ESP32_S3", team.getGroupId()), "1.0", FirmwareStatus.STAGED);
+        Firmware hidden = firmware("other-app", "ESP32_S3", other.getGroupId());
         version(hidden, "1.0", FirmwareStatus.STAGED);
         assign("viewer-1", team, GroupRole.VIEWER);
         sync();
@@ -236,7 +247,7 @@ class FirmwareCatalogFlowTest extends FlowTest {
     @Test
     void aViewerCannotManageAndOnlyAnOwnerDeletesGroupFirmware() {
         DeviceGroup team = group("team");
-        Firmware fw = firmware("team-app", TargetChip.ESP32_S3, team.getGroupId());
+        Firmware fw = firmware("team-app", "ESP32_S3", team.getGroupId());
         FirmwareVersion v = version(fw, "1.0", FirmwareStatus.STAGED);
         assign("viewer-1", team, GroupRole.VIEWER);
         assign("member-1", team, GroupRole.MEMBER);
@@ -263,13 +274,13 @@ class FirmwareCatalogFlowTest extends FlowTest {
 
         TestAuth.user("member-1");
         assertThrows(IllegalArgumentException.class,
-            () -> firmwareService.createFirmware(espImage("a.bin"), request("no-group", false, null, TargetChip.ESP32_S3)));
+            () -> firmwareService.createFirmware(espImage("a.bin"), request("no-group", false, null, "ESP32_S3")));
         assertThrows(SecurityException.class,
-            () -> firmwareService.createFirmware(espImage("a.bin"), request("prov", true, null, TargetChip.ESP32_S3)));
-        firmwareService.createFirmware(espImage("a.bin"), request("mine", false, team.getGroupId(), TargetChip.ESP32_S3));
+            () -> firmwareService.createFirmware(espImage("a.bin"), request("prov", true, null, "ESP32_S3")));
+        firmwareService.createFirmware(espImage("a.bin"), request("mine", false, team.getGroupId(), "ESP32_S3"));
 
         TestAuth.user("viewer-1");
         assertThrows(SecurityException.class,
-            () -> firmwareService.createFirmware(espImage("a.bin"), request("theirs", false, team.getGroupId(), TargetChip.ESP32_S3)));
+            () -> firmwareService.createFirmware(espImage("a.bin"), request("theirs", false, team.getGroupId(), "ESP32_S3")));
     }
 }

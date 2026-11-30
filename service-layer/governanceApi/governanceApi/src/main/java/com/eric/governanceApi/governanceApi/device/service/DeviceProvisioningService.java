@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
 
@@ -26,7 +27,6 @@ import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceRegistrationRequest;
 import com.eric.governanceApi.governanceApi.device.dto.RegisterDeviceRequest;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.dto.CreatedKeycloakClient;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceCredentialsDTO;
 import com.eric.governanceApi.governanceApi.device.dto.PendingDeviceDTO;
@@ -45,6 +45,7 @@ public class DeviceProvisioningService {
     private final FirmwareVersions firmwareVersions;
     private final Groups groups;
     private final KeycloakDeviceClientService keycloakDeviceClientService;
+    private final HardwareProfiles hardwareProfiles;
 
     @Value("${provisioning.token-ttl-seconds}")
     private int tokenttl;
@@ -53,12 +54,14 @@ public class DeviceProvisioningService {
                                      ProvisioningTokenRepository tokenRepository,
                                      Groups groups,
                                      FirmwareVersions firmwareVersions,
-                                     KeycloakDeviceClientService keycloakDeviceClientService) {
+                                     KeycloakDeviceClientService keycloakDeviceClientService,
+                                     HardwareProfiles hardwareProfiles) {
         this.deviceRepository = deviceRepository;
         this.tokenRepository = tokenRepository;
         this.firmwareVersions = firmwareVersions;
         this.groups = groups;
         this.keycloakDeviceClientService = keycloakDeviceClientService;
+        this.hardwareProfiles = hardwareProfiles;
     }
 
     @Transactional
@@ -86,7 +89,7 @@ public class DeviceProvisioningService {
         Device newDevice = new Device();
         newDevice.setName(deviceName);
         newDevice.setStatus(DeviceStatus.PENDING);
-        newDevice.setChip(TargetChip.orDefault(request.chip()));
+        newDevice.setChip(hardwareProfiles.forNew(request.chip()).getCode());
         newDevice.setIssuedByActorId(CurrentUser.id());
         newDevice.setIssuedByUsername(CurrentUser.username());
 

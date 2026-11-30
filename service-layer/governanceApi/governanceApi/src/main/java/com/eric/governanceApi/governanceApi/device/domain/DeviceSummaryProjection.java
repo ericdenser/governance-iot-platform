@@ -20,6 +20,6 @@ public record DeviceSummaryProjection(
     String issuedByUsername,
     DeviceHealth health,
     String healthReason,
-    TargetChip chip,
+    String chip,
     String hardwareModel
 ) {}

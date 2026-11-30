@@ -2,7 +2,6 @@ package com.eric.governanceApi.governanceApi.device.dto;
 
 import com.eric.governanceApi.governanceApi.shared.web.ValidationPatterns;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
@@ -19,5 +18,5 @@ public record RegisterDeviceRequest(
 
     // null = ESP32_S3
     @Nullable
-    TargetChip chip
+    String chip
 ) {}

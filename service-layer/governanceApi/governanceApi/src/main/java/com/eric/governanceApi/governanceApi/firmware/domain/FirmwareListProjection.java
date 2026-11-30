@@ -2,7 +2,6 @@ package com.eric.governanceApi.governanceApi.firmware.domain;
 
 import java.time.Instant;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 
 public record FirmwareListProjection(
 
@@ -11,7 +10,7 @@ public record FirmwareListProjection(
     String description,
     String ownerGroupId,
     boolean provisioningFirmware,
-    TargetChip targetChip,
+    String targetChip,
     Instant createdAt,
     String createdByActorId,
     String createdByUsername,

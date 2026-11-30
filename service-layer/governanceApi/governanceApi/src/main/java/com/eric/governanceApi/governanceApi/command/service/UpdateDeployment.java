@@ -24,7 +24,6 @@ import com.eric.governanceApi.governanceApi.command.repository.CommandBatchRepos
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.firmware.dto.UpdatePackage;
@@ -76,12 +75,12 @@ public class UpdateDeployment {
         batch.setPayload(payloadJson);
         batches.save(batch);
 
-        TargetChip fwChip = v.getFirmware().getTargetChip();
+        String fwChip = v.getFirmware().getTargetChip();
 
         for (String devId : targetDevices) {
             devices.find(devId).ifPresentOrElse(
                 device -> {
-                    if (device.getChip() != fwChip) {
+                    if (!fwChip.equals(device.getChip())) {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Firmware para " + fwChip + ", device é " + device.getChip() + ".");

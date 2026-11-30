@@ -3,7 +3,6 @@ package com.eric.governanceApi.governanceApi.firmware.dto;
 import java.time.Instant;
 import java.util.List;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 
@@ -13,7 +12,7 @@ public record FirmwareVersionResponseDTO (
     String firmwareName,
     String ownerGroupId,           // herdado do product — pra SPA mostrar badge de grupo
     boolean provisioningFirmware,  // herdado do product — pra SPA mostrar badge "Provisioning"
-    TargetChip targetChip,         // herdado do product
+    String targetChip,         // herdado do product
     String version,
     String filename,
     String originalFilename,

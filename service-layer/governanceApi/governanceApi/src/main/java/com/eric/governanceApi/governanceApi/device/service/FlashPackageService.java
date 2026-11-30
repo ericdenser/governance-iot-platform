@@ -1,11 +1,13 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFamily;
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 
 import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
@@ -67,13 +69,16 @@ public class FlashPackageService {
     private final DeviceProvisioningService provisioningService;
     private final FirmwareVersions firmwareVersions;
     private final FirmwareStorageService storageService;
+    private final HardwareProfiles hardwareProfiles;
 
 
     public FlashPackageService(DeviceProvisioningService provisioningService,
-                              FirmwareVersions firmwareVersions, FirmwareStorageService storageService) {
+                              FirmwareVersions firmwareVersions, FirmwareStorageService storageService,
+                              HardwareProfiles hardwareProfiles) {
         this.provisioningService = provisioningService;
         this.firmwareVersions = firmwareVersions;
         this.storageService = storageService;
+        this.hardwareProfiles = hardwareProfiles;
     }
 
     // deviceId goes back to the client so it can follow the activation
@@ -85,12 +90,13 @@ public class FlashPackageService {
         Path tempDir = Files.createTempDirectory("flash_pkg_");
         try {
 
-            TargetChip chip = TargetChip.orDefault(request.chip());
-            if (chip == TargetChip.ESP8266 && (request.wifiSsid() == null || request.wifiSsid().isBlank())) {
+            HardwareProfile hardware = hardwareProfiles.forNew(request.chip());
+            String chip = hardware.getCode();
+            if (hardware.getFamily() == HardwareFamily.ESP8266 && (request.wifiSsid() == null || request.wifiSsid().isBlank())) {
                 throw new IllegalArgumentException("ESP8266 não tem captive portal: informe o WiFi.");
             }
 
-            if (chip.isLinux()) requireLinuxEndpoints();
+            if (hardware.isLinux()) requireLinuxEndpoints();
 
             FirmwareVersion firmware = resolveProvisioningFirmware(chip);
             Path firmwarePath   = fetchFirmware(firmware, tempDir);
@@ -105,9 +111,9 @@ public class FlashPackageService {
 
             try {
                 byte[] zip;
-                if (chip.isLinux()) {
+                if (hardware.isLinux()) {
                     zip = buildLinuxPackage(request, token.getToken(), deviceId, firmware, firmwarePath, tempDir);
-                } else if (chip == TargetChip.ESP8266) {
+                } else if (hardware.getFamily() == HardwareFamily.ESP8266) {
                     zip = buildEsp8266Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
                 } else {
                     zip = buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir);
@@ -194,6 +200,7 @@ public class FlashPackageService {
         Path configPath  = tempDir.resolve("config");
         Path installPath = tempDir.resolve("install.sh");
         Path unitPath    = tempDir.resolve("governance.service");
+        Path uninstallPath = tempDir.resolve("uninstall.sh");
 
         Files.writeString(configPath, """
                 # Governance IoT - device configuration
@@ -229,80 +236,151 @@ public class FlashPackageService {
 
         Files.writeString(installPath, """
                 #!/bin/sh
+                # Governance IoT - installs this device. Usage: sh install.sh
                 set -e
 
+                # Asks for the password itself instead of failing without sudo
                 if [ "$(id -u)" != "0" ]; then
-                    echo "Execute com sudo: sudo sh install.sh"
-                    exit 1
-                fi
-                if [ "$(uname -m)" != "aarch64" ]; then
-                    echo "Este pacote e para Linux ARM64 (aarch64). Este sistema e $(uname -m)."
-                    exit 1
+                    exec sudo sh "$0" "$@"
                 fi
 
                 HERE=$(cd "$(dirname "$0")" && pwd)
                 GOV_HOME=/var/lib/governance
 
-                apt-get update
-                apt-get install -y libmosquitto1 libcjson1 python3
-                apt-get install -y libcurl4 || apt-get install -y libcurl4t64
+                # The agent must match this machine: read the architecture from the binary itself
+                case "$(od -An -tu2 -j18 -N2 "$HERE/gov-linux" | tr -d ' ')" in
+                    183) BIN_ARCH=aarch64 ;;
+                    62)  BIN_ARCH=x86_64 ;;
+                    *)   BIN_ARCH=desconhecida ;;
+                esac
+                if [ "$BIN_ARCH" != "$(uname -m)" ]; then
+                    echo "ERRO: o agente deste pacote e para $BIN_ARCH e esta maquina e $(uname -m)."
+                    exit 1
+                fi
+                if ! command -v apt-get >/dev/null 2>&1 || ! command -v systemctl >/dev/null 2>&1; then
+                    echo "ERRO: instalador feito para Debian / Raspberry Pi OS (apt e systemd)."
+                    exit 1
+                fi
 
+                echo "[1/4] Instalando dependencias..."
+                apt-get update -qq
+                apt-get install -y -qq libmosquitto1 libcjson1 python3 >/dev/null
+                apt-get install -y -qq libcurl4 >/dev/null 2>&1 || apt-get install -y -qq libcurl4t64 >/dev/null
+
+                echo "[2/4] Preparando usuario e pasta..."
                 id governance >/dev/null 2>&1 || useradd --system --home-dir "$GOV_HOME" --shell /usr/sbin/nologin governance
                 for g in gpio i2c spi dialout; do
                     if getent group "$g" >/dev/null; then usermod -aG "$g" governance; fi
                 done
-
                 systemctl stop governance 2>/dev/null || true
+                if [ -d "$GOV_HOME" ]; then
+                    echo "      Substituindo uma instalacao anterior (o device antigo deixa de existir nesta maquina)."
+                fi
                 # a new package is a new device: state of an earlier install would keep the old identity
-                rm -rf /var/lib/governance
+                rm -rf "$GOV_HOME"
                 install -d -o governance -g governance -m 750 "$GOV_HOME"
                 install -m 755 "$HERE/gov-linux" /usr/local/bin/gov-linux
+                install -m 755 "$HERE/uninstall.sh" /usr/local/sbin/governance-uninstall
                 install -o governance -g governance -m 640 "$HERE/config" "$GOV_HOME/config"
 
-                as_gov() { runuser -u governance -- env GOV_HOME="$GOV_HOME" /usr/local/bin/gov-linux set "$@"; }
+                echo "[3/4] Gravando a identidade do device..."
+                as_gov() { runuser -u governance -- env GOV_HOME="$GOV_HOME" /usr/local/bin/gov-linux set "$@" >/dev/null; }
                 as_gov crypto_store device_id  "%s"
                 as_gov crypto_store prov_token "%s"
                 as_gov main_store   fw_version "%s"
 
+                echo "[4/4] Iniciando o servico..."
+                START=$(date '+%%Y-%%m-%%d %%H:%%M:%%S')
                 install -m 644 "$HERE/governance.service" /etc/systemd/system/governance.service
                 systemctl daemon-reload
-                systemctl enable --now governance
+                systemctl enable --now governance >/dev/null 2>&1
 
-                echo "Instalado. Acompanhe com: journalctl -u governance -f"
+                echo "      Aguardando o registro na plataforma (ate 60 s)..."
+                i=0
+                while [ $i -lt 60 ]; do
+                    LOG=$(journalctl -u governance --since "$START" --no-pager -o cat 2>/dev/null || true)
+                    if echo "$LOG" | grep -q "activation: device registered"; then
+                        echo ""
+                        echo "OK: device registrado e servico rodando."
+                        echo "Logs:        journalctl -u governance -f"
+                        echo "Desinstalar: sudo governance-uninstall"
+                        exit 0
+                    fi
+                    if echo "$LOG" | grep -q -E "activation refused|unexpected answer|api_url missing"; then
+                        echo ""
+                        echo "ERRO: a plataforma recusou o registro:"
+                        echo "$LOG" | grep "activation" | tail -3
+                        echo "Gere um pacote novo (o token e de uso unico) e rode o instalador de novo."
+                        # a refused token never works: stop retrying it against the platform
+                        systemctl disable --now governance >/dev/null 2>&1 || true
+                        exit 1
+                    fi
+                    sleep 2
+                    i=$((i + 2))
+                done
+                echo ""
+                echo "AVISO: o servico esta rodando, mas o registro ainda nao foi confirmado. Ultimas linhas:"
+                journalctl -u governance --since "$START" --no-pager -o cat 2>/dev/null | tail -5
+                echo "Acompanhe com: journalctl -u governance -f"
                 """.formatted(deviceId, token, firmware.getVersion()));
 
+        Files.writeString(uninstallPath, """
+                #!/bin/sh
+                # Governance IoT - removes the agent from this machine. Usage: sh uninstall.sh (or sudo governance-uninstall)
+                set -e
+
+                if [ "$(id -u)" != "0" ]; then
+                    exec sudo sh "$0" "$@"
+                fi
+
+                echo "Parando e removendo o servico..."
+                systemctl disable --now governance >/dev/null 2>&1 || true
+                rm -f /etc/systemd/system/governance.service
+                systemctl daemon-reload
+
+                echo "Removendo o agente, a configuracao e a identidade do device..."
+                rm -rf /var/lib/governance
+                rm -f /usr/local/bin/gov-linux /usr/local/sbin/governance-uninstall
+                if id governance >/dev/null 2>&1; then userdel governance; fi
+
+                echo ""
+                echo "OK: agente removido desta maquina."
+                echo "O device continua cadastrado na plataforma: revogue ou exclua pela interface."
+                """);
+
         return buildZip(List.of(
-                new ZipItem(firmwarePath, "gov-linux"),
-                new ZipItem(configPath,   "config"),
-                new ZipItem(unitPath,     "governance.service"),
-                new ZipItem(installPath,  "install.sh")),
+                new ZipItem(firmwarePath,  "gov-linux"),
+                new ZipItem(configPath,    "config"),
+                new ZipItem(unitPath,      "governance.service"),
+                new ZipItem(installPath,   "install.sh"),
+                new ZipItem(uninstallPath, "uninstall.sh")),
             buildLinuxReadme(request.deviceName()));
     }
 
     private String buildLinuxReadme(String deviceName) {
         return """
-                Pacote de instalacao (Linux ARM64) — %s
-                ==========================================
-                Requisitos: Raspberry Pi OS / Debian 64 bits, internet e sudo.
+                Pacote de instalacao (Linux) — %s
+                ==================================
+                Requisitos: Debian / Raspberry Pi OS 64 bits, internet e um usuario com sudo.
 
-                No dispositivo, dentro desta pasta:
+                Instalar (dentro desta pasta):
 
-                  sudo sh install.sh
+                  sh install.sh
 
-                O instalador:
-                  1. Instala as bibliotecas necessarias (apt)
-                  2. Cria o usuario "governance" e a pasta /var/lib/governance
-                  3. Instala o agente em /usr/local/bin/gov-linux
-                  4. Registra e inicia o servico "governance"
+                O instalador pede a senha do sudo, confere se o agente e da arquitetura
+                desta maquina, instala as dependencias, cria o servico "governance" e
+                espera o device se registrar na plataforma, dizendo se deu certo.
+                O servico sobe sozinho a cada boot.
 
-                Na primeira subida o dispositivo se registra na plataforma e fica ativo,
-                aguardando a aplicacao enviada por atualizacao (OTA).
+                Logs:        journalctl -u governance -f
+                Desinstalar: sudo governance-uninstall   (ou: sh uninstall.sh nesta pasta)
 
-                Logs: journalctl -u governance -f
+                Rodar o instalador de novo registra um device NOVO: o token e de uso unico,
+                entao gere outro pacote na plataforma antes.
                 """.formatted(deviceName);
     }
 
-    private FirmwareVersion resolveProvisioningFirmware(TargetChip chip) {
+    private FirmwareVersion resolveProvisioningFirmware(String chip) {
         return firmwareVersions.latestProvisioning(chip)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.FIRMWARE_NOT_FOUND,
                     "No provisioning firmware registered for " + chip + ". Upload a firmware with isProvisioning=true."));

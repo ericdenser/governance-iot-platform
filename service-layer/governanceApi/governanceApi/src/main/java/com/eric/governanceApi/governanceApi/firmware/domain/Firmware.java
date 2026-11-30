@@ -5,7 +5,6 @@ import com.eric.governanceApi.governanceApi.shared.persistence.AuthoredEntity;
 import jakarta.persistence.*;
 import org.hibernate.annotations.ColumnDefault;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -42,10 +41,10 @@ public class Firmware extends AuthoredEntity {
     private boolean provisioningFirmware = false;
 
     // O firmware de provisionamento e unico por chip
-    @Enumerated(EnumType.STRING)
+    // Code of a hardware profile (hardware module)
     @ColumnDefault("'ESP32_S3'")
-    @Column(name = "target_chip", nullable = false, length = 20)
-    private TargetChip targetChip = TargetChip.ESP32_S3;
+    @Column(name = "target_chip", nullable = false, length = 32)
+    private String targetChip = "ESP32_S3";
 
     private Instant createdAt = Instant.now();
 

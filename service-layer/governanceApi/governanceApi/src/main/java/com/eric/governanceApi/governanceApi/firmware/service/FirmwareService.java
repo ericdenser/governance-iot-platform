@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.firmware.service;
 
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.firmware.storage.FirmwareStorageService;
 import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
@@ -18,7 +19,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.eric.governanceApi.governanceApi.audit.Auditable;
 import com.eric.governanceApi.governanceApi.audit.domain.AuditAction;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
@@ -57,6 +57,7 @@ public class FirmwareService {
     private final Groups groups;
     private final FirmwareStorageService storageService;
     private final SensorService sensorService;
+    private final HardwareProfiles hardwareProfiles;
 
 
     @Value("${ota.max-firmware-size-mb:8}")
@@ -78,8 +79,9 @@ public class FirmwareService {
                            Devices devices,
                            Sensors sensorCatalog,
                            Groups groups, FirmwareStorageService storageService,
-                           SensorService sensorService) {
+                           SensorService sensorService, HardwareProfiles hardwareProfiles) {
         this.sensorService = sensorService;
+        this.hardwareProfiles = hardwareProfiles;
         this.firmwareRepository = firmwareRepository;
         this.firmwareVersionRepository = firmwareVersionRepository;
         this.devices = devices;
@@ -96,13 +98,15 @@ public class FirmwareService {
     public FirmwareResponseDTO createFirmware(MultipartFile file, CreateFirmwareRequestDTO requestDTO) throws Exception {
 
         String ownerGroupId = resolveOwnerGroupIdForCreate(requestDTO);
+        String chip = hardwareProfiles.forNew(requestDTO.targetChip()).getCode();
 
-        if (firmwareRepository.existsByNameInScope(requestDTO.firmwareName(), ownerGroupId)) {
+        // Same name is fine on different hardware (e.g. "provisioning" for ESP32-S3 and for Linux)
+        if (firmwareRepository.existsByNameInScope(requestDTO.firmwareName(), ownerGroupId, chip)) {
             throw new ConflictException(ErrorCode.FIRMWARE_NAME_DUPLICATE,
-                "Já existe um firmware chamado '" + requestDTO.firmwareName() + "' neste escopo.");
+                "Já existe um firmware chamado '" + requestDTO.firmwareName() + "' para este hardware neste escopo.");
         }
 
-        validateBinary(file, TargetChip.orDefault(requestDTO.targetChip()));
+        validateBinary(file, chip);
         String sha256 = computeSha256(file);
         String filename = persistBinary(file, requestDTO.initialVersion(), sha256);
 
@@ -111,7 +115,7 @@ public class FirmwareService {
         fw.setDescription(requestDTO.description());
         fw.setOwnerGroupId(ownerGroupId);
         fw.setProvisioningFirmware(requestDTO.isProvisioning());
-        fw.setTargetChip(TargetChip.orDefault(requestDTO.targetChip()));
+        fw.setTargetChip(chip);
 
        
         FirmwareVersion v = buildVersion(fw, requestDTO.initialVersion(),
@@ -557,7 +561,7 @@ public class FirmwareService {
             if (!CurrentUser.isAdmin()) {
                 throw new SecurityException("Apenas administradores podem criar firmware de provisionamento.");
             }
-            TargetChip chip = TargetChip.orDefault(requestDTO.targetChip());
+            String chip = hardwareProfiles.forNew(requestDTO.targetChip()).getCode();
             if (firmwareRepository.findByProvisioningFirmwareTrueAndTargetChip(chip).isPresent()) {
                 throw new ConflictException(ErrorCode.CONFLICT,
                     "Já existe firmware de provisionamento registrado para " + chip + ".");
@@ -651,14 +655,14 @@ public class FirmwareService {
         }
     }
 
-    private void validateBinary(MultipartFile file, TargetChip chip) throws IOException {
+    private void validateBinary(MultipartFile file, String chip) throws IOException {
 
         if (file.isEmpty()) {
             log.warn("Arquivo vazio.");
             throw new IllegalArgumentException("Arquivo vazio.");
         }
 
-        if (chip.isLinux()) {
+        if (hardwareProfiles.require(chip).isLinux()) {
             validateLinuxFile(file);
             return;
         }

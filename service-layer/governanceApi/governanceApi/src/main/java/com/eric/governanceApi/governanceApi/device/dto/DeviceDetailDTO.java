@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceHealth;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
@@ -20,7 +19,7 @@ public record DeviceDetailDTO(
     DeviceStatus status,
     DeviceHealth health,
     String healthReason,
-    TargetChip chip,
+    String chip,
     String hardwareModel,
     String macAddress,
     Instant createdAt,

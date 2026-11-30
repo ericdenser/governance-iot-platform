@@ -4,7 +4,6 @@ import com.eric.governanceApi.governanceApi.shared.web.ValidationPatterns;
 
 import java.util.List;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 
 import jakarta.annotation.Nullable;
 import jakarta.validation.Valid;
@@ -40,5 +39,5 @@ public record CreateFirmwareRequestDTO (
 
     // null = ESP32_S3
     @Nullable
-    TargetChip targetChip){
+    String targetChip){
 }

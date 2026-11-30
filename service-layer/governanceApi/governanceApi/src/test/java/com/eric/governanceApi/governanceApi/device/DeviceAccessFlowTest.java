@@ -31,7 +31,6 @@ import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
 import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
@@ -80,8 +79,8 @@ class DeviceAccessFlowTest extends FlowTest {
     @Test
     void aUserSeesOnlyTheDevicesOfTheirGroupsAndAnAdminSeesAll() {
         DeviceGroup team = group("team");
-        Device mine = device("mine", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
-        Device hidden = device("hidden", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device mine = device("mine", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        Device hidden = device("hidden", DeviceStatus.ACTIVE, "ESP32_S3", null);
         join(mine, team);
         assign("viewer-1", team, GroupRole.VIEWER);
         sync();
@@ -98,9 +97,9 @@ class DeviceAccessFlowTest extends FlowTest {
 
     @Test
     void theListFiltersByTextAndByStatus() {
-        device("pump-north", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
-        device("pump-south", DeviceStatus.REVOKED, TargetChip.ESP32_S3, null);
-        device("gateway", DeviceStatus.ACTIVE, TargetChip.LINUX_ARM64, null);
+        device("pump-north", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        device("pump-south", DeviceStatus.REVOKED, "ESP32_S3", null);
+        device("gateway", DeviceStatus.ACTIVE, "LINUX_ARM64", null);
         sync();
 
         assertEquals(List.of("pump-north", "pump-south"), namesSeen("pump", null));
@@ -110,19 +109,19 @@ class DeviceAccessFlowTest extends FlowTest {
 
     @Test
     void theListCarriesHardwareTypeAndModel() {
-        Device pi = device("gateway", DeviceStatus.ACTIVE, TargetChip.LINUX_ARM64, null);
+        Device pi = device("gateway", DeviceStatus.ACTIVE, "LINUX_ARM64", null);
         pi.setHardwareModel("Raspberry Pi 4 Model B Rev 1.4");
         sync();
 
         DeviceSummaryDTO row = deviceService.listAll(PageRequest.of(0, 10), null, null).getContent().get(0);
 
-        assertEquals(TargetChip.LINUX_ARM64, row.chip());
+        assertEquals("LINUX_ARM64", row.chip());
         assertEquals("Raspberry Pi 4 Model B Rev 1.4", row.hardwareModel());
     }
 
     @Test
     void onlyAnAdminDeletesAndOnlyARevokedDevice() {
-        Device active = device("active", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device active = device("active", DeviceStatus.ACTIVE, "ESP32_S3", null);
         sync();
 
         assertThrows(ConflictException.class, () -> deviceService.deleteDevice(active.getDeviceId()));
@@ -133,11 +132,11 @@ class DeviceAccessFlowTest extends FlowTest {
 
     @Test
     void deletingRemovesTheHistoryAndReleasesTheFirmwareVersion() {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         FirmwareVersion v1 = version(fw, "1.0", FirmwareStatus.DEPLOYED);
         v1.setDeployCount(1);
         DeviceGroup team = group("team");
-        Device device = device("old", DeviceStatus.REVOKED, TargetChip.ESP32_S3, v1);
+        Device device = device("old", DeviceStatus.REVOKED, "ESP32_S3", v1);
         join(device, team);
         CommandBatch batch = new CommandBatch();
         batch.setCommandType(DeviceCommands.REBOOT);
@@ -161,8 +160,8 @@ class DeviceAccessFlowTest extends FlowTest {
     @Test
     void eventAndErrorSearchShowAUserOnlyTheirGroupsDevices() {
         DeviceGroup team = group("team");
-        Device mine = device("mine", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
-        Device hidden = device("hidden", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device mine = device("mine", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        Device hidden = device("hidden", DeviceStatus.ACTIVE, "ESP32_S3", null);
         join(mine, team);
         assign("viewer-1", team, GroupRole.VIEWER);
         for (Device d : List.of(mine, hidden)) {

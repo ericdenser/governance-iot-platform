@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.support;
 
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
 import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
@@ -25,7 +26,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.eric.governanceApi.governanceApi.audit.service.AuditService;
 import com.eric.governanceApi.governanceApi.command.client.AgentClient;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
@@ -57,7 +57,7 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 @Import({ FirmwareService.class, SensorService.class, CommandsService.class, UpdateDeployment.class,
           Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
-          DeviceRollbackHandler.class, DeviceProvisionedHandler.class })
+          DeviceRollbackHandler.class, DeviceProvisionedHandler.class, HardwareProfiles.class })
 public abstract class FlowTest {
 
     @DynamicPropertySource
@@ -92,7 +92,7 @@ public abstract class FlowTest {
         em.clear();
     }
 
-    protected Firmware firmware(String name, TargetChip chip, String ownerGroupId) {
+    protected Firmware firmware(String name, String chip, String ownerGroupId) {
         Firmware fw = new Firmware();
         fw.setFirmwareName(name);
         fw.setTargetChip(chip);
@@ -113,7 +113,7 @@ public abstract class FlowTest {
         return em.persist(v);
     }
 
-    protected Device device(String name, DeviceStatus status, TargetChip chip, FirmwareVersion running) {
+    protected Device device(String name, DeviceStatus status, String chip, FirmwareVersion running) {
         Device d = new Device();
         d.setName(name);
         d.setStatus(status);

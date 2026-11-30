@@ -16,7 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
@@ -38,7 +37,7 @@ class CommandRulesFlowTest extends FlowTest {
     @Autowired CommandRecordRepository records;
 
     private Device activeDevice(String name) {
-        return device(name, DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        return device(name, DeviceStatus.ACTIVE, "ESP32_S3", null);
     }
 
     private CommandResultResponseDTO send(DeviceCommands command, Map<String, Object> params, Device... targets)
@@ -74,8 +73,8 @@ class CommandRulesFlowTest extends FlowTest {
 
     @Test
     void aBusyOrInactiveDeviceIsSkipped() throws Exception {
-        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, TargetChip.ESP32_S3, null);
-        Device pending = device("pending", DeviceStatus.PENDING, TargetChip.ESP32_S3, null);
+        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, "ESP32_S3", null);
+        Device pending = device("pending", DeviceStatus.PENDING, "ESP32_S3", null);
 
         CommandResultResponseDTO result = send(DeviceCommands.REBOOT, null, busy, pending);
 

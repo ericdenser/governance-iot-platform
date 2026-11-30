@@ -10,7 +10,6 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.firmware.domain.DeployableVersionProjection;
 
 @Repository
@@ -28,7 +27,7 @@ public interface FirmwareVersionRepository extends JpaRepository<FirmwareVersion
     Optional<FirmwareVersion> findFirstByFirmware_FirmwareIdOrderByUploadedAtDesc(String firmwareId);
 
     // versão mais recente do provisioning
-    Optional<FirmwareVersion> findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(TargetChip targetChip);
+    Optional<FirmwareVersion> findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(String targetChip);
 
     // versão específica de um firmware, usada pelos EventHandlers e service
     Optional<FirmwareVersion> findByFirmware_FirmwareIdAndVersion(String firmwareId, String version);

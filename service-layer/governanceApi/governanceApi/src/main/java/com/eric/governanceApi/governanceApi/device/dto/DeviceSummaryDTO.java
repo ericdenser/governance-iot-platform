@@ -2,7 +2,6 @@ package com.eric.governanceApi.governanceApi.device.dto;
 
 import java.time.Instant;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceHealth;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 
@@ -12,7 +11,7 @@ public record DeviceSummaryDTO(
     DeviceStatus status,
     DeviceHealth health,
     String healthReason,
-    TargetChip chip,
+    String chip,
     String hardwareModel,
     String macAddress,
 

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
@@ -36,7 +35,7 @@ class GroupFlowTest extends FlowTest {
     @Autowired DeviceRepository devices;
 
     private Device someDevice(String name) {
-        return device(name, DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        return device(name, DeviceStatus.ACTIVE, "ESP32_S3", null);
     }
 
     @Test

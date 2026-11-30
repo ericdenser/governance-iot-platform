@@ -22,7 +22,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ResourceNotFoundException;
@@ -46,10 +45,11 @@ class LinuxInstallPackageTest {
     private final DeviceProvisioningService provisioning = mock(DeviceProvisioningService.class);
     private final FirmwareVersionRepository versions = mock(FirmwareVersionRepository.class);
     private final FirmwareStorageService storage = mock(FirmwareStorageService.class);
-    private final FlashPackageService service = new FlashPackageService(provisioning, new FirmwareVersions(versions), storage);
+    private final FlashPackageService service = new FlashPackageService(provisioning, new FirmwareVersions(versions), storage,
+        Build.hardwareProfiles());
 
     private final GenerateFlashPackageRequest request =
-        new GenerateFlashPackageRequest("gateway-1", null, null, null, TargetChip.LINUX_ARM64);
+        new GenerateFlashPackageRequest("gateway-1", null, null, null, "LINUX_ARM64");
     private ProvisioningToken token;
 
     @BeforeEach
@@ -61,7 +61,7 @@ class LinuxInstallPackageTest {
 
         FirmwareVersion agent = Build.version(Build.firmware("gov-linux"), "1.4.0", FirmwareStatus.STAGED, 0);
         when(versions.findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(
-            TargetChip.LINUX_ARM64)).thenReturn(Optional.of(agent));
+            "LINUX_ARM64")).thenReturn(Optional.of(agent));
         when(storage.open(agent.getFilename())).thenAnswer(call -> new ByteArrayInputStream(AGENT));
 
         Device device = Build.device("33333333-3333-3333-3333-333333333333", DeviceStatus.PENDING);
@@ -90,7 +90,7 @@ class LinuxInstallPackageTest {
 
         assertEquals("33333333-3333-3333-3333-333333333333", pkg.deviceId());
         assertTrue(files.keySet().containsAll(
-            java.util.List.of("gov-linux", "config", "governance.service", "install.sh", "README.txt")));
+            java.util.List.of("gov-linux", "config", "governance.service", "install.sh", "uninstall.sh", "README.txt")));
         assertArrayEquals(AGENT, files.get("gov-linux"));
     }
 
@@ -115,6 +115,29 @@ class LinuxInstallPackageTest {
     }
 
     @Test
+    void theInstallerAsksForSudoChecksTheArchitectureAndReportsTheRegistration() throws Exception {
+        String install = text(unzip(service.generatePackage(request).zip()), "install.sh");
+
+        assertTrue(install.contains("exec sudo sh \"$0\""));
+        assertTrue(install.contains("od -An -tu2 -j18 -N2"));
+        assertTrue(install.contains("install -m 755 \"$HERE/uninstall.sh\" /usr/local/sbin/governance-uninstall"));
+        assertTrue(install.contains("activation: device registered"));
+        assertTrue(install.contains("date '+%Y-%m-%d %H:%M:%S'"));
+    }
+
+    @Test
+    void theUninstallerRemovesEverythingTheInstallerCreated() throws Exception {
+        String uninstall = text(unzip(service.generatePackage(request).zip()), "uninstall.sh");
+
+        assertTrue(uninstall.startsWith("#!/bin/sh"));
+        assertTrue(uninstall.contains("systemctl disable --now governance"));
+        assertTrue(uninstall.contains("rm -f /etc/systemd/system/governance.service"));
+        assertTrue(uninstall.contains("rm -rf /var/lib/governance"));
+        assertTrue(uninstall.contains("rm -f /usr/local/bin/gov-linux /usr/local/sbin/governance-uninstall"));
+        assertTrue(uninstall.contains("userdel governance"));
+    }
+
+    @Test
     void theServiceRunsAsAnUnprivilegedUser() throws Exception {
         String unit = text(unzip(service.generatePackage(request).zip()), "governance.service");
 
@@ -134,7 +157,7 @@ class LinuxInstallPackageTest {
     @Test
     void noDeviceIsRegisteredWithoutAProvisioningFirmware() {
         when(versions.findFirstByFirmware_ProvisioningFirmwareTrueAndFirmware_TargetChipOrderByUploadedAtDesc(
-            TargetChip.LINUX_ARM64)).thenReturn(Optional.empty());
+            "LINUX_ARM64")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> service.generatePackage(request));
         verify(provisioning, never()).registerDevice(any());

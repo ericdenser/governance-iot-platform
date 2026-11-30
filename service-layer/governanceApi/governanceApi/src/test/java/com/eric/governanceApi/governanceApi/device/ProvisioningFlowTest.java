@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
 import com.eric.governanceApi.governanceApi.shared.exception.ConflictException;
@@ -46,7 +45,7 @@ class ProvisioningFlowTest extends FlowTest {
 
     @BeforeEach
     void aProvisioningFirmwareAndAKeycloakThatAnswers() {
-        Firmware prov = firmware("prov-esp32", TargetChip.ESP32_S3, null);
+        Firmware prov = firmware("prov-esp32", "ESP32_S3", null);
         prov.setProvisioningFirmware(true);
         version(prov, "1.0", FirmwareStatus.STAGED);
         when(keycloak.createClient(any())).thenAnswer(call ->
@@ -62,7 +61,7 @@ class ProvisioningFlowTest extends FlowTest {
     }
 
     private ProvisioningToken register(String name) {
-        ProvisioningToken token = provisioning.registerDevice(new RegisterDeviceRequest(name, null, TargetChip.ESP32_S3));
+        ProvisioningToken token = provisioning.registerDevice(new RegisterDeviceRequest(name, null, "ESP32_S3"));
         sync();
         return token;
     }
@@ -159,7 +158,7 @@ class ProvisioningFlowTest extends FlowTest {
 
     @Test
     void activationNeedsAProvisioningFirmwareForThatHardware() {
-        ProvisioningToken token = provisioning.registerDevice(new RegisterDeviceRequest("pi", null, TargetChip.LINUX_ARM64));
+        ProvisioningToken token = provisioning.registerDevice(new RegisterDeviceRequest("pi", null, "LINUX_ARM64"));
         sync();
 
         assertThrows(ResourceNotFoundException.class, () -> provisioning.processDeviceRegistration(

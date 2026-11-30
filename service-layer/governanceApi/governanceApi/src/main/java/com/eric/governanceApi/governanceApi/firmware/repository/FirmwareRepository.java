@@ -1,6 +1,5 @@
 package com.eric.governanceApi.governanceApi.firmware.repository;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.firmware.domain.Firmware;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareListProjection;
 
@@ -13,7 +12,7 @@ import java.util.Optional;
 
 public interface FirmwareRepository extends JpaRepository<Firmware, Long> {
 
-    Optional<Firmware> findByProvisioningFirmwareTrueAndTargetChip(TargetChip targetChip);
+    Optional<Firmware> findByProvisioningFirmwareTrueAndTargetChip(String targetChip);
 
     Optional<Firmware> findByFirmwareId(String firmwareId);
 
@@ -52,15 +51,17 @@ public interface FirmwareRepository extends JpaRepository<Firmware, Long> {
     List<FirmwareListProjection> findAllRowsAdmin();
 
     /**
-     * Null-safe uniqueness check: (firmwareName, ownerGroupId) must be unique per scope.
+     * Null-safe uniqueness check: (firmwareName, ownerGroupId, targetChip) must be unique per scope.
      * Handles ownerGroupId=null (platform firmware) correctly via IS NULL.
      */
     @Query("""
         SELECT COUNT(f) > 0 FROM Firmware f
         WHERE f.firmwareName = :name
+        AND f.targetChip = :chip
         AND (:ownerGroupId IS NOT NULL AND f.ownerGroupId = :ownerGroupId
              OR :ownerGroupId IS NULL AND f.ownerGroupId IS NULL)
         """)
     boolean existsByNameInScope(@Param("name") String name,
-                                @Param("ownerGroupId") String ownerGroupId);
+                                @Param("ownerGroupId") String ownerGroupId,
+                                @Param("chip") String chip);
 }

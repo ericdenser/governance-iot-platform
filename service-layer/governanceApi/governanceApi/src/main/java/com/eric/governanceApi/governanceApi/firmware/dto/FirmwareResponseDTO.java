@@ -2,7 +2,6 @@ package com.eric.governanceApi.governanceApi.firmware.dto;
 
 import java.time.Instant;
 
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.firmware.domain.Firmware;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 
@@ -12,7 +11,7 @@ public record FirmwareResponseDTO(
     String description,
     String ownerGroupId,
     boolean provisioningFirmware,
-    TargetChip targetChip,
+    String targetChip,
     Instant createdAt,
     String createdByActorId,
     String createdByUsername,

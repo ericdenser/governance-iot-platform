@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
@@ -47,11 +46,11 @@ class OtaLifecycleFlowTest extends FlowTest {
 
     @BeforeEach
     void aDeviceRunningVersionOne() {
-        Firmware fw = firmware("app", TargetChip.ESP32_S3, null);
+        Firmware fw = firmware("app", "ESP32_S3", null);
         FirmwareVersion v1 = version(fw, "1.0", FirmwareStatus.DEPLOYED);
         v1.setDeployCount(1);
         FirmwareVersion v2 = version(fw, "2.0", FirmwareStatus.STAGED);
-        Device device = device("sensor-1", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device device = device("sensor-1", DeviceStatus.ACTIVE, "ESP32_S3", v1);
         sync();
         deviceId = device.getDeviceId();
         v1Id = v1.getFirmwareVersionId();

@@ -86,10 +86,10 @@ public class Device {
     private String healthReason;
 
     // Definido no registro (pacote de flash); o OTA so aceita firmware do mesmo chip
-    @Enumerated(EnumType.STRING)
+    // Code of a hardware profile (hardware module)
     @ColumnDefault("'ESP32_S3'")
-    @Column(nullable = false, length = 20)
-    private TargetChip chip = TargetChip.ESP32_S3;
+    @Column(nullable = false, length = 32)
+    private String chip = "ESP32_S3";
 
     // Board name reported by the device at activation; null when it does not report one
     @Column(name = "hardware_model", length = 64)

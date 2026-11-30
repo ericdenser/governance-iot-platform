@@ -18,7 +18,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
-import com.eric.governanceApi.governanceApi.device.domain.TargetChip;
 import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareStatus;
@@ -50,7 +49,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @BeforeEach
     void anEsp32FirmwareWithTwoVersions() {
-        fw = firmware("app", TargetChip.ESP32_S3, null);
+        fw = firmware("app", "ESP32_S3", null);
         v1 = version(fw, "1.0", FirmwareStatus.DEPLOYED);
         v2 = version(fw, "2.0", FirmwareStatus.STAGED);
     }
@@ -76,7 +75,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void publishesToAnActiveDeviceOfTheSameHardware() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
 
         CommandResultResponseDTO result = deployV2To(target);
 
@@ -88,7 +87,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void thePayloadCarriesVersionShaAndDownloadAddress() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
 
         deployV2To(target);
 
@@ -103,10 +102,10 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void skipsEveryDeviceThatCannotTakeTheUpdateAndSaysWhy() throws Exception {
-        Device otherHardware = device("esp8266", DeviceStatus.ACTIVE, TargetChip.ESP8266, null);
-        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, TargetChip.ESP32_S3, v1);
-        Device revoked = device("revoked", DeviceStatus.REVOKED, TargetChip.ESP32_S3, v1);
-        Device alreadyThere = device("same", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v2);
+        Device otherHardware = device("esp8266", DeviceStatus.ACTIVE, "ESP8266", null);
+        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, "ESP32_S3", v1);
+        Device revoked = device("revoked", DeviceStatus.REVOKED, "ESP32_S3", v1);
+        Device alreadyThere = device("same", DeviceStatus.ACTIVE, "ESP32_S3", v2);
 
         CommandResultResponseDTO result = deployV2To(otherHardware, busy, revoked, alreadyThere);
 
@@ -124,7 +123,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void anUnknownDeviceIsReportedAsSkippedWithoutStoppingTheOthers() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
         sync();
 
         CommandResultResponseDTO result = deployment.deploy(v2.getFirmwareVersionId(),
@@ -141,7 +140,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void whenTheBrokerPublishFailsTheDeviceIsFreedAgain() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
         brokerRefusesEverything();
 
         CommandResultResponseDTO result = deployV2To(target);
@@ -153,7 +152,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void whenTheBrokerPublishFailsTheCommandIsRecordedAsPublishFailed() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
         brokerRefusesEverything();
 
         deployV2To(target);
@@ -163,7 +162,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void aDeprecatedOrCorruptedVersionIsNeverDeployed() {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
 
         v2.setStatus(FirmwareStatus.DEPRECATED);
         assertThrows(IllegalArgumentException.class, () -> deployV2To(target));
@@ -178,7 +177,7 @@ class FirmwareDeployFlowTest extends FlowTest {
 
     @Test
     void aReactivatedVersionIsSentWithForceSoTheDeviceAcceptsItAgain() throws Exception {
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, v1);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", v1);
         v2.setReactivated(true);
 
         deployV2To(target);
@@ -193,11 +192,11 @@ class FirmwareDeployFlowTest extends FlowTest {
     void aUserOnlyDeploysFirmwareOfAGroupTheyBelongTo() {
         DeviceGroup team = group("team");
         DeviceGroup other = group("other");
-        Firmware teamFw = firmware("team-app", TargetChip.ESP32_S3, team.getGroupId());
+        Firmware teamFw = firmware("team-app", "ESP32_S3", team.getGroupId());
         FirmwareVersion teamVersion = version(teamFw, "1.0", FirmwareStatus.STAGED);
         assign("member-1", team, GroupRole.VIEWER);
         assign("outsider-1", other, GroupRole.OWNER);
-        Device target = device("ok", DeviceStatus.ACTIVE, TargetChip.ESP32_S3, null);
+        Device target = device("ok", DeviceStatus.ACTIVE, "ESP32_S3", null);
         sync();
 
         TestAuth.user("outsider-1");
