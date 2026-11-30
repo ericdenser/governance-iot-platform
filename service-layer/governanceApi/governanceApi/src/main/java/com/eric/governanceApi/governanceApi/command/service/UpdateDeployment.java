@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,14 +45,16 @@ public class UpdateDeployment {
     private final CommandBatchRepository batches;
     private final CommandRecordRepository records;
     private final AgentClient agent;
+    private final HardwareProfiles hardwareProfiles;
 
     public UpdateDeployment(FirmwareService firmware, Devices devices, CommandBatchRepository batches,
-                            CommandRecordRepository records, AgentClient agent) {
+                            CommandRecordRepository records, AgentClient agent, HardwareProfiles hardwareProfiles) {
         this.firmware = firmware;
         this.devices = devices;
         this.batches = batches;
         this.records = records;
         this.agent = agent;
+        this.hardwareProfiles = hardwareProfiles;
     }
 
     @Auditable(action = AuditAction.FIRMWARE_DEPLOYED, targetType = "FIRMWARE", targetIdArg = 0)
@@ -85,6 +89,14 @@ public class UpdateDeployment {
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Firmware para " + fwChip + ", device é " + device.getChip() + ".");
                         log.warn("Device {} ignorado. Chip {} incompatível com firmware {}", devId, device.getChip(), fwChip);
+                        return;
+                    }
+                    HardwareProfile hardware = hardwareProfiles.require(device.getChip());
+                    if (!hardware.supports(DeviceCommands.UPDATE.name())) {
+                        skipped.add(devId);
+                        addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
+                            hardware.getLabel() + " não aceita o comando UPDATE.");
+                        log.warn("Device {} ignorado. {} não aceita UPDATE", devId, hardware.getCode());
                         return;
                     }
                     if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {

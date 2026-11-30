@@ -1,6 +1,8 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
 
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.audit.service.AuditService;
 import com.eric.governanceApi.governanceApi.command.client.AgentClient;
@@ -43,12 +45,14 @@ public class CommandsService {
     private final Groups groups;
     private final CommandBatchRepository commandBatchRepository;
     private final CommandRecordRepository commandRecordRepository;
+    private final HardwareProfiles hardwareProfiles;
 
     public CommandsService(Devices devices, AgentClient agentClient,
                            UpdateDeployment updateDeployment, AuditService auditService,
                            Groups groups,
                            CommandBatchRepository commandBatchRepository,
-                           CommandRecordRepository commandRecordRepository) {
+                           CommandRecordRepository commandRecordRepository,
+                           HardwareProfiles hardwareProfiles) {
         this.devices = devices;
         this.agentClient = agentClient;
         this.updateDeployment = updateDeployment;
@@ -56,6 +60,7 @@ public class CommandsService {
         this.groups = groups;
         this.commandBatchRepository = commandBatchRepository;
         this.commandRecordRepository = commandRecordRepository;
+        this.hardwareProfiles = hardwareProfiles;
     }
 
     // UPDATE vai para UpdateDeployment que tem seu próprio @Auditable(FIRMWARE_DEPLOYED)
@@ -108,6 +113,14 @@ public class CommandsService {
 
         for (String devId : request.targetDevices()) {
             devices.find(devId).ifPresentOrElse(device -> {
+                HardwareProfile hardware = hardwareProfiles.require(device.getChip());
+                if (!hardware.supports(request.command().name())) {
+                    skipped.add(devId);
+                    addSkippedRecord(device, batch, request,
+                        hardware.getLabel() + " não aceita o comando " + request.command() + ".");
+                    log.warn("Device {} ignorado. {} não aceita {}", devId, hardware.getCode(), request.command());
+                    return;
+                }
                 if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
                     skipped.add(devId);
                     addSkippedRecord(device, batch, request, "Já existe um comando pendente em execução.");

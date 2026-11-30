@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.firmware;
 
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,6 +43,7 @@ class FirmwareDeployFlowTest extends FlowTest {
     @Autowired UpdateDeployment deployment;
     @Autowired DeviceRepository devices;
     @Autowired CommandRecordRepository records;
+    @Autowired HardwareProfiles hardwareProfiles;
 
     private Firmware fw;
     private FirmwareVersion v1;
@@ -119,6 +121,18 @@ class FirmwareDeployFlowTest extends FlowTest {
         assertEquals(CommandStatus.SKIPPED, onlyCommandOf(busy).getStatus());
         assertEquals(DeviceStatus.COMMAND_PENDING, reloaded(busy).getStatus());
         assertEquals(DeviceStatus.ACTIVE, reloaded(alreadyThere).getStatus());
+    }
+
+    @Test
+    void hardwareWhoseProfileDoesNotAcceptUpdatesIsSkipped() throws Exception {
+        hardwareProfiles.require("ESP32_S3").setCommands("REBOOT");
+        Device target = device("no-ota", DeviceStatus.ACTIVE, "ESP32_S3", v1);
+
+        CommandResultResponseDTO result = deployV2To(target);
+
+        assertEquals(List.of(target.getDeviceId()), result.skipped());
+        assertEquals("ESP32-S3 não aceita o comando UPDATE.", onlyCommandOf(target).getErrorMessage());
+        assertEquals(DeviceStatus.ACTIVE, reloaded(target).getStatus());
     }
 
     @Test

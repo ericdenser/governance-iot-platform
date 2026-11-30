@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.command;
 
+import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,6 +81,23 @@ class CommandRulesFlowTest extends FlowTest {
 
         assertEquals(2, result.skipped().size());
         verify(agent, never()).broadcastCommands(any(), any(), any());
+    }
+
+    @Test
+    void aCommandTheHardwareDoesNotAcceptSkipsThatDeviceOnly() throws Exception {
+        Device linux = device("pi", DeviceStatus.ACTIVE, "LINUX_ARM64", null);
+        Device esp = activeDevice("esp");
+
+        CommandResultResponseDTO result = send(DeviceCommands.DEEP_SLEEP, Map.of("duration_s", 3600), linux, esp);
+        sync();
+
+        assertEquals(List.of(linux.getDeviceId()), result.skipped());
+        CommandRecord skipped = records.findAll().stream()
+            .filter(r -> r.getTargetDevice().getDeviceId().equals(linux.getDeviceId())).findFirst().orElseThrow();
+        assertEquals(CommandStatus.SKIPPED, skipped.getStatus());
+        assertEquals("Linux ARM64 não aceita o comando DEEP_SLEEP.", skipped.getErrorMessage());
+        assertEquals(DeviceStatus.ACTIVE, devices.findByDeviceId(linux.getDeviceId()).orElseThrow().getStatus());
+        verify(agent).broadcastCommands(eq(DeviceCommands.DEEP_SLEEP), any(), eq(List.of(esp.getDeviceId())));
     }
 
     @Test
