@@ -52,6 +52,19 @@
     "DELETE": ["ROLE_ADMIN", "ROLE_USER"]
   },
 
+  "/hardware-profiles": {
+    "GET":  ["ROLE_ADMIN", "ROLE_USER"],
+    "POST": ["ROLE_ADMIN"]
+  },
+  "/hardware-profiles/*": {
+    "GET":    ["ROLE_ADMIN", "ROLE_USER"],
+    "PUT":    ["ROLE_ADMIN"],
+    "DELETE": ["ROLE_ADMIN"]
+  },
+  "/hardware-profiles/*/files/*": {
+    "POST": ["ROLE_ADMIN"]
+  },
+
   "/sensors": {
     "GET":  ["ROLE_ADMIN", "ROLE_USER"],
     "POST": ["ROLE_ADMIN"]

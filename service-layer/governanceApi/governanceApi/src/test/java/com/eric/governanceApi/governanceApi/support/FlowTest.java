@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.support;
 
+import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfileService;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
@@ -57,7 +58,8 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 @Import({ FirmwareService.class, SensorService.class, CommandsService.class, UpdateDeployment.class,
           Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
-          DeviceRollbackHandler.class, DeviceProvisionedHandler.class, HardwareProfiles.class })
+          DeviceRollbackHandler.class, DeviceProvisionedHandler.class, HardwareProfiles.class,
+          HardwareProfileService.class })
 public abstract class FlowTest {
 
     @DynamicPropertySource

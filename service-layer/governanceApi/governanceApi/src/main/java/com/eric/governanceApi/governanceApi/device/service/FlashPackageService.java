@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFile;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFamily;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
@@ -33,8 +34,6 @@ import java.util.zip.ZipOutputStream;
 @Slf4j
 public class FlashPackageService {
 
-    private static final String PLATFORM_BOOTLOADER_KEY = "platform/bootloader.bin";
-    private static final String PLATFORM_PARTITION_TABLE_KEY = "platform/partition-table.bin";
 
 
     // Erased otadata (0xe000, 8 KB). Without it a board that already ran an OTA keeps
@@ -135,8 +134,8 @@ public class FlashPackageService {
                                      FirmwareVersion firmware, Path firmwarePath, String firmwareLabel,
                                      Path tempDir, HardwareProfile hardware) throws IOException {
         requireFlashLayout(hardware);
-        Path bootloaderPath = fetchFromStorage(PLATFORM_BOOTLOADER_KEY, tempDir, "bootloader.bin");
-        Path partTablePath  = fetchFromStorage(PLATFORM_PARTITION_TABLE_KEY, tempDir, "partition-table.bin");
+        Path bootloaderPath = fetchHardwareFile(hardware, HardwareFile.BOOTLOADER, tempDir);
+        Path partTablePath  = fetchHardwareFile(hardware, HardwareFile.PARTITION_TABLE, tempDir);
         Path csvPath    = tempDir.resolve("nvs_data.csv");
         Path nvsBinPath = tempDir.resolve("nvs_device.bin");
 
@@ -396,6 +395,19 @@ public class FlashPackageService {
         }
 
         return fetchFromStorage(fw.getFilename(), tempDir, fw.getFilename());
+    }
+
+    // Files uploaded for the profile; the ESP32-S3 keeps working with the ones from before profiles existed
+    private Path fetchHardwareFile(HardwareProfile hardware, HardwareFile file, Path tempDir) throws IOException {
+        String key = file.keyFor(hardware.getCode());
+        if (!storageService.exists(key)) {
+            if (!HardwareProfiles.DEFAULT_CODE.equals(hardware.getCode()) || !storageService.exists(file.legacyKey())) {
+                throw new IllegalArgumentException("Hardware " + hardware.getLabel() + " sem " + file.fileName()
+                    + ". Envie o arquivo na tela de Hardware.");
+            }
+            key = file.legacyKey();
+        }
+        return fetchFromStorage(key, tempDir, file.fileName());
     }
 
     private Path fetchFromStorage(String key, Path tempDir, String localName) throws IOException {
