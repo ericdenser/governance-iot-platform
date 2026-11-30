@@ -8,10 +8,14 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
 
 static const char* TAG = "GovHal";
 
 #define I2C_PROBE_HZ 100000
+// Pull-down vs pull-up swing: ~3000 mV on a floating pin, a few hundred on a driven one
+#define ADC_FLOAT_SWING_MV 1500
 
 static bool                      s_i2c_ready = false;
 static adc_oneshot_unit_handle_t s_adc       = nullptr;
@@ -120,4 +124,23 @@ int gov_adc_read_mv(int gpio, bool verbose) {
 
     if (verbose) ESP_LOGI(TAG, "GPIO%d: raw=%d amostras_validas=%d/16 mv=%d", gpio, raw, valid, mv);
     return mv;
+}
+
+bool gov_adc_pin_floating(int gpio) {
+    gpio_num_t pin = (gpio_num_t)gpio;
+    gpio_pullup_dis(pin);
+    gpio_pulldown_en(pin);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    int low = gov_adc_read_mv(gpio, false);
+
+    gpio_pulldown_dis(pin);
+    gpio_pullup_en(pin);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    int high = gov_adc_read_mv(gpio, false);
+
+    gpio_pullup_dis(pin);
+    vTaskDelay(pdMS_TO_TICKS(2));
+    if (low < 0 || high < 0) return false;
+    ESP_LOGD(TAG, "GPIO%d pull-down=%d mV pull-up=%d mV", gpio, low, high);
+    return high - low > ADC_FLOAT_SWING_MV;
 }

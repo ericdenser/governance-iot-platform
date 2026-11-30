@@ -70,6 +70,15 @@ static bool measure(float* ppm) {
 }
 
 static bool probe(void) {
+    if (!s_configured) {
+        gov_adc_config(CONFIG_GOV_MQ135_GPIO);
+        s_configured = true;
+    }
+    // A loose AO pin still reads some voltage, so check that something drives it
+    if (gov_adc_pin_floating(CONFIG_GOV_MQ135_GPIO)) {
+        s_ema = -1.0f;
+        return false;
+    }
     float ppm;
     return measure(&ppm);
 }

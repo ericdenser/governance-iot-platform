@@ -18,6 +18,8 @@ bool gov_i2c_probe(uint8_t addr);
 bool gov_adc_config(int gpio);
 // Average of 16 samples in mV, -1 on failure
 int  gov_adc_read_mv(int gpio, bool verbose);
+// True when nothing drives the pin: the reading follows the internal pull-up/down
+bool gov_adc_pin_floating(int gpio);
 
 #ifdef __cplusplus
 }
