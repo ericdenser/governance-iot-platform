@@ -46,6 +46,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class HotStateProjector {
 
+    private static final String TEMP_HIGH_KEY = "health:temp_high_c";
+
     private static final String GROUP = "hotstate-group";
     private static final String STREAM_STATUS = "stream:status";
     private static final String STREAM_TELEMETRY = "stream:telemetry";
@@ -195,7 +197,8 @@ public class HotStateProjector {
             // health so muda (e gera evento) quando o conjunto de motivos muda
             Set<String> previousReasons = parseReasons(
                     redisTemplate.opsForHash().get(hashKey(deviceId), "health_reason"));
-            Set<String> reasons = healthEvaluator.evaluate(previousReasons, batteryReading, tempReading);
+            Double tempLimit = tempReading != null ? deviceTempLimit(deviceId) : null;
+            Set<String> reasons = healthEvaluator.evaluate(previousReasons, batteryReading, tempReading, tempLimit);
             boolean healthChanged = !reasons.equals(previousReasons);
             if (healthChanged) {
                 fields.put("health", reasons.isEmpty() ? "OK" : "WARNING");
@@ -278,6 +281,16 @@ public class HotStateProjector {
     }
 
     // Traduz o estado operacional do firmware pro vocabulário de status do CMDB
+    // Written by the govApi from the device's hardware profile; null falls back to the configured limit
+    private Double deviceTempLimit(String deviceId) {
+        try {
+            Object raw = redisTemplate.opsForHash().get(TEMP_HIGH_KEY, deviceId);
+            return raw == null ? null : Double.valueOf(raw.toString());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private String toCmdbStatus(DeviceState state) {
         return switch (state) {
             case OPERATIONAL, PROVISIONING_SUCCESS, OTA_SUCCESSFUL, BOOT_AUDIT, COMMAND_COMPLETE, FIRMWARE_ROLLBACK -> "ACTIVE";

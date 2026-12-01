@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -43,6 +44,7 @@ public class HardwareProfileService {
 
     private final HardwareProfileRepository repository;
     private final FirmwareStorageService storage;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public List<HardwareProfileDTO> list() {
@@ -67,7 +69,9 @@ public class HardwareProfileService {
         HardwareProfile profile = new HardwareProfile();
         profile.setCode(request.code());
         apply(profile, request);
-        return toDto(repository.save(profile));
+        HardwareProfileDTO saved = toDto(repository.save(profile));
+        events.publishEvent(new HardwareProfilesChanged(profile.getCode()));
+        return saved;
     }
 
     @Auditable(action = AuditAction.HARDWARE_PROFILE_UPDATED, targetType = "HARDWARE_PROFILE", targetIdArg = 0)
@@ -80,6 +84,7 @@ public class HardwareProfileService {
                 "Hardware em uso: a família não pode mudar. Crie outro hardware.");
         }
         apply(profile, request);
+        events.publishEvent(new HardwareProfilesChanged(code));
         return toDto(profile);
     }
 
@@ -93,6 +98,7 @@ public class HardwareProfileService {
                 "Hardware usado por " + usage + " device(s)/firmware(s). Desative em vez de excluir.");
         }
         repository.delete(profile);
+        events.publishEvent(new HardwareProfilesChanged(code));
         for (HardwareFile file : HardwareFile.values()) {
             String key = file.keyFor(code);
             if (storage.exists(key)) storage.delete(key);

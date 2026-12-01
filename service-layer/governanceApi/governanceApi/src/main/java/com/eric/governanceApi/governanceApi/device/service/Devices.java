@@ -1,6 +1,8 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
@@ -28,6 +30,13 @@ public class Devices {
 
     public List<String> allIds() {
         return repository.findAllDeviceIds();
+    }
+
+    // deviceId -> hardware profile code
+    public Map<String, String> hardwareById() {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Object[] row : repository.findAllDeviceChips()) out.put((String) row[0], (String) row[1]);
+        return out;
     }
 
     public Optional<String> nameOf(String deviceId) {

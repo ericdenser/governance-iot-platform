@@ -28,6 +28,12 @@ public class HealthEvaluator {
 
     // Leitura ausente mantem o motivo como estava
     public Set<String> evaluate(Set<String> previous, Double batteryMv, Double tempC) {
+        return evaluate(previous, batteryMv, tempC, null);
+    }
+
+    // deviceTempHighC: limit of the device's hardware profile (published by the govApi); null = the configured one
+    public Set<String> evaluate(Set<String> previous, Double batteryMv, Double tempC, Double deviceTempHighC) {
+        double tempLimit = deviceTempHighC != null ? deviceTempHighC : tempHighC;
         Set<String> reasons = new TreeSet<>(previous);
 
         // <= 0: device sem ADC de bateria
@@ -37,8 +43,8 @@ public class HealthEvaluator {
         }
 
         if (tempC != null) {
-            if (tempC > tempHighC) reasons.add(HIGH_TEMP);
-            else if (tempC <= tempHighC - tempHysteresisC) reasons.remove(HIGH_TEMP);
+            if (tempC > tempLimit) reasons.add(HIGH_TEMP);
+            else if (tempC <= tempLimit - tempHysteresisC) reasons.remove(HIGH_TEMP);
         }
 
         return reasons;
