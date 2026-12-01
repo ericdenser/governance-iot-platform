@@ -25,7 +25,7 @@ import type {
 import { errorMessage } from '@/utils/errors'
 import { toast } from '@/composables/useToast'
 import { confirm } from '@/composables/useConfirm'
-import { CHIP_LIST, chipLabel, chipOf, supportsCommand } from '@/utils/chips'
+import { allChips, chipLabel, chipOf, supportsCommand } from '@/utils/chips'
 
 
 // ── State ──────────────────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ const selectedChip = computed<TargetChip | null>(() => {
 })
 
 const deviceGroups = computed(() =>
-  CHIP_LIST
+  allChips()
     .map(chip => ({ chip, devices: targetDevices.value.filter(d => chipOf(d.chip) === chip) }))
     .filter(g => g.devices.length),
 )

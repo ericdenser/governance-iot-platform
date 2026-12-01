@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useLiveStateStore } from '@/stores/liveState'
 import BrandMark from '@/components/BrandMark.vue'
+import { loadHardware } from '@/utils/chips'
 import { BASE, withBase } from '@/utils/basePath'
 
 const route = useRoute()
@@ -31,6 +32,7 @@ const handleResize = () => {
 onMounted(() => {
   window.addEventListener('resize', handleResize)
   authStore.loadManagedGroups()
+  loadHardware()
 })
 onUnmounted(() => window.removeEventListener('resize', handleResize))
 
@@ -54,6 +56,7 @@ const navItems = computed(() => {
     items.splice(2, 0, { to: '/provisioning', icon: 'plus-square', label: 'Provisionamento' })
   }
   if (authStore.isAdmin) {
+    items.push({ to: '/hardware', icon: 'layers', label: 'Hardware' })
     items.push({ to: '/users', icon: 'user-plus', label: 'Usuários' })
     items.push({ to: '/audit', icon: 'file-text', label: 'Auditoria' })
   }
@@ -277,6 +280,10 @@ const fazerLogout = async () => {
   mask-position: center;
 }
 
+.nav-icon[data-icon="layers"] {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpolygon points='12 2 2 7 12 12 22 7 12 2'/%3E%3Cpolyline points='2 17 12 22 22 17'/%3E%3Cpolyline points='2 12 12 17 22 12'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpolygon points='12 2 2 7 12 12 22 7 12 2'/%3E%3Cpolyline points='2 17 12 22 22 17'/%3E%3Cpolyline points='2 12 12 17 22 12'/%3E%3C/svg%3E");
+}
 .nav-icon[data-icon="grid"] {
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='7'/%3E%3Crect x='14' y='3' width='7' height='7'/%3E%3Crect x='14' y='14' width='7' height='7'/%3E%3Crect x='3' y='14' width='7' height='7'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='3' width='7' height='7'/%3E%3Crect x='14' y='3' width='7' height='7'/%3E%3Crect x='14' y='14' width='7' height='7'/%3E%3Crect x='3' y='14' width='7' height='7'/%3E%3C/svg%3E");

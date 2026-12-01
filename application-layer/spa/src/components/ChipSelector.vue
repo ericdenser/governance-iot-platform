@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { CHIP_LIST, chipLabel } from '@/utils/chips'
+import { activeChips, chipLabel } from '@/utils/chips'
 import type { TargetChip } from '@/types/models'
 
-// Segmented control: one tab per supported chip
+// Segmented control: one tab per active hardware profile
 const model = defineModel<TargetChip>({ required: true })
 </script>
 
 <template>
   <div class="chip-tabs" role="tablist" aria-label="Chip">
     <button
-      v-for="chip in CHIP_LIST"
+      v-for="chip in activeChips()"
       :key="chip"
       type="button"
       role="tab"

@@ -22,7 +22,37 @@ export type CommandStatus =
 export type CommandAggregateStatus = 'IN_PROGRESS' | 'SUCCESS' | 'PARTIAL' | 'FAILED'
 export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK'
 // Chip alvo de firmware/device (capacidades em utils/chips.ts)
-export type TargetChip = 'ESP32_S3' | 'ESP8266' | 'LINUX_ARM64'
+// Code of a hardware profile (ESP32_S3, LINUX_ARM64...); the catalog lives in the govApi
+export type TargetChip = string
+
+export type HardwareFamily = 'ESP_IDF' | 'ESP8266' | 'LINUX'
+
+export interface HardwareProfileRequest {
+  code?: string
+  label: string
+  family: HardwareFamily
+  commands: DeviceCommands[]
+  imageChipId: number | null
+  elfMachine: number | null
+  bootloaderOffset: number | null
+  partitionTableOffset: number | null
+  nvsOffset: number | null
+  nvsSize: number | null
+  otadataOffset: number | null
+  appOffset: number | null
+  fsOffset: number | null
+  wifiInPackage: boolean
+  tempHighC: number
+  active: boolean
+}
+
+export interface HardwareProfileDTO extends Omit<HardwareProfileRequest, 'code'> {
+  code: string
+  hasBootloader: boolean
+  hasPartitionTable: boolean
+  usage: number
+  createdAt: string
+}
 export type ErrorStatus = 'PENDING' | 'FIXED' | 'RETRY_FAILED' | 'NOT_FIXABLE'
 export type GroupRole = 'VIEWER' | 'MEMBER' | 'OWNER'
 export type DeviceError =

@@ -15,7 +15,7 @@ import { errorMessage, errorMessageFromBlob } from '@/utils/errors'
 import { toast } from '@/composables/useToast'
 import { confirm } from '@/composables/useConfirm'
 import { absoluteTime } from '@/utils/format'
-import { chipInfo, chipLabel, chipOf } from '@/utils/chips'
+import { chipInfo, chipLabel, chipOf, hex } from '@/utils/chips'
 import { copyText } from '@/utils/clipboard'
 import type {
   DeviceGroupResponseDTO,
@@ -144,23 +144,29 @@ watch(chip, (next) => {
 // ── Flash instructions per chip ──────────────────────────────────────────────
 const flashCommand = computed(() => {
   if (!created.value) return ''
-  if (!chipInfo(created.value.chip).wifiInPackage) {
-    return `unzip ${created.value.filename} -d governance && cd governance && sudo sh install.sh`
+  const info = chipInfo(created.value.chip)
+  if (info.family === 'LINUX') {
+    return `unzip ${created.value.filename} -d governance && cd governance && sh install.sh`
   }
-  if (created.value.chip === 'ESP8266') {
+  const p = info.profile
+  if (info.family === 'ESP8266') {
+    const fs = hex(p?.fsOffset ?? 0x200000)
     return [
       'python3 -m esptool --chip esp8266 --port <PORTA> --baud 460800 write_flash \\',
       '  0x0      <firmware>.bin \\',
-      '  0x200000 littlefs.bin',
+      `  ${fs.padEnd(8)} littlefs.bin`,
     ].join('\n')
   }
+  // ESP-IDF: addresses of the hardware profile (the bootloader moves between chips)
+  const row = (addr: number | null | undefined, fallback: number, file: string) =>
+    `  ${hex(addr ?? fallback).padEnd(8)} ${file}`
   return [
     'python3 -m esptool --port <PORTA> --baud 460800 write_flash \\',
-    '  0x0     bootloader.bin \\',
-    '  0x8000  partition-table.bin \\',
-    '  0x9000  nvs_device.bin \\',
-    '  0xe000  ota_data_initial.bin \\',
-    '  0x10000 <firmware>.bin',
+    row(p?.bootloaderOffset, 0x0, 'bootloader.bin \\'),
+    row(p?.partitionTableOffset, 0x8000, 'partition-table.bin \\'),
+    row(p?.nvsOffset, 0x9000, 'nvs_device.bin \\'),
+    row(p?.otadataOffset, 0xe000, 'ota_data_initial.bin \\'),
+    row(p?.appOffset, 0x10000, '<firmware>.bin'),
   ].join('\n')
 })
 
