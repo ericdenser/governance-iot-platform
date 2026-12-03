@@ -2,10 +2,12 @@ menu "Sensores: barramento I2C"
 
     config GOV_I2C_SDA_PIN
         int "GPIO SDA"
+        default 21 if IDF_TARGET_ESP32
         default 8
 
     config GOV_I2C_SCL_PIN
         int "GPIO SCL"
+        default 22 if IDF_TARGET_ESP32
         default 9
 
 endmenu

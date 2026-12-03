@@ -57,11 +57,22 @@ static void adc_init(void) {
     unit.ulp_mode = ADC_ULP_MODE_DISABLE;
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &s_adc));
 
+    // Curve fitting on S3/C3/C6..., line fitting on the classic ESP32 and S2
+    esp_err_t cali_err = ESP_ERR_NOT_SUPPORTED;
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
     adc_cali_curve_fitting_config_t cali = {};
     cali.unit_id  = ADC_UNIT_1;
     cali.atten    = ADC_ATTEN_DB_12;
     cali.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (adc_cali_create_scheme_curve_fitting(&cali, &s_cali) == ESP_OK) {
+    cali_err = adc_cali_create_scheme_curve_fitting(&cali, &s_cali);
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+    adc_cali_line_fitting_config_t cali = {};
+    cali.unit_id  = ADC_UNIT_1;
+    cali.atten    = ADC_ATTEN_DB_12;
+    cali.bitwidth = ADC_BITWIDTH_DEFAULT;
+    cali_err = adc_cali_create_scheme_line_fitting(&cali, &s_cali);
+#endif
+    if (cali_err == ESP_OK) {
         ESP_LOGI(TAG, "Calibração ADC ativada");
     } else {
         s_cali = nullptr;
@@ -127,6 +138,8 @@ int gov_adc_read_mv(int gpio, bool verbose) {
 }
 
 bool gov_adc_pin_floating(int gpio) {
+    // Only touch pulls on real ADC1 pins (on the classic ESP32, GPIO6..11 belong to the flash)
+    if (adc1_channel(gpio) < 0) return false;
     gpio_num_t pin = (gpio_num_t)gpio;
     gpio_pullup_dis(pin);
     gpio_pulldown_en(pin);

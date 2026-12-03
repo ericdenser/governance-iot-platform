@@ -7,7 +7,8 @@ menu "Sensor: bateria (ADC)"
             Code "battery_adc". Metric: battery_mv.
 
     config GOV_BAT_GPIO
-        int "GPIO do divisor da bateria (ADC1: GPIO1..GPIO10)"
+        int "GPIO do divisor da bateria (ADC1: S3 GPIO1..10, ESP32 GPIO32..39)"
+        default 33 if IDF_TARGET_ESP32
         default 4
 
     config GOV_BAT_DIVIDER_X100

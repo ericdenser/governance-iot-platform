@@ -41,6 +41,15 @@
 #define GPS_UART_TX_PIN  GPIO_NUM_16
 #define GPS_POWER_PIN    GPIO_NUM_18  // NPN base (via 1kΩ) → corta VCC do GPS pelo PNP
 
+// On the classic ESP32, GPIO6..11 belong to the flash: DevKit I2C pins instead
+#if CONFIG_IDF_TARGET_ESP32
+#define RTC_I2C_SDA_PIN  GPIO_NUM_21
+#define RTC_I2C_SCL_PIN  GPIO_NUM_22
+#else
+#define RTC_I2C_SDA_PIN  GPIO_NUM_8
+#define RTC_I2C_SCL_PIN  GPIO_NUM_9
+#endif
+
 static const char* TAG           = "MAIN";
 static const char* NVS_NAMESPACE = "main_store";
 static bool valid_firmware       = false;
@@ -343,8 +352,8 @@ static void handle_time_sync() {
         i2c_dev_t probe = {};
         probe.port               = I2C_NUM_0;
         probe.addr               = 0x68;
-        probe.cfg.sda_io_num     = GPIO_NUM_8;
-        probe.cfg.scl_io_num     = GPIO_NUM_9;
+        probe.cfg.sda_io_num     = RTC_I2C_SDA_PIN;
+        probe.cfg.scl_io_num     = RTC_I2C_SCL_PIN;
         probe.cfg.sda_pullup_en  = true;
         probe.cfg.scl_pullup_en  = true;
         probe.cfg.master.clk_speed = 400000;
@@ -358,7 +367,7 @@ static void handle_time_sync() {
         }
 
         i2c_dev_t rtc_dev = {};
-        if (ds3231_init_desc(&rtc_dev, I2C_NUM_0, GPIO_NUM_8, GPIO_NUM_9) == ESP_OK) {
+        if (ds3231_init_desc(&rtc_dev, I2C_NUM_0, RTC_I2C_SDA_PIN, RTC_I2C_SCL_PIN) == ESP_OK) {
             rtc_dev.cfg.sda_pullup_en    = true;
             rtc_dev.cfg.scl_pullup_en    = true;
             rtc_dev.cfg.master.clk_speed = 400000;

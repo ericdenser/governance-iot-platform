@@ -1,5 +1,6 @@
 #include "gov_sensor_chip_temp.h"
 
+#include "esp_err.h"
 #include "soc/soc_caps.h"
 #if SOC_TEMP_SENSOR_SUPPORTED
 #include "driver/temperature_sensor.h"

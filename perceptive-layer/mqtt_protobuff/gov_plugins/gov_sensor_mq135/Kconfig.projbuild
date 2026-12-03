@@ -7,7 +7,8 @@ menu "Sensor: MQ135 (qualidade do ar)"
             Code "mq135". Metric: co2_ppm (only after the warm-up).
 
     config GOV_MQ135_GPIO
-        int "GPIO do AO (ADC1: GPIO1..GPIO10)"
+        int "GPIO do AO (ADC1: S3 GPIO1..10, ESP32 GPIO32..39)"
+        default 32 if IDF_TARGET_ESP32
         default 6
         depends on GOV_MQ135_ENABLED
 
