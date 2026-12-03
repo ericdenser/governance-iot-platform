@@ -1,3 +1,8 @@
 CONFIG_BLINK_LED_GPIO=y
 CONFIG_BLINK_GPIO=8
 CONFIG_FIRMWARE_VERSION=1
+
+# Same on every chip: OTA from the platform MinIO over http (lab), rollback of a bad image, main task stack
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

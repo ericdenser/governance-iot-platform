@@ -2,6 +2,7 @@ menu "Display LCD (ST7789 SPI)"
 
     config GOV_LCD_ENABLED
         bool "Display conectado"
+        default n if IDF_TARGET_ESP32
         default y
         help
             Desmarcado, o firmware nao inclui LVGL, telas, botao nem captura de log.
