@@ -1,10 +1,4 @@
 dependencies:
-  esp-idf-lib/bmp280:
-    dependencies: []
-    source:
-      path: /home/eric/WorkSpace/IT/GOVERNANCE_IOT/perceptive-layer/mqtt_protobuff/FIRM_OPERATIONAL_MQTT_PROTOBUFF/components/esp-idf-lib__bmp280
-      type: local
-    version: 1.0.7
   esp-idf-lib/ds3231:
     component_hash: 474f5cc0e8e02ffaca0f21e3b1bbc5d4a20d0679368cd9e21de4203f1b8016f6
     dependencies:
