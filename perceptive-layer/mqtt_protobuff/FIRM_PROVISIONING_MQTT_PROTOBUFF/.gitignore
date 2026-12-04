@@ -31,6 +31,9 @@ build/
 flasher_args.json # Generated in build directory
 sdkconfig.old
 sdkconfig
+# Per-chip configs (sdkconfig.esp32...) hold Wi-Fi credentials too
+sdkconfig.*
+!sdkconfig.defaults*
 
 # ESP-IDF dependencies
 # For older versions or manual component management

@@ -11,6 +11,11 @@ keys/
 *.txt
 # sensor plugins: same CMakeLists on every branch
 !perceptive-layer/mqtt_protobuff/gov_plugins/*/CMakeLists.txt
+# firmware projects, core and components: same CMakeLists on every branch
+!perceptive-layer/mqtt_protobuff/*/CMakeLists.txt
+!perceptive-layer/mqtt_protobuff/*/main/CMakeLists.txt
+!perceptive-layer/mqtt_protobuff/*/components/*/CMakeLists.txt
+!perceptive-layer/mqtt_protobuff/portable/*/CMakeLists.txt
 
 # Ignorar .md genéricos mas preservar arquivos raiz 
 *.md
@@ -18,6 +23,7 @@ keys/
 !CONTRIBUTING.md
 
 **/build/
+**/build_*/
 **/managed_components/
 **/sdkconfig.old
 *(Copy)*
