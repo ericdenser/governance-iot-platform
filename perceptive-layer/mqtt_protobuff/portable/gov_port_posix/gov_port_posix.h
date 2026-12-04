@@ -1,0 +1,56 @@
+#pragma once
+
+// Port for a PC (pthread + in-memory storage). Network, broker, HTTP and firmware
+// slots are simulated so the core can run in tests without a board.
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+#include "gov_port.h"
+
+namespace posix_port {
+
+struct Published {
+    std::string topic;
+    std::string data;
+    int         qos;
+};
+
+struct Sim {
+    // which optional features this "hardware" has
+    bool has_http = true, has_ota = true, has_deep_sleep = true, has_wdt = true,
+         has_clock = true, has_ntp = true, has_reset_reason = true, has_temp = false;
+    float temp_c = 40.0f;                            // what the on-chip sensor reads
+
+    std::map<std::string, std::string> kv;          // "ns/key" -> value
+    bool net_up = true;
+    bool broker_up = true;
+    int  token_ttl_s = 300;
+    gov_reset_reason_t reset = GOV_RESET_POWERON;
+
+    std::vector<Published>   published;
+    std::vector<std::string> subscriptions;
+    std::vector<std::string> log;
+    int  http_requests = 0;
+    int  restarts = 0;
+    long deep_sleep_s = -1;                          // last deep_sleep() request
+    std::string ota_downloaded_url;
+    bool ota_pending_verify = false;
+    bool ota_marked_valid = false;
+};
+
+Sim& sim();
+void reset_sim();
+const gov_port_t* get();
+
+// Delivers a message as if the broker had sent it
+void broker_send(const std::string& topic, const std::string& payload);
+
+void kv_set(const std::string& ns, const std::string& key, const std::string& value);
+std::string kv_get(const std::string& ns, const std::string& key);
+
+// Waits until cond() holds; false on timeout
+bool wait_for(const std::function<bool()>& cond, int timeout_ms);
+
+}  // namespace posix_port

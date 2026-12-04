@@ -1,0 +1,350 @@
+#include "MqttManager.h"
+#include "AuthManager.h"
+#include "AppState.h"
+#include "gov_rt.h"
+#include <vector>
+#include <utility>
+#include <algorithm>
+
+#define MAX_RECONNECT_ATTEMPTS  5
+#define RECONNECT_DELAY_MS      5000
+// The JWT fetch is an HTTPS request (TLS handshake): it runs on this worker, never on the event callback
+#define WORKER_STACK_SIZE       8192
+#define WORKER_TICK_MS          200
+// TLS needs a large contiguous block; below this, only a reboot defragments the heap
+#define LOW_MEM_BLOCK_BYTES     (20 * 1024)
+#define LOW_MEM_MAX_FAILS       3
+
+static const char *TAG = "MqttManager";
+static bool s_started = false;
+static MqttManager::MessageCallback s_message_callback = nullptr;
+
+static std::string s_current_jwt;
+static std::string s_device_id;
+
+static int           s_reconnect_count = 0;
+static bool          s_worker_started  = false;
+// Deadlines read by the worker, 0 = not armed
+static volatile int64_t s_reconnect_at_us = 0;
+static volatile int64_t s_refresh_at_us   = 0;
+static int64_t          s_refresh_period_us = 0;
+static bool          s_is_connected    = false;
+static bool          s_error_reported  = false;
+static bool          s_boot_audited    = false;
+static bool          s_jwt_pending     = false;
+static int           s_low_mem_fails   = 0;
+static gov::Sem      s_ack_sem;
+static volatile int  s_last_acked_id   = -1;
+
+static std::vector<std::pair<std::string, int>> s_subscriptions;
+
+static gov_mqtt_config_t make_config() {
+    gov_mqtt_config_t cfg = {};
+    cfg.uri          = gov::config().mqtt_broker_uri;
+    cfg.client_id    = s_device_id.c_str();
+    cfg.username     = s_current_jwt.c_str();
+    cfg.password     = "unused";
+    cfg.keep_session = true;
+    return cfg;
+}
+
+static void resubscribe_all() {
+    for (const auto& [topic, qos] : s_subscriptions) {
+        int msg_id = gov::port().mqtt_subscribe(topic.c_str(), qos);
+        if (msg_id >= 0) {
+            GLOGI(TAG, "Re-inscrito no tópico: %s (msg_id=%d)", topic.c_str(), msg_id);
+        } else {
+            GLOGE(TAG, "Falha ao re-inscrever no tópico: %s", topic.c_str());
+        }
+    }
+}
+
+static void schedule_reconnect();
+
+static void do_refresh() {
+    if (!s_started) return;
+    GLOGI(TAG, "Safe JWT refresh — invalidating cache + reconnecting.");
+    AuthManager::invalidateCache();
+    // DISCONNECTED schedules the reconnect, which fetches the new JWT
+    gov::port().mqtt_disconnect();
+}
+
+// Runs on the worker RECONNECT_DELAY_MS after a disconnect
+static void do_reconnect() {
+    if (!s_started) return;
+    s_reconnect_count++;
+    GLOGW(TAG, "[%d/%d] Tentando reconectar ao broker MQTT...",
+             s_reconnect_count, MAX_RECONNECT_ATTEMPTS);
+
+    s_current_jwt = AuthManager::getJwt();
+    if (s_current_jwt.empty()) {
+        GLOGE(TAG, "JWT vazio no reconnect - nova tentativa agendada.");
+        // only where the port can measure the heap
+        if (gov::port().largest_free_block) {
+            size_t largest = gov::port().largest_free_block();
+            if (largest < LOW_MEM_BLOCK_BYTES && ++s_low_mem_fails >= LOW_MEM_MAX_FAILS) {
+                GLOGE(TAG, "Sem memoria para TLS apos %d tentativas (maior bloco %u). Reiniciando.",
+                      s_low_mem_fails, (unsigned)largest);
+                gov::port().restart();
+            }
+        }
+        schedule_reconnect();
+        return;
+    }
+
+    gov_mqtt_config_t cfg = make_config();
+    gov::port().mqtt_reconnect(&cfg);
+}
+
+static void mqtt_worker_task(void*) {
+    for (;;) {
+        gov::sleep_ms(WORKER_TICK_MS);
+        int64_t now = gov::now_us();
+        if (s_refresh_at_us != 0 && now >= s_refresh_at_us) {
+            s_refresh_at_us = now + s_refresh_period_us;
+            do_refresh();
+        }
+        if (s_reconnect_at_us != 0 && now >= s_reconnect_at_us) {
+            s_reconnect_at_us = 0;
+            do_reconnect();
+        }
+    }
+}
+
+// Agenda próxima tentativa ou seta erro se esgotou as tentativas
+static void schedule_reconnect() {
+    if (s_reconnect_count >= MAX_RECONNECT_ATTEMPTS) {
+        if (!s_error_reported) {
+            s_error_reported = true;
+            GLOGE(TAG, "Broker inacessível após %d tentativas. Setando erro.", MAX_RECONNECT_ATTEMPTS);
+            AppState::setError(
+                ErrorCode::MQTT_DISCONNECTED,
+                "Broker MQTT inacessível após 5 tentativas de reconexão",
+                {TAG, "schedule_reconnect"}
+            );
+        }
+        return;
+    }
+    s_reconnect_at_us = gov::now_us() + (int64_t)RECONNECT_DELAY_MS * 1000;
+    GLOGW(TAG, "Reconexão agendada em %ds (tentativa %d/%d).",
+             RECONNECT_DELAY_MS / 1000, s_reconnect_count + 1, MAX_RECONNECT_ATTEMPTS);
+}
+
+static void mqtt_event_handler(const gov_mqtt_event_t* event) {
+
+    switch (event->id) {
+
+        case GOV_MQTT_CONNECTED:
+            GLOGI(TAG, "Conectado ao Broker MQTT com sucesso!");
+            s_is_connected    = true;
+            s_reconnect_count = 0;
+            s_low_mem_fails   = 0;
+            s_error_reported  = false;
+            s_reconnect_at_us = 0;
+            // primeira conexao do boot sempre passa pelo BOOT_AUDIT (subscribe + validacao do fw),
+            // mesmo que o broker tenha caido antes e o estado ja esteja em ERROR
+            if (!s_boot_audited) {
+                s_boot_audited = true;
+                AppState::transition(DeviceState::BOOT_AUDIT, {TAG, "mqtt_event_handler"});
+            } else {
+                resubscribe_all();
+                AppState::resolveError(ErrorCode::MQTT_DISCONNECTED);
+                AppState::transition(DeviceState::ERROR, {TAG, "mqtt_event_handler"});
+            }
+            break;
+
+        case GOV_MQTT_DISCONNECTED:
+            GLOGW(TAG, "Desconectado do Broker MQTT.");
+            s_is_connected = false;
+            schedule_reconnect();
+            break;
+
+        case GOV_MQTT_PUBLISHED:
+            s_last_acked_id = event->msg_id;
+            s_ack_sem.give();
+            break;
+
+        case GOV_MQTT_DATA: {
+            std::string topic(event->topic, event->topic_len);
+            std::string payload(event->data, event->data_len);
+
+            GLOGI(TAG, "Comando recebido — tópico: %s (%d bytes)", topic.c_str(), (int)event->data_len);
+
+            if (s_message_callback) {
+                s_message_callback(topic, payload);
+            }
+            break;
+        }
+
+        case GOV_MQTT_ERROR: {
+            int rcode = event->connect_rc;
+            GLOGE(TAG, "Erro no cliente MQTT (connect_return_code: %d).", rcode);
+
+            // CONNECTION_REFUSED_NOT_AUTHORIZED = 5, BAD_USERNAME = 4 → JWT invalido/expirado
+            if (rcode == 4 || rcode == 5) {
+                GLOGW(TAG, "Auth rejeitada pelo broker — invalidando cache JWT.");
+                AuthManager::invalidateCache();
+            }
+
+            s_is_connected = false;
+            schedule_reconnect();
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+void MqttManager::init_mqtt(void) {
+
+    if (s_started) {
+        GLOGW(TAG, "MQTT client already initialized, ignoring.");
+        return;
+    }
+
+    if (!AuthManager::isProvisioned()) {
+        GLOGE(TAG, "Device nao provisionado — sem credenciais Keycloak na NVS.");
+        AppState::setError(
+            ErrorCode::CERT_MISSING,   // reusa código existente pra "credencial ausente"
+            "Device nao provisionado (credentials ausentes)",
+            {TAG, "init_mqtt"}
+        );
+        return;
+    }
+
+    s_current_jwt = AuthManager::getJwt();
+    if (s_current_jwt.empty()) {
+        // Keycloak fora: o tryReconnect chama o init_mqtt de novo
+        GLOGE(TAG, "Falha ao obter JWT do Keycloak - nova tentativa no tryReconnect");
+        s_jwt_pending = true;
+        return;
+    }
+    s_jwt_pending = false;
+
+    s_device_id = AuthManager::getDeviceId();
+    if (s_device_id.empty()) {
+        GLOGE(TAG, "deviceId ausente na NVS — abortando init MQTT");
+        return;
+    }
+
+    GLOGI(TAG, "JWT obtido (%u chars) + deviceId=%s. Preparando conexao MQTT...",
+             (unsigned)s_current_jwt.size(), s_device_id.c_str());
+
+    if (!s_worker_started) {
+        s_worker_started = gov::start_thread("mqtt_worker", WORKER_STACK_SIZE, 5, mqtt_worker_task, nullptr);
+    }
+
+    gov_mqtt_config_t cfg = make_config();
+    if (!gov::port().mqtt_start(&cfg, mqtt_event_handler)) {
+        GLOGE(TAG, "Falha ao iniciar o cliente MQTT.");
+        AppState::setError(ErrorCode::MQTT_INIT_FAIL, "mqtt_start falhou", {TAG, "init_mqtt"});
+        return;
+    }
+    s_started = true;
+
+    // Preventive JWT refresh. Effective margin = min(configured margin, 20% of the TTL)
+    int remaining = AuthManager::getJwtRemainingSeconds();
+    int margin_eff = std::min(gov::config().token_margin_s, remaining / 5);
+    if (margin_eff < 30) margin_eff = 30;
+    int refresh_at = remaining - margin_eff;
+    if (refresh_at < 60) refresh_at = 60;  // piso: nunca refresh sub-1min
+
+    s_refresh_period_us = (int64_t)refresh_at * 1000000LL;
+    s_refresh_at_us     = gov::now_us() + s_refresh_period_us;
+    GLOGI(TAG, "Refresh preventivo de JWT agendado a cada %ds (TTL=%ds, MARGIN=%ds).",
+             refresh_at, remaining, gov::config().token_margin_s);
+}
+
+void MqttManager::publish(const uint8_t* data, size_t len, const char* topic, int qos) {
+    if (!s_started) {
+        GLOGW(TAG, "publish() chamado antes de init_mqtt().");
+        return;
+    }
+
+    int msg_id = gov::port().mqtt_publish(topic, data, len, qos);
+
+    GLOGI(TAG, "Publicado (msg_id=%d, %u bytes, qos=%d) no tópico [%s]",
+             msg_id, (unsigned)len, qos, topic);
+}
+
+bool MqttManager::publishConfirmed(const uint8_t* data, size_t len, const char* topic, int timeout_ms) {
+    if (!s_started || !s_is_connected) return false;
+    s_ack_sem.take(0);
+
+    int msg_id = gov::port().mqtt_publish(topic, data, len, 1);
+    if (msg_id <= 0) return false;
+
+    // the PUBACK may arrive before this point, and other QoS 1 publishes also signal
+    int64_t deadline = gov::now_us() + (int64_t)timeout_ms * 1000;
+    while (s_last_acked_id != msg_id) {
+        int64_t left_ms = (deadline - gov::now_us()) / 1000;
+        if (left_ms <= 0) {
+            GLOGW(TAG, "Sem PUBACK para msg_id=%d em %d ms [%s]", msg_id, timeout_ms, topic);
+            return false;
+        }
+        s_ack_sem.take((uint32_t)left_ms);
+    }
+    GLOGI(TAG, "Publicado e confirmado (msg_id=%d, %u bytes, qos=1) no tópico [%s]",
+             msg_id, (unsigned)len, topic);
+    return true;
+}
+
+void MqttManager::subscribe(const std::string& topic, int qos) {
+
+    if (!s_started) {
+        GLOGE(TAG, "subscribe() chamado antes de init_mqtt().");
+        return;
+    }
+
+    for (const auto& [t, q] : s_subscriptions) {
+        if (t == topic) {
+            GLOGW(TAG, "Tópico já registrado: %s", topic.c_str());
+            return;
+        }
+    }
+    s_subscriptions.emplace_back(topic, qos);
+
+    int msg_id = gov::port().mqtt_subscribe(topic.c_str(), qos);
+    if (msg_id >= 0) {
+        GLOGI(TAG, "Inscrito no tópico: %s (msg_id=%d)", topic.c_str(), msg_id);
+    } else {
+        GLOGE(TAG, "Falha ao inscrever no tópico: %s", topic.c_str());
+        AppState::setError(
+            ErrorCode::TOPIC_SUBSCRIBE_FAIL,
+            "Falha ao subscrever: " + topic,
+            {TAG, "subscribe"}
+        );
+    }
+}
+
+bool MqttManager::isConnected() {
+    return s_is_connected;
+}
+
+void MqttManager::tryReconnect() {
+    if (!s_started) {
+        // client nao foi criado por falta de JWT no init
+        if (s_jwt_pending) init_mqtt();
+        return;
+    }
+    s_reconnect_count = 0;
+    schedule_reconnect();
+}
+
+void MqttManager::setCallback(MessageCallback cb) {
+    s_message_callback = cb;
+    GLOGI(TAG, "Callback de mensagens MQTT registrado.");
+}
+
+void MqttManager::destroy() {
+
+    if (!s_started) { return; }
+
+    s_reconnect_at_us = 0;
+    s_refresh_at_us   = 0;
+    gov::port().mqtt_stop();
+    s_started      = false;
+    s_is_connected = false;
+    GLOGI(TAG, "MQTT_CLIENT destruído.");
+}

@@ -1,0 +1,208 @@
+# Core portátil
+
+Cópia do `governance_core` sem nenhuma dependência de hardware. É o core padrão do
+firmware operacional sempre que esta pasta existe; o original (`../governance_core`)
+continua disponível com `-DGOV_LEGACY_CORE=1` e ainda é o do firmware de provisionamento.
+
+| Pasta | O que é |
+|---|---|
+| `governance_core/` | O core. Só usa C/C++ padrão, cJSON, nanopb e `gov_port.h`. |
+| `gov_port_esp32/` | A porta para ESP-IDF (WiFi, NVS, esp-mqtt, OTA, deep sleep...). |
+| `gov_port_linux/` | A porta para Linux (Raspberry Pi e similares) e o firmware `gov-linux`. |
+| `gov_port_posix/` | A porta para PC, com rede, broker e OTA simulados. Usada nos testes. |
+| `test/` | Cenários que rodam o core no PC. |
+
+## Como funciona
+
+O core nunca chama a API de um fabricante. Tudo que ele precisa do hardware está na
+tabela `gov_port_t` (`governance_core/include/gov_port.h`). Um hardware novo é
+suportado preenchendo essa tabela e chamando:
+
+```c
+governance_core_run(&minha_porta, &config, &hooks);
+```
+
+As entradas se dividem em:
+
+- **Obrigatórias:** log, relógio monotônico, sleep, restart, threads, mutex e
+  semáforo, armazenamento chave/valor, rede e cliente MQTT. Sem alguma delas,
+  `governance_core_run` devolve `GOV_ERR_INVALID_ARG`.
+- **Opcionais:** HTTP, OTA, motivo do reset, deep sleep, watchdog, ajuste de
+  relógio, NTP, RAM externa, RAM retida, temperatura do chip. Deixe `NULL` o que o
+  hardware não tem.
+
+O que acontece quando falta uma opcional:
+
+| Falta | Comportamento do core |
+|---|---|
+| `ota` | Comandos `UPDATE` e `FIRMWARE_ROLLBACK` são recusados e reportados como erro. Sem validação de imagem nem rollback por crash. |
+| `deep_sleep` | Comando `DEEP_SLEEP` recusado e reportado. Ciclo de deep sleep e hibernação por bateria são ignorados. |
+| `http_request` | Não há como buscar o JWT: o device não conecta no broker (o log avisa no boot). |
+| `reset_reason` | Sem contagem de crashes. |
+| `wdt_*` | Sem watchdog. |
+| `set_time` / `ntp_sync` | Relógio fica como o hardware entregar; timestamps podem sair errados. |
+| `alloc_large` | Buffer de telemetria usa `malloc` e fica limitado a 30 leituras. |
+| `retained_ram` | O JWT é buscado de novo a cada despertar do deep sleep. |
+| `read_temp_c` | Sem `temp_c` nativo na telemetria (nem alerta de temperatura alta, a não ser que um plugin ou a aplicação envie). |
+
+Métricas de plataforma: o core acrescenta `rssi` (de `net_info`, quando diferente de 0)
+e `temp_c` (de `read_temp_c`) em toda telemetria, mesmo sem plugins. Se um plugin ou a
+aplicação já mandou a mesma chave, vale o valor dele.
+
+As configurações (broker, intervalos, etc.) vão em `gov_config_t`, em vez de
+`CONFIG_*` do menuconfig. No ESP32, `gov_config_from_kconfig()` preenche a partir
+do menuconfig, com os mesmos nomes de opção de antes.
+
+## Compilar o firmware ESP32 com este core
+
+Os firmwares e os plugins de sensor não mudam: `governance_core_init(&hooks)` e
+`gov_sensor.h` continuam iguais. O `CMakeLists.txt` do firmware operacional usa este
+core quando a pasta existe:
+
+```bash
+cd FIRM_OPERATIONAL_MQTT_PROTOBUFF
+idf.py build                          # core portátil
+idf.py -DGOV_LEGACY_CORE=1 build      # core legado
+```
+
+Ao trocar de core, apague a pasta de build (o CMake guarda os componentes da
+configuração anterior).
+
+## Testar no PC
+
+```bash
+IDF_PATH=~/.espressif/v5.5.4/esp-idf sh test/run.sh
+```
+
+O `IDF_PATH` só é usado para achar o `cJSON.c`.
+
+## Firmware Linux (Raspberry Pi, PC e similares)
+
+`gov_port_linux/` é o mesmo core rodando como um programa do Linux. Deep sleep,
+watchdog e ajuste de relógio ficam `NULL`, porque o sistema cuida disso.
+
+```bash
+cd gov_port_linux
+sh build-arm64.sh                  # gera build_arm64/gov-linux para ARM64 (só precisa de Docker)
+
+# ou, na própria máquina (gera para a arquitetura dela, ex.: x86_64):
+sudo apt install g++ make libmosquitto-dev libcurl4-openssl-dev libcjson-dev
+make                               # gera build/gov-linux
+```
+
+O `gov-linux` é o firmware de provisioning de um **perfil de hardware Linux**
+(`LINUX_ARM64` já existe; outros, como x86_64, são cadastrados na tela Hardware com
+a arquitetura certa). Cadastre o binário na tela de Firmware, no perfil dele,
+marcando "provisioning": a plataforma recusa um executável de outra arquitetura.
+O servidor precisa das
+variáveis `DEVICE_MQTT_URI`, `DEVICE_KEYCLOAK_URL`, `DEVICE_KEYCLOAK_REALM` e
+`DEVICE_API_URL` (endereços que o dispositivo usa para chegar na plataforma).
+
+Tudo fica numa pasta de estado (`$GOV_HOME`, padrão `/var/lib/governance`):
+
+```
+config                      broker, Keycloak, intervalos, comando do script
+kv/<namespace>/<chave>      valores persistentes (um arquivo por chave)
+versions/<slot>/app         uma versão da aplicação por pasta
+current  -> versions/...    versão em uso
+previous -> versions/...    versão para rollback
+```
+
+`config`:
+
+```
+mqtt_broker_uri = mqtt://<HOST_IP>:1883
+keycloak_url = http://<HOST_IP>:8080
+keycloak_realm = IOT-REALM
+api_url = http://<HOST_IP>:5173
+telemetry_interval_ms = 5000
+app_cmd = python3 -u {app}
+```
+
+### Provisionamento
+
+Na tela de Provisionamento, escolha o perfil Linux da máquina e gere o pacote. No
+dispositivo (Raspberry Pi OS / Debian, com internet e um usuário com sudo):
+
+```bash
+unzip flash_package_<nome>.zip -d governance && cd governance && sh install.sh
+```
+
+O instalador pede a senha do sudo, confere se o `gov-linux` é da arquitetura da
+máquina, cria o usuário `governance`, instala o serviço, grava o `device_id` e o
+token e espera o registro na plataforma, dizendo se deu certo. Para remover:
+`sudo governance-uninstall` (o device continua cadastrado na plataforma). Na primeira subida o `gov-linux` troca o token
+pelas credenciais (`/provisioning/activate`), informa o modelo da placa e o
+dispositivo fica ativo, ainda sem aplicação. A aplicação chega pelo primeiro
+`UPDATE`.
+
+### Teste passo a passo
+
+1. No `.env` da plataforma, defina `DEVICE_MQTT_URI`, `DEVICE_KEYCLOAK_URL`,
+   `DEVICE_KEYCLOAK_REALM` e `DEVICE_API_URL` (modelo no `.env.example`).
+2. `make rebuild SVC="govapi bff spa"`.
+3. `sh gov_port_linux/build-arm64.sh` (ou `make` na arquitetura da máquina).
+4. Firmware → perfil Linux → Novo firmware: envie o `gov-linux` marcando
+   "provisioning".
+5. Provisionamento → perfil Linux → Gerar pacote. Copie o zip para o dispositivo e
+   rode o comando da seção anterior.
+6. Aguarde o dispositivo ficar **Ativo** (a tela acompanha). Logs no dispositivo:
+   `journalctl -u governance -f`.
+7. Firmware → perfil Linux → Novo firmware: envie a aplicação (ver "Sensor por
+   script") e faça o deploy para o dispositivo.
+8. Confira no detalhe do dispositivo a versão, o sensor ativo e a telemetria.
+9. Opcional: suba uma segunda versão, faça o deploy e envie `FIRMWARE_ROLLBACK`.
+
+Para reinstalar no mesmo hardware, exclua antes o dispositivo antigo na
+plataforma: o MAC fica preso a ele mesmo depois de revogado.
+
+### Sensor por script
+
+O firmware inicia `app_cmd` como processo filho e lê o que ele imprime: um objeto
+JSON por linha, só com números.
+
+```python
+print(json.dumps({"t_air": 21.5, "humidity": 60}), flush=True)
+```
+
+`temp_c` e `rssi` já saem do próprio `gov-linux` (temperatura da CPU e sinal do
+Wi-Fi); use outros nomes para os dados da aplicação.
+
+A aplicação é um arquivo só: script começando com `#!`, zipapp Python (`.pyz`) ou
+executável da arquitetura do perfil. Para um executável, use `app_cmd = {app}` no `config`.
+
+Para a plataforma saber qual sensor é, declare-o numa linha perto do início do
+arquivo (num script, como comentário):
+
+```python
+# GOVSENSOR:{"code":"dht22","pins":{"DATA":4},"metrics":["t_air","humidity"]}
+```
+
+Sem essa linha o sensor aparece como `script`. Só a primeira declaração é usada.
+Se o processo morrer, o sensor fica inativo e o firmware tenta iniciá-lo de novo.
+Até 16 valores por linha; nomes com até 15 caracteres.
+
+### Atualização (OTA)
+
+O que a plataforma envia no `UPDATE` é a aplicação, não o `gov-linux`.
+
+| Passo | O que acontece |
+|---|---|
+| `UPDATE` | Baixa o arquivo para `versions/<novo>/app`, aponta `current` para ele, guarda o anterior em `previous` e reinicia o processo. |
+| Validação | Ao conectar no broker, a versão é confirmada e o device reporta `OTA_SUCCESSFUL`. |
+| Não validou | Depois de 3 inícios sem confirmar, `current` volta para `previous` sozinho. A versão fica banida e o device reporta `FIRMWARE_ROLLBACK`. |
+| `FIRMWARE_ROLLBACK` | `current` e `previous` trocam de lugar e o processo reinicia. |
+
+O firmware em si (`gov-linux`) não é atualizado por OTA: se ele fosse trocado por
+um binário que não sobe, ninguém desfaria.
+
+## Portar para outro hardware
+
+1. Copie `gov_port_posix/gov_port_posix.cpp` como ponto de partida.
+2. Implemente as entradas obrigatórias com a API do seu hardware.
+3. Implemente as opcionais que ele tiver; deixe as outras em `NULL`.
+4. Chame `governance_core_run` com a tabela.
+
+O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
+`crypto_store/{device_id, wifi_ssid, wifi_pass, client_id, client_secret}` e
+`main_store/{fw_version, fw_sha}`.

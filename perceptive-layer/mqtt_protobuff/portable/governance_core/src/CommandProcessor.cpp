@@ -1,0 +1,372 @@
+#include "CommandProcessor.h"
+#include <string>
+#include "cJSON.h"
+#include "AppState.h"
+#include <unordered_map>
+#include <algorithm>
+#include <cctype>
+#include "OtaManager.h"
+#include "WatchdogManager.h"
+#include "gov_rt.h"
+
+static const char* TAG = "CommandProcessor";
+
+struct OtaTaskParams {
+    std::string newVersion;
+    std::string url_bin;
+    std::string newVersionSHA;
+    bool        force = false;   // platform reactivated a version this device may have banned
+};
+
+struct RebootParams { uint32_t delay_ms; };
+struct DeepSleepParams { uint64_t duration_s; };
+
+// get string -> enum
+static CommandType getCommandType(std::string cmd) {
+
+    std::transform(cmd.begin(), cmd.end(), cmd.begin(),
+        [](unsigned char c){ return std::tolower(c); });
+
+    static const std::unordered_map<std::string, CommandType> commandMap = {
+        {"update",             CommandType::UPDATE},
+        {"deep_sleep",         CommandType::DEEP_SLEEP},
+        {"reboot",             CommandType::REBOOT},
+        {"firmware_rollback",  CommandType::FIRMWARE_ROLLBACK}
+    };
+
+    auto it = commandMap.find(cmd);
+
+    if (it != commandMap.end()) {
+        return it->second;
+    }
+
+    return CommandType::UNKNOWN;
+}
+
+
+static void ota_task_routine(void* pvParameters) {
+
+    OtaTaskParams* params = (OtaTaskParams*)pvParameters;
+
+    std::string msgOut;
+    WatchdogManager::addToCurrentTask();
+
+    // cleared once the result is reported
+    gov::kv::set_str("ota_store", "running_ver", params->newVersion.c_str());
+
+    bool success = OtaManager::verify_and_update(
+        params->newVersion,
+        params->url_bin,
+        params->newVersionSHA,
+        msgOut,
+        WatchdogManager::reset,
+        params->force
+    );
+
+    WatchdogManager::removeFromCurrentTask();
+
+    if (!success) {
+        AppState::setError(
+            ErrorCode::OTA_FAIL,
+            msgOut,
+            {TAG, "ota_task_routine"},
+            {
+                {"attempted_version", params->newVersion},
+                {"attempted_sha",     params->newVersionSHA}
+            }
+        );
+    }
+
+    delete params;
+}
+
+static void reboot_task(void* pv) {
+    RebootParams* p = (RebootParams*)pv;
+    uint32_t delay_ms = p->delay_ms;
+    delete p;
+
+    GLOGI(TAG, "Reboot in %u ms", (unsigned)delay_ms);
+    gov::sleep_ms(delay_ms);
+    gov::port().restart();
+}
+
+static void deep_sleep_task(void* pv) {
+    DeepSleepParams* p = (DeepSleepParams*)pv;
+    uint64_t duration_s = p->duration_s;
+    delete p;
+    GLOGI(TAG, "Deep sleep for %llu s", (unsigned long long)duration_s);
+    gov::sleep_ms(1000);
+    gov::port().deep_sleep(duration_s);
+}
+
+// The hardware cannot run this command: reported once, nothing else happens
+static void refuse_unsupported(const std::string& command) {
+    std::string msg = "Comando " + command + " nao suportado por este hardware";
+    GLOGW(TAG, "%s", msg.c_str());
+    AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, msg, {TAG, "manage"}, {{"command", command}});
+}
+
+static void remember_command(const std::string& command) {
+    gov::kv::set_str("command_store", "lastCommand", command.c_str());
+    gov::kv::set_int("command_store", "commandNotified", 0);   // notified on the next boot
+}
+
+
+// Func principal responsável por desserializar payload e tratar comando
+bool CommandProcessor::manage(const std::string& payload) {
+    
+    // Extrair o subtópico (commands/macaddress/ota -> ota)
+    // size_t lastSlashPos = topic.rfind('/');
+    // if (lastSlashPos == std::string::npos) {
+    //     GLOGE(TAG, "Topic format invalid: %s", topic.c_str());
+    //     return false;
+    // }
+    
+    // Pega a substring logo após a última '/'
+    // std::string subtopic = topic.substr(lastSlashPos + 1); 
+    // GLOGI(TAG, "Processing command: [%s]", subtopic.c_str());
+
+    // Parse do JSON
+    GLOGI(TAG, "RAW PAYLOAD: %s", payload.c_str());
+
+    cJSON* root = cJSON_Parse(payload.c_str());
+    if (root == NULL) {
+        GLOGE(TAG, "The payload %s is not a valid JSON.", payload.c_str());
+        std::string msgOut = "The payload " + payload + " is not a valid JSON.";
+        AppState::setError(
+            ErrorCode::COMMAND_RESPONSE_INVALID, 
+            msgOut, 
+            {TAG, "manage"}
+        );
+        return false;
+    }  
+
+    cJSON* command = cJSON_GetObjectItem(root, "command");
+    if (!cJSON_IsString(command)) {
+        GLOGE(TAG, "Command is not string value");
+        std::string msgOut = "Cannot read command (not String)";
+        AppState::setError(
+            ErrorCode::PROVISIONING_RESPONSE_INVALID,
+            msgOut,
+            {TAG, "manage"}
+        );
+        cJSON_Delete(root);
+        return false;
+    }
+
+    std::string finalCommand = command->valuestring;
+
+    cJSON* payloadJson = cJSON_GetObjectItem(root, "payload");
+    if (!cJSON_IsObject(payloadJson)) {
+        GLOGE(TAG, "Payload is not string value");
+        std::string msgOut = "Payload is missing or is not an object.";
+        AppState::setError(
+            ErrorCode::PROVISIONING_RESPONSE_INVALID,
+            msgOut,
+            {TAG, "manage"}
+        );
+        cJSON_Delete(root);
+        return false;
+    }
+
+    bool success = false;
+
+
+    // TREAT COMMAND
+    switch (getCommandType(finalCommand)) {
+        
+        // =========== OTA COMMAND ==========
+        case CommandType::UPDATE: {
+
+            cJSON* newVersion = cJSON_GetObjectItem(payloadJson, "version");
+            cJSON* url = cJSON_GetObjectItem(payloadJson, "url");
+            cJSON* newVersionSHA = cJSON_GetObjectItem(payloadJson, "versionSHA");
+
+            if (newVersion == NULL) {
+                GLOGE(TAG, "Key 'version' not found in payload.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Missing 'version'", {TAG, "manage"});
+                break;
+            }
+            if (url == NULL) {
+                GLOGE(TAG, "Key 'url' not found in payload.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Missing 'url'", {TAG, "manage"});
+                break;
+            }
+            if (newVersionSHA == NULL) {
+                GLOGE(TAG, "Key 'versionSHA' not found in payload.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Missing 'versionSHA'", {TAG, "manage"});
+                break;
+            }
+
+            if (!cJSON_IsString(newVersion)) {
+                GLOGE(TAG, "'version' is not a string.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Version is not a string", {TAG, "manage"});
+                break;
+            }
+            if (!cJSON_IsString(url)) {
+                GLOGE(TAG, "'url' is not a string.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Url is not a string", {TAG, "manage"});
+                break;
+            }
+            if (!cJSON_IsString(newVersionSHA)) {
+                GLOGE(TAG, "'versionSHA' is not a string.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "versionSHA is not a string", {TAG, "manage"});
+                break;
+            }
+
+            if (!OtaManager::available()) {
+                refuse_unsupported(finalCommand);
+                break;
+            }
+
+            if (AppState::is(DeviceState::OTA_FOUND) || AppState::is(DeviceState::OTA_DOWNLOADING)) {
+                GLOGW(TAG, "OTA already in progress, ignoring duplicate command.");
+                success = true;
+                break;
+            }
+
+            GLOGI(TAG, "OTA COMMAND RECEIVED FOR UPGRADING TO v%s", newVersion->valuestring);
+            AppState::transition(DeviceState::OTA_FOUND, {TAG, "manage"});
+
+            OtaTaskParams* params = new OtaTaskParams();
+            params->newVersion = newVersion->valuestring;
+            params->url_bin = url->valuestring;
+            params->newVersionSHA = newVersionSHA->valuestring;
+            params->force = cJSON_IsTrue(cJSON_GetObjectItem(payloadJson, "force"));
+
+            if (gov::start_thread("ota_update_task", 8192, 5, ota_task_routine, params)) {
+                GLOGI(TAG, "Task de OTA criada com sucesso.");
+                success = true;
+            } else {
+                GLOGE(TAG, "Falha ao criar Task de OTA. Memoria insuficiente?");
+                AppState::setError(ErrorCode::OTA_FAIL, "Failed to create OTA Task", {TAG, "manage"});
+                delete params;
+                success = false;
+            }
+
+            break; 
+        }
+
+        // ========  SLEEP COMMAND ===========
+        case CommandType::DEEP_SLEEP: {
+            if (gov::port().deep_sleep == nullptr) {
+                refuse_unsupported(finalCommand);
+                break;
+            }
+
+            cJSON* duration = cJSON_GetObjectItem(payloadJson, "duration_s");
+
+            if (!cJSON_IsNumber(duration) || duration == NULL) {
+                GLOGE(TAG, "Json content invalid. Duration is not a num or its NULL.");
+                std::string msgOut = "Json content invalid. Duration is not a num or its NULL.";
+                AppState::setError(
+                    ErrorCode::COMMAND_RESPONSE_INVALID, 
+                    msgOut, 
+                    {TAG, "manage"}
+                );
+                break;
+            }
+
+            if (duration->valueint <= 0) {
+                GLOGE(TAG, "Duracao invalida, tempo menor igual a 0");
+                std::string msgOut = "Json content invalid. Duration is less or equal than 0.";
+                AppState::setError(
+                    ErrorCode::COMMAND_RESPONSE_INVALID, 
+                    msgOut, 
+                    {TAG, "manage"}
+                );
+                break;
+            }
+
+            GLOGI(TAG, "Sleeping command received: %d s", duration->valueint);
+
+            remember_command(finalCommand);
+
+            DeepSleepParams* p = new DeepSleepParams { (uint64_t) duration->valueint};
+            if (!gov::start_thread("deep_sleep_delay", 3072, 5, deep_sleep_task, p)) {
+                GLOGE(TAG, "FAILED creating deep_sleep_task");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Failed to create deep sleep task", {TAG, "manage"});
+                delete p;
+                break;
+            }
+
+            success = true;
+            break;
+        }
+
+        // ========  REBOOT COMMAND ===========
+        case CommandType::REBOOT: {
+            GLOGI(TAG, "Comando REBOOT recebido.");
+
+            remember_command(finalCommand);
+
+            RebootParams* p = new RebootParams { 5000 };
+            if (!gov::start_thread("reboot_delay", 3072, 5, reboot_task, p)) {
+                GLOGE(TAG, "FAILED creating reboot_task");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Failed to create reboot task", {TAG, "manage"});
+                delete p;
+                break;
+            }
+
+            success = true;
+            break;
+        }
+
+        
+        case CommandType::FIRMWARE_ROLLBACK: {
+            if (!OtaManager::available()) {
+                refuse_unsupported(finalCommand);
+                break;
+            }
+
+            std::string prev_ver   = gov::kv::get_str("ota_store", "prev_ver");
+            std::string prev_sha   = gov::kv::get_str("ota_store", "prev_sha");
+            std::string fw_version = gov::kv::get_str("main_store", "fw_version");
+            std::string fw_sha     = gov::kv::get_str("main_store", "fw_sha");
+
+            if (prev_sha.empty()) {
+                GLOGE(TAG, "Nenhum SHA anterior registrado no NVS — rollback abortado.");
+                AppState::setError(ErrorCode::FIRMWARE_ROLLBACK_FAILED,
+                                   "Nenhum firmware anterior registrado", {TAG, "manage"});
+                break;
+            }
+
+            if (prev_sha == fw_sha) {
+                GLOGW(TAG, "Já no firmware anterior (v%s) — rollback ignorado.", fw_version.c_str());
+                break;
+            }
+
+            // slot first: nothing is rewritten when the hardware refuses
+            std::string slotErr;
+            if (!OtaManager::select_previous(slotErr)) {
+                GLOGE(TAG, "%s", slotErr.c_str());
+                AppState::setError(ErrorCode::FIRMWARE_ROLLBACK_FAILED, slotErr, {TAG, "manage"});
+                break;
+            }
+
+            gov::kv::set_str("main_store", "fw_version", prev_ver.c_str());
+            gov::kv::set_str("main_store", "fw_sha",     prev_sha.c_str());
+            gov::kv::erase("ota_store", "prev_ver");
+            gov::kv::erase("ota_store", "prev_sha");
+            remember_command(finalCommand);
+
+            GLOGI(TAG, "Rollback forçado para v%s. Reiniciando...", prev_ver.c_str());
+            gov::sleep_ms(500);
+            RebootParams* p = new RebootParams{ 500 };
+            gov::start_thread("reboot_delay", 3072, 5, reboot_task, p);
+            success = true;
+            break;
+
+        }
+
+        // ========  UNKNOWN COMMAND ===========
+        case CommandType::UNKNOWN:
+        default: {
+            GLOGW(TAG, "Comando ignorado ou desconhecido: %s", finalCommand.c_str());
+            break;
+        }
+    }
+
+    cJSON_Delete(root);
+    return success;
+}

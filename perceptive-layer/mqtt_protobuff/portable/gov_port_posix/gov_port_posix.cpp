@@ -1,0 +1,346 @@
+#include "gov_port_posix.h"
+
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <mutex>
+
+namespace posix_port {
+
+static Sim                  s_sim;
+static std::recursive_mutex s_lock;      // guards s_sim
+static gov_mqtt_event_cb_t  s_mqtt_cb = nullptr;
+static bool                 s_mqtt_connected = false;
+static int                  s_msg_id = 0;
+
+Sim& sim() { return s_sim; }
+
+void reset_sim() {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim = Sim();
+}
+
+static int64_t mono_us() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+}
+
+bool wait_for(const std::function<bool()>& cond, int timeout_ms) {
+    int64_t deadline = mono_us() + (int64_t)timeout_ms * 1000;
+    while (mono_us() < deadline) {
+        {
+            std::lock_guard<std::recursive_mutex> g(s_lock);
+            if (cond()) return true;
+        }
+        usleep(5000);
+    }
+    return false;
+}
+
+void kv_set(const std::string& ns, const std::string& key, const std::string& value) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.kv[ns + "/" + key] = value;
+}
+
+std::string kv_get(const std::string& ns, const std::string& key) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto it = s_sim.kv.find(ns + "/" + key);
+    return it == s_sim.kv.end() ? "" : it->second;
+}
+
+// ── required ────────────────────────────────────────────────────────────────
+
+static void p_log(gov_log_level_t level, const char* tag, const char* fmt, va_list args) {
+    char line[512];
+    int n = snprintf(line, sizeof(line), "%c [%s] ", "EWID"[level], tag);
+    vsnprintf(line + n, sizeof(line) - n, fmt, args);
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.log.push_back(line);
+    if (getenv("GOV_LOG")) fprintf(stderr, "%s\n", line);
+}
+
+static void p_sleep(uint32_t ms) { usleep((useconds_t)ms * 1000); }
+
+static void p_restart() {
+    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.restarts++; }
+    // a real board never comes back from this call
+    for (;;) usleep(100000);
+}
+
+struct ThreadArgs { void (*fn)(void*); void* arg; };
+
+static void* thread_main(void* p) {
+    ThreadArgs a = *(ThreadArgs*)p;
+    delete (ThreadArgs*)p;
+    a.fn(a.arg);
+    return nullptr;
+}
+
+static bool p_thread(const char*, uint32_t, int, void (*fn)(void*), void* arg) {
+    pthread_t t;
+    if (pthread_create(&t, nullptr, thread_main, new ThreadArgs{fn, arg}) != 0) return false;
+    pthread_detach(t);
+    return true;
+}
+
+static gov_mutex_t p_mutex_create()         { auto* m = new pthread_mutex_t; pthread_mutex_init(m, nullptr); return m; }
+static void        p_mutex_lock(gov_mutex_t m)   { pthread_mutex_lock((pthread_mutex_t*)m); }
+static void        p_mutex_unlock(gov_mutex_t m) { pthread_mutex_unlock((pthread_mutex_t*)m); }
+
+struct BinSem { pthread_mutex_t m; pthread_cond_t c; bool set; };
+
+static gov_sem_t p_sem_create() {
+    auto* s = new BinSem;
+    pthread_mutex_init(&s->m, nullptr);
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&s->c, &attr);
+    s->set = false;
+    return s;
+}
+
+static bool p_sem_take(gov_sem_t h, uint32_t timeout_ms) {
+    auto* s = (BinSem*)h;
+    struct timespec until;
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    until.tv_sec  += timeout_ms / 1000;
+    until.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+
+    pthread_mutex_lock(&s->m);
+    while (!s->set) {
+        if (pthread_cond_timedwait(&s->c, &s->m, &until) != 0) break;
+    }
+    bool got = s->set;
+    s->set = false;
+    pthread_mutex_unlock(&s->m);
+    return got;
+}
+
+static void p_sem_give(gov_sem_t h) {
+    auto* s = (BinSem*)h;
+    pthread_mutex_lock(&s->m);
+    s->set = true;
+    pthread_cond_signal(&s->c);
+    pthread_mutex_unlock(&s->m);
+}
+
+static bool p_kv_init() { return true; }
+
+static bool p_kv_get_str(const char* ns, const char* key, char* out, size_t len) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto it = s_sim.kv.find(std::string(ns) + "/" + key);
+    if (it == s_sim.kv.end()) return false;
+    snprintf(out, len, "%s", it->second.c_str());
+    return true;
+}
+
+static bool p_kv_set_str(const char* ns, const char* key, const char* value) {
+    kv_set(ns, key, value);
+    return true;
+}
+
+static bool p_kv_get_int(const char* ns, const char* key, int32_t* out) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto it = s_sim.kv.find(std::string(ns) + "/" + key);
+    if (it == s_sim.kv.end()) return false;
+    *out = (int32_t)strtol(it->second.c_str(), nullptr, 10);
+    return true;
+}
+
+static bool p_kv_set_int(const char* ns, const char* key, int32_t value) {
+    kv_set(ns, key, std::to_string(value));
+    return true;
+}
+
+static bool p_kv_erase(const char* ns, const char* key) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.kv.erase(std::string(ns) + "/" + key);
+    return true;
+}
+
+static bool p_net_connect(const gov_net_config_t*, void (*progress)(void)) {
+    if (progress) progress();
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    return s_sim.net_up;
+}
+
+static bool p_net_is_connected() {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    return s_sim.net_up;
+}
+
+static void p_net_info(gov_net_info_t* out) {
+    snprintf(out->ip,   sizeof(out->ip),   "10.0.0.2");
+    snprintf(out->mac,  sizeof(out->mac),  "AA:BB:CC:DD:EE:FF");
+    snprintf(out->ssid, sizeof(out->ssid), "%s", kv_get("crypto_store", "wifi_ssid").c_str());
+    out->rssi = -55;
+}
+
+static void mqtt_emit(gov_mqtt_event_id_t id, int msg_id = 0) {
+    gov_mqtt_event_t ev = {};
+    ev.id = id;
+    ev.msg_id = msg_id;
+    ev.connect_rc = -1;
+    if (s_mqtt_cb) s_mqtt_cb(&ev);
+}
+
+// Events come from another thread, like a real client
+static void* connect_thread(void*) {
+    usleep(20000);
+    bool up;
+    { std::lock_guard<std::recursive_mutex> g(s_lock); up = s_sim.broker_up && s_sim.net_up; }
+    s_mqtt_connected = up;
+    mqtt_emit(up ? GOV_MQTT_CONNECTED : GOV_MQTT_DISCONNECTED);
+    return nullptr;
+}
+
+static void connect_async() {
+    pthread_t t;
+    pthread_create(&t, nullptr, connect_thread, nullptr);
+    pthread_detach(t);
+}
+
+static bool p_mqtt_start(const gov_mqtt_config_t* cfg, gov_mqtt_event_cb_t cb) {
+    if (cfg->username == nullptr || cfg->username[0] == '\0') return false;
+    s_mqtt_cb = cb;
+    connect_async();
+    return true;
+}
+
+static bool p_mqtt_reconnect(const gov_mqtt_config_t*) { connect_async(); return true; }
+
+static void* disconnect_thread(void*) {
+    usleep(5000);
+    s_mqtt_connected = false;
+    mqtt_emit(GOV_MQTT_DISCONNECTED);
+    return nullptr;
+}
+
+static void p_mqtt_disconnect() {
+    pthread_t t;
+    pthread_create(&t, nullptr, disconnect_thread, nullptr);
+    pthread_detach(t);
+}
+
+static void* ack_thread(void* p) {
+    usleep(2000);
+    mqtt_emit(GOV_MQTT_PUBLISHED, (int)(intptr_t)p);
+    return nullptr;
+}
+
+static int p_mqtt_publish(const char* topic, const uint8_t* data, size_t len, int qos) {
+    if (!s_mqtt_connected) return -1;
+    int id;
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        s_sim.published.push_back({topic, std::string((const char*)data, len), qos});
+        id = ++s_msg_id;
+    }
+    if (qos > 0) {
+        pthread_t t;
+        pthread_create(&t, nullptr, ack_thread, (void*)(intptr_t)id);
+        pthread_detach(t);
+    }
+    return id;
+}
+
+static int p_mqtt_subscribe(const char* topic, int) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.subscriptions.push_back(topic);
+    return ++s_msg_id;
+}
+
+static void p_mqtt_stop() { s_mqtt_connected = false; }
+
+void broker_send(const std::string& topic, const std::string& payload) {
+    gov_mqtt_event_t ev = {};
+    ev.id = GOV_MQTT_DATA;
+    ev.topic = topic.data();     ev.topic_len = topic.size();
+    ev.data  = payload.data();   ev.data_len  = payload.size();
+    if (s_mqtt_cb) s_mqtt_cb(&ev);
+}
+
+// ── optional ────────────────────────────────────────────────────────────────
+
+static bool p_http(const gov_http_request_t* req, gov_http_body_cb_t on_body, void* ctx,
+                   int* status_out, char* err, size_t err_len) {
+    int ttl;
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        s_sim.http_requests++;
+        if (!s_sim.net_up) { snprintf(err, err_len, "no network"); return false; }
+        ttl = s_sim.token_ttl_s;
+    }
+    if (strstr(req->url, "/protocol/openid-connect/token") == nullptr) { *status_out = 404; return true; }
+    char body[160];
+    int n = snprintf(body, sizeof(body), "{\"access_token\":\"jwt-%d\",\"expires_in\":%d}", s_sim.http_requests, ttl);
+    on_body(body, (size_t)n, ctx);
+    *status_out = 200;
+    return true;
+}
+
+static bool ota_download(const char* url, const gov_ota_progress_t* progress, char* err, size_t err_len) {
+    if (progress && progress->on_begin) progress->on_begin();
+    if (progress && progress->on_progress) progress->on_progress();
+    if (strstr(url, "broken") != nullptr) { snprintf(err, err_len, "Error: Download incomplete"); return false; }
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.ota_downloaded_url = url;
+    return true;
+}
+static bool ota_pending_verify() { std::lock_guard<std::recursive_mutex> g(s_lock); return s_sim.ota_pending_verify; }
+static bool ota_mark_valid()     { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.ota_marked_valid = true; s_sim.ota_pending_verify = false; return true; }
+static bool ota_can_rollback()   { return true; }
+static void ota_mark_invalid()   { p_restart(); }
+static bool ota_last_invalid(char*, size_t) { return false; }
+static bool ota_select_previous(char*, size_t) { return true; }
+static bool ota_running_slot(char* label, size_t len) { snprintf(label, len, "ota_0"); return true; }
+
+static const gov_ota_port_t s_ota = {
+    ota_download, ota_pending_verify, ota_mark_valid, ota_can_rollback,
+    ota_mark_invalid, ota_last_invalid, ota_select_previous, ota_running_slot,
+};
+
+static gov_reset_reason_t p_reset_reason() { std::lock_guard<std::recursive_mutex> g(s_lock); return s_sim.reset; }
+
+static void p_deep_sleep(uint64_t seconds) {
+    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.deep_sleep_s = (long)seconds; }
+    for (;;) usleep(100000);
+}
+
+static void p_noop() {}
+static void p_wdt_init(uint32_t) {}
+static void p_set_time(int64_t) {}
+static bool p_ntp(const char*, uint32_t, void (*)(void)) { return true; }
+static bool p_read_temp(float* out) { *out = s_sim.temp_c; return true; }
+
+const gov_port_t* get() {
+    static gov_port_t port;
+    port = {};
+    port.log = p_log;               port.now_us = mono_us;      port.sleep_ms = p_sleep;   port.restart = p_restart;
+    port.thread_start = p_thread;
+    port.mutex_create = p_mutex_create; port.mutex_lock = p_mutex_lock; port.mutex_unlock = p_mutex_unlock;
+    port.sem_create = p_sem_create; port.sem_take = p_sem_take; port.sem_give = p_sem_give;
+    port.kv_init = p_kv_init;       port.kv_get_str = p_kv_get_str; port.kv_set_str = p_kv_set_str;
+    port.kv_get_int = p_kv_get_int; port.kv_set_int = p_kv_set_int; port.kv_erase = p_kv_erase;
+    port.net_connect = p_net_connect; port.net_is_connected = p_net_is_connected; port.net_info = p_net_info;
+    port.mqtt_start = p_mqtt_start; port.mqtt_reconnect = p_mqtt_reconnect; port.mqtt_disconnect = p_mqtt_disconnect;
+    port.mqtt_publish = p_mqtt_publish; port.mqtt_subscribe = p_mqtt_subscribe; port.mqtt_stop = p_mqtt_stop;
+
+    const Sim& s = s_sim;
+    if (s.has_http)         port.http_request = p_http;
+    if (s.has_ota)          port.ota = &s_ota;
+    if (s.has_reset_reason) port.reset_reason = p_reset_reason;
+    if (s.has_deep_sleep)   port.deep_sleep = p_deep_sleep;
+    if (s.has_wdt)        { port.wdt_init = p_wdt_init; port.wdt_add = p_noop; port.wdt_remove = p_noop; port.wdt_feed = p_noop; }
+    if (s.has_clock)        port.set_time = p_set_time;
+    if (s.has_ntp)          port.ntp_sync = p_ntp;
+    if (s.has_temp)         port.read_temp_c = p_read_temp;
+    return &port;
+}
+
+}  // namespace posix_port

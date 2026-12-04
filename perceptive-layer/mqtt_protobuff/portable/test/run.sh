@@ -1,0 +1,29 @@
+#!/bin/sh
+# Builds the portable core for this PC and runs it against a simulated board.
+# Needs g++ and the ESP-IDF sources only for cJSON: IDF_PATH or CJSON_DIR.
+set -e
+cd "$(dirname "$0")/.."
+CJSON_DIR="${CJSON_DIR:-${IDF_PATH:?set IDF_PATH or CJSON_DIR}/components/json/cJSON}"
+APP=../FIRM_OPERATIONAL_MQTT_PROTOBUFF/components
+OUT="${TMPDIR:-/tmp}/gov_core_host"
+mkdir -p "$OUT"
+
+INC="-I governance_core/include -I governance_core/src -I gov_port_posix -I $CJSON_DIR \
+     -I $APP/nanopb -I $APP/device_status -I $APP/device_error -I $APP/device_telemetry"
+
+gcc -c -w $INC "$CJSON_DIR/cJSON.c" -o "$OUT/cJSON.o"
+for c in $APP/nanopb/pb_common.c $APP/nanopb/pb_encode.c \
+         $APP/device_status/device_status.pb.c $APP/device_error/device_error.pb.c \
+         $APP/device_telemetry/device_telemetry.pb.c; do
+    gcc -c -w $INC "$c" -o "$OUT/$(basename "$c").o"
+done
+
+g++ -std=c++17 -Wall -Wextra -Wno-missing-field-initializers $INC \
+    governance_core/src/*.cpp gov_port_posix/gov_port_posix.cpp test/test_core.cpp \
+    "$OUT"/*.o -lpthread -o "$OUT/test_core"
+
+fail=0
+for s in badport full minimal nohttp cycle platform platform_overlap platform_dedupe; do
+    "$OUT/test_core" "$s" || fail=1
+done
+[ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }
