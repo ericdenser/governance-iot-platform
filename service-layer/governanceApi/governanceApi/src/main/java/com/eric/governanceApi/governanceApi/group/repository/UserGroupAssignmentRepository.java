@@ -16,6 +16,10 @@ public interface UserGroupAssignmentRepository extends JpaRepository<UserGroupAs
 
     List<UserGroupAssignment> findByGroupId(Long groupId);
 
+    // (keycloakUserId, group UUID) of every assignment, any role
+    @Query("SELECT a.id.keycloakUserId, a.group.groupId FROM UserGroupAssignment a")
+    List<Object[]> findAllUserGroupPairs();
+
     List<UserGroupAssignment> findByIdKeycloakUserId(String keycloakUserId);
 
     Optional<UserGroupAssignment> findByIdKeycloakUserIdAndGroupGroupId(String keycloakUserId, String groupId);

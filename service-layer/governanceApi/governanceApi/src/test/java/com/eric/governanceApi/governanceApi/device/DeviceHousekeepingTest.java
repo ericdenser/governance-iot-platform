@@ -36,7 +36,7 @@ class DeviceHousekeepingTest {
     private final DeviceRepository devices = mock(DeviceRepository.class);
     private final KeycloakDeviceClientService keycloak = mock(KeycloakDeviceClientService.class);
     private final HotStateService hotState = mock(HotStateService.class);
-    private final DeviceRevokeService revokeService = new DeviceRevokeService(devices, keycloak, hotState);
+    private final DeviceRevokeService revokeService = new DeviceRevokeService(devices, keycloak, hotState, event -> { });
 
     private final ProvisioningTokenRepository tokens = mock(ProvisioningTokenRepository.class);
     private final DeviceGroupMembershipRepository memberships = mock(DeviceGroupMembershipRepository.class);

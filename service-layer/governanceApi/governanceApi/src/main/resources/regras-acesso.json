@@ -147,5 +147,19 @@
   "/groups/*": {
     "GET":    ["ROLE_ADMIN", "ROLE_USER"],
     "DELETE": ["ROLE_ADMIN"]
+  },
+  "/data-clients": {
+    "GET": ["ROLE_ADMIN"],
+    "POST": ["ROLE_ADMIN"]
+  },
+  "/data-clients/*": {
+    "GET": ["ROLE_ADMIN"],
+    "DELETE": ["ROLE_ADMIN"]
+  },
+  "/data-clients/*/groups": {
+    "PUT": ["ROLE_ADMIN"]
+  },
+  "/data-clients/*/rotate-secret": {
+    "POST": ["ROLE_ADMIN"]
   }
 }

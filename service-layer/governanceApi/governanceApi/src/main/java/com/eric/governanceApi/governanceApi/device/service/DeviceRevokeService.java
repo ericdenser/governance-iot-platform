@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.eric.governanceApi.governanceApi.shared.event.AccessChanged;
+
 import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService;
 
@@ -22,13 +25,16 @@ public class DeviceRevokeService {
     private final DeviceRepository deviceRepository;
     private final KeycloakDeviceClientService keycloakDeviceClientService;
     private final HotStateService hotStateService;
+    private final ApplicationEventPublisher events;
 
     public DeviceRevokeService(DeviceRepository deviceRepository,
                                KeycloakDeviceClientService keycloakDeviceClientService,
-                               HotStateService hotStateService) {
+                               HotStateService hotStateService,
+                               ApplicationEventPublisher events) {
         this.deviceRepository = deviceRepository;
         this.keycloakDeviceClientService = keycloakDeviceClientService;
         this.hotStateService = hotStateService;
+        this.events = events;
     }
 
 
@@ -57,6 +63,7 @@ public class DeviceRevokeService {
         // REVOKED que acabamos de setar. Guard adicional no scheduler
         // (WHERE status <> 'REVOKED') é a rede de segurança.
         hotStateService.evict(deviceId);
+        events.publishEvent(new AccessChanged("device revoked"));
 
         log.info("Device {} revoked (Keycloak client {} deleted, hot state evicted)",
                  deviceId, device.getKeycloakInternalId());

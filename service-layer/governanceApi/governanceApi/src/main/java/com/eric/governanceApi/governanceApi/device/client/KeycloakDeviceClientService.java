@@ -6,9 +6,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -16,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
 import com.eric.governanceApi.governanceApi.device.dto.CreatedKeycloakClient;
+import com.eric.governanceApi.governanceApi.shared.keycloak.KeycloakAdminToken;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
@@ -23,7 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 public class KeycloakDeviceClientService {
     
     private final RestClient restClient;
-    private final OAuth2AuthorizedClientManager authorizedClientManager;
+    private final KeycloakAdminToken keycloakAdminToken;
 
     @Value("${keycloak.url}")
     private String keycloakAdminUrl;
@@ -34,14 +32,14 @@ public class KeycloakDeviceClientService {
     private int deviceTokenLifespanS;
 
 
-    public KeycloakDeviceClientService(RestClient restClient, OAuth2AuthorizedClientManager authorizedClientManager) {
+    public KeycloakDeviceClientService(RestClient restClient, KeycloakAdminToken adminToken) {
         this.restClient = restClient;
-        this.authorizedClientManager = authorizedClientManager;
+        this.keycloakAdminToken = adminToken;
     }
 
 
     public CreatedKeycloakClient createClient(String deviceUuid) {
-        String adminToken = fetchAdminToken();
+        String adminToken = keycloakAdminToken.get();
         String location; // contem o internalId
 
         // POST para criar o client
@@ -97,7 +95,7 @@ public class KeycloakDeviceClientService {
             return;
         }
 
-        String adminToken = fetchAdminToken();
+        String adminToken = keycloakAdminToken.get();
 
         try {
             restClient.delete()
@@ -118,17 +116,4 @@ public class KeycloakDeviceClientService {
     }
 
 
-    private String fetchAdminToken() {
-        OAuth2AuthorizeRequest req = OAuth2AuthorizeRequest
-            .withClientRegistrationId("gov-api")
-            .principal("gov-api")
-            .build();
-
-        OAuth2AuthorizedClient client = authorizedClientManager.authorize(req);
-        if (client == null) {
-            throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Failed authorizing gov-api (verify client_secret and credentials)");
-        }
-
-        return client.getAccessToken().getTokenValue();
-    }
 }

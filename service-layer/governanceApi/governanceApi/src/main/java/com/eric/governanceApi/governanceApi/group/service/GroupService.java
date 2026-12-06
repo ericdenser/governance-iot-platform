@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.group.service;
 
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -135,8 +136,15 @@ public class GroupService {
             }
         }
 
+        Map<Long, Long> groupsOfDevice = new HashMap<>();
+        if (CurrentUser.isAdmin()) {
+            for (Object[] r : membershipRepository.countGroupsOfDevicesIn(group.getId())) {
+                groupsOfDevice.put((Long) r[0], (Long) r[1]);
+            }
+        }
         return membershipRepository.findByGroupId(group.getId()).stream()
-                .map(GroupDeviceMemberDTO::from)
+                .map(m -> GroupDeviceMemberDTO.from(m, CurrentUser.isAdmin()
+                        ? (int) (groupsOfDevice.getOrDefault(m.getDevice().getId(), 1L) - 1) : null))
                 .toList();
     }
 

@@ -3,6 +3,10 @@ package com.eric.governanceApi.governanceApi.support;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfileService;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
+import com.eric.governanceApi.governanceApi.dataclient.service.DataClients;
+import com.eric.governanceApi.governanceApi.access.service.AccessSnapshots;
+import com.eric.governanceApi.governanceApi.dataclient.service.DataClientService;
+import com.eric.governanceApi.governanceApi.dataclient.client.DataClientKeycloak;
 import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
 import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
@@ -59,7 +63,7 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
           Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
           DeviceRollbackHandler.class, DeviceProvisionedHandler.class, HardwareProfiles.class,
-          HardwareProfileService.class })
+          HardwareProfileService.class, DataClients.class, DataClientService.class, AccessSnapshots.class })
 public abstract class FlowTest {
 
     @DynamicPropertySource
@@ -71,6 +75,7 @@ public abstract class FlowTest {
     @MockitoBean protected FirmwareStorageService storage;
     @MockitoBean protected KeycloakDeviceClientService keycloak;
     @MockitoBean protected AuditService audit;
+    @MockitoBean protected DataClientKeycloak dataClientKeycloak;
 
     @Autowired protected TestEntityManager em;
 

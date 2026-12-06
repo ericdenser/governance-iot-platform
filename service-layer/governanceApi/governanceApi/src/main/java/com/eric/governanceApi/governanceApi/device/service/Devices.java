@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +39,12 @@ public class Devices {
         Map<String, String> out = new LinkedHashMap<>();
         for (Object[] row : repository.findAllDeviceChips()) out.put((String) row[0], (String) row[1]);
         return out;
+    }
+
+    // Every device with what data readers need to list it
+    public List<DeviceCard> cards() {
+        return repository.findAllCards().stream().map(r -> new DeviceCard((String) r[0], (String) r[1], (String) r[2],
+                (String) r[3], r[4] == DeviceStatus.REVOKED)).toList();
     }
 
     public Optional<String> nameOf(String deviceId) {

@@ -167,4 +167,35 @@ class GroupFlowTest extends FlowTest {
         assertThrows(ResourceNotFoundException.class, () -> groups.listDevicesInGroup(lab.getGroupId()));
         assertThrows(ResourceNotFoundException.class, () -> groups.listUsers(lab.getGroupId()));
     }
+
+    @Test
+    void adminSeesWhenADeviceAlsoBelongsToOtherGroups() {
+        DeviceGroup farm1 = group("farm1");
+        DeviceGroup farm2 = group("farm2");
+        Device shared = someDevice("shared");
+        Device alone = someDevice("alone");
+        join(shared, farm1);
+        join(shared, farm2);
+        join(alone, farm1);
+        sync();
+
+        var listed = groups.listDevicesInGroup(farm1.getGroupId());
+
+        assertEquals(1, listed.stream().filter(d -> d.deviceId().equals(shared.getDeviceId())).findFirst().orElseThrow().otherGroupCount());
+        assertEquals(0, listed.stream().filter(d -> d.deviceId().equals(alone.getDeviceId())).findFirst().orElseThrow().otherGroupCount());
+    }
+
+    @Test
+    void nonAdminDoesNotLearnAboutOtherGroups() {
+        DeviceGroup farm1 = group("farm1");
+        DeviceGroup farm2 = group("farm2");
+        Device shared = someDevice("shared");
+        join(shared, farm1);
+        join(shared, farm2);
+        assign("viewer-1", farm1, GroupRole.VIEWER);
+        sync();
+        TestAuth.user("viewer-1");
+
+        assertNull(groups.listDevicesInGroup(farm1.getGroupId()).get(0).otherGroupCount());
+    }
 }

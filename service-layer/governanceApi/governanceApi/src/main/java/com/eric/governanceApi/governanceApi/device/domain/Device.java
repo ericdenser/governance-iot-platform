@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.device.domain;
 
+import com.eric.governanceApi.governanceApi.shared.event.AccessRemovalListener;
+import jakarta.persistence.EntityListeners;
+
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareSensorConfig;
 import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
@@ -34,6 +37,7 @@ import jakarta.persistence.Table;
 import lombok.NoArgsConstructor;
 
 @Entity
+@EntityListeners(AccessRemovalListener.class)
 @Table(name = "devices")
 @Data
 @NoArgsConstructor

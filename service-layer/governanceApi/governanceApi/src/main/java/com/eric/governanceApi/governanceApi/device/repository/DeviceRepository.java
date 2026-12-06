@@ -27,6 +27,10 @@ public interface DeviceRepository extends JpaRepository<Device, Long>{
     @Query("SELECT d.deviceId, d.chip FROM Device d")
     List<Object[]> findAllDeviceChips();
 
+    // deviceId, name, hardware code, running version, status of every device
+    @Query("SELECT d.deviceId, d.name, d.chip, v.version, d.status FROM Device d LEFT JOIN d.firmwareVersion v")
+    List<Object[]> findAllCards();
+
     @Query("SELECT d.name FROM Device d WHERE d.deviceId = :deviceId")
     Optional<String> findNameByDeviceId(@Param("deviceId") String deviceId);
 

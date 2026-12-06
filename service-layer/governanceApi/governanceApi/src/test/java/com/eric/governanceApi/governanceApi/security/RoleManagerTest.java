@@ -80,4 +80,24 @@ class RoleManagerTest {
         assertFalse(allowed(null, "GET", "/devices"));
         assertFalse(allowed("ROLE_DEVICE", "GET", "/devices"));
     }
+
+    @Test
+    void dataClientsAreAdminOnly() {
+        String[][] routes = {
+            {"GET", "/data-clients"}, {"POST", "/data-clients"},
+            {"GET", "/data-clients/data-x"}, {"DELETE", "/data-clients/data-x"},
+            {"PUT", "/data-clients/data-x/groups"}, {"POST", "/data-clients/data-x/rotate-secret"},
+        };
+        for (String[] r : routes) {
+            assertFalse(allowed("ROLE_USER", r[0], r[1]), r[0] + " " + r[1]);
+            assertTrue(allowed("ROLE_ADMIN", r[0], r[1]), r[0] + " " + r[1]);
+        }
+    }
+
+    @Test
+    void aDataReaderTokenReachesNothingInTheGovApi() {
+        assertFalse(allowed("ROLE_DATA_READER", "GET", "/devices"));
+        assertFalse(allowed("ROLE_DATA_READER", "GET", "/devices/abc"));
+        assertFalse(allowed("ROLE_DATA_READER", "GET", "/data-clients"));
+    }
 }

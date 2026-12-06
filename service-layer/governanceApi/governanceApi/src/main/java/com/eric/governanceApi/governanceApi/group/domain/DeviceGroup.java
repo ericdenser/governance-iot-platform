@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.group.domain;
 
+import com.eric.governanceApi.governanceApi.shared.event.AccessChangeListener;
+import jakarta.persistence.EntityListeners;
+
 import com.eric.governanceApi.governanceApi.shared.persistence.AuthoredEntity;
 
 import java.time.Instant;
@@ -21,6 +24,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
+@EntityListeners(AccessChangeListener.class)
 @Table(name = "device_group")
 @Getter
 @Setter

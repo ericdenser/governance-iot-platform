@@ -99,6 +99,10 @@ minio:
   region: ${MINIO_REGION}
 
 app:
+  access:
+    # Redis copy of who sees which device (read by data-access): wait after a change, full rebuild interval
+    debounce-ms: 1000
+    rebuild-ms: 300000
   hotstate:
     # Intervalo do HotStatePersistenceScheduler
     persist-interval-ms: 300000

@@ -1,6 +1,11 @@
 package com.eric.governanceApi.governanceApi.group.service;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Set;
+import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
@@ -53,6 +58,26 @@ public class Groups {
     // Any role in any group the device is in
     public boolean canSee(String userId, String deviceId) {
         return userId != null && memberships.countAccessibleByDeviceAndUser(deviceId, userId) > 0;
+    }
+
+    // group UUID -> deviceIds in it
+    public Map<String, Set<String>> deviceIdsByGroup() {
+        return pairs(memberships.findAllGroupDevicePairs());
+    }
+
+    // keycloakUserId -> group UUIDs where the user has any role
+    public Map<String, Set<String>> groupIdsByUser() {
+        return pairs(assignments.findAllUserGroupPairs());
+    }
+
+    private static Map<String, Set<String>> pairs(List<Object[]> rows) {
+        Map<String, Set<String>> out = new HashMap<>();
+        for (Object[] r : rows) out.computeIfAbsent((String) r[0], k -> new HashSet<>()).add((String) r[1]);
+        return out;
+    }
+
+    public Optional<DeviceGroup> find(String groupId) {
+        return groups.findByGroupId(groupId);
     }
 
     public List<DeviceGroup> ofDevice(Long deviceDbId) {

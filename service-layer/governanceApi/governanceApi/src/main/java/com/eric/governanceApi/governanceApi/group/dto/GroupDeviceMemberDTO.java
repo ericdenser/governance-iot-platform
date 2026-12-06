@@ -11,16 +11,19 @@ public record GroupDeviceMemberDTO(
         DeviceStatus status,
         String addedByUsername,
         String addedByActorId,
-        Instant addedAt
+        Instant addedAt,
+        Integer otherGroupCount
 ) {
-    public static GroupDeviceMemberDTO from(DeviceGroupMembership m) {
+    // otherGroupCount: admins only (null otherwise), so nobody learns about groups they are not in
+    public static GroupDeviceMemberDTO from(DeviceGroupMembership m, Integer otherGroupCount) {
         return new GroupDeviceMemberDTO(
                 m.getDevice().getDeviceId(),
                 m.getDevice().getName(),
                 m.getDevice().getStatus(),
                 m.getAddedByUsername(),
                 m.getAddedByActorId(),
-                m.getAddedAt()
+                m.getAddedAt(),
+                otherGroupCount
         );
     }
 }

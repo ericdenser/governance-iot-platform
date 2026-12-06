@@ -15,6 +15,18 @@ public interface DeviceGroupMembershipRepository extends JpaRepository<DeviceGro
 
     List<DeviceGroupMembership> findByGroupId(Long groupId);
 
+    // For the devices of a group: (device db id, number of groups it is in)
+    @Query("""
+        SELECT m.device.id, COUNT(m) FROM DeviceGroupMembership m
+        WHERE m.device.id IN (SELECT g.device.id FROM DeviceGroupMembership g WHERE g.group.id = :groupId)
+        GROUP BY m.device.id
+        """)
+    List<Object[]> countGroupsOfDevicesIn(@Param("groupId") Long groupId);
+
+    // (group UUID, deviceId) of every membership
+    @Query("SELECT m.group.groupId, m.device.deviceId FROM DeviceGroupMembership m")
+    List<Object[]> findAllGroupDevicePairs();
+
     boolean existsByDeviceDeviceIdAndGroupGroupId(String deviceId, String groupId);
 
     Optional<DeviceGroupMembership> findByDeviceDeviceIdAndGroupGroupId(String deviceId, String groupId);
