@@ -1,0 +1,58 @@
+server:
+  port: 8091
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: data-access
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Public issuer (the "iss" tokens carry); keys are fetched from the internal URL below
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+  data:
+    redis:
+      host: ${REDIS_STREAMS_HOST:localhost}
+      port: ${REDIS_STREAMS_PORT:6380}
+      password: ${REDIS_STREAMS_PASSWORD:}
+      timeout: 5000ms
+
+keycloak:
+  internal-issuer-uri: ${KEYCLOAK_INTERNAL_ISSUER_URI:${KEYCLOAK_ISSUER_URI}}
+
+influxdb:
+  url: ${INFLUX_URL:http://localhost:8086}
+  # Read-only token for the telemetry bucket, never the datalogger's write token
+  token: ${INFLUX_READ_TOKEN}
+  org: ${INFLUX_ORG:mackenzie}
+  bucket: ${INFLUX_BUCKET:telemetry_bucket}
+
+data-access:
+  max-period-days: 366
+  max-points: 10000
+  raw-page-size: 5000
+  latest-lookback-days: 30
+  max-queries-per-second: 20
+  max-concurrent-per-sub: 4
+  max-devices-per-query: 50
+  online-window: 5m
+  influx-max-concurrent: 4
+  # Whole-call limit of one Influx query (the client's read timeout only covers idle gaps)
+  influx-call-timeout: 30s
+  cache:
+    # Total points held by the result cache (each Page weighs its point count)
+    max-points: 200000
+    recent-ttl: 10s
+    closed-ttl: 5m
+    latest-ttl: 5s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true

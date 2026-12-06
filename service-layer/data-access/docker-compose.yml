@@ -1,0 +1,59 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-security: &default-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  data-access:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROXY_ACTIVE: ${PROXY_ACTIVE:-false}
+        PROXY_HOST: ${PROXY_HOST:-}
+        PROXY_PORT: ${PROXY_PORT:-}
+        PROXY_USER: ${PROXY_USER:-}
+        PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+    container_name: ${DATA_ACCESS_CONTAINER_NAME:-iot-data-access}
+    # No ports: reachable only from the docker network (platform BFF now, data-access-net later)
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
+      KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
+      REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}
+      REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
+      REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
+      INFLUX_URL: ${INFLUX_URL:-http://influxdb:8086}
+      INFLUX_ORG: ${INFLUX_ORG:-mackenzie}
+      INFLUX_BUCKET: ${INFLUX_BUCKET:-telemetry_bucket}
+      # Read-only token (make influx-read-token); empty keeps /devices up and answers 503 on history
+      INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8091/actuator/health/liveness 2>/dev/null | grep -q UP || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${DATA_ACCESS_MEMORY_LIMIT:-384M}
+          cpus: '0.5'
+          pids: 512
+    restart: unless-stopped
+    <<: *default-security
+    logging: *default-logging
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    name: ${DOCKER_NETWORK:-app-net}
+    external: ${DOCKER_NETWORK_EXTERNAL:-true}

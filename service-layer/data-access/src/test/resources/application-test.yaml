@@ -1,0 +1,10 @@
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://keycloak.test/realms/IOT-REALM
+influxdb:
+  token: test-token
+keycloak:
+  internal-issuer-uri: http://keycloak.test/realms/IOT-REALM
