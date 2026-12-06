@@ -100,19 +100,23 @@ const colorOf = (id: string): string => {
 }
 
 const fetchSeries = async () => {
-  const ids = config.value.deviceIds
+  // only devices still in the list: ids saved in the browser may no longer exist or be visible
+  const ids = selectedDevices.value.map(d => d.deviceId)
   if (!ids.length) { series.value = new Map(); return }
   const w = WINDOWS[config.value.window]
   loading.value = !series.value.size
-  const results = await Promise.allSettled(ids.map(id => telemetryApi.series(id, w.minutes, w.resolution)))
-  const next = new Map<string, TelemetryPointDTO[]>()
-  results.forEach((r, i) => { if (r.status === 'fulfilled') next.set(ids[i], r.value.data ?? []) })
-  failed.value = results.every(r => r.status === 'rejected')
-  series.value = next
-  loading.value = false
+  try {
+    series.value = await telemetryApi.seriesMany(ids, w.minutes, w.resolution)
+    failed.value = false
+  } catch {
+    // a transient error (429/503) keeps the last good lines; the message only replaces an empty chart
+    failed.value = ![...series.value.values()].some(points => points.length)
+  } finally {
+    loading.value = false
+  }
 }
 
-watch(() => [config.value.window, config.value.deviceIds.join(',')], fetchSeries)
+watch(() => [config.value.window, selectedDevices.value.map(d => d.deviceId).join(',')], fetchSeries)
 
 onMounted(() => {
   fetchSeries()

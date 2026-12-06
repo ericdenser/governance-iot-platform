@@ -56,6 +56,7 @@ app:
   keycloak-issuer-uri: ${KEYCLOAK_ISSUER_URI}
   keycloak-internal-issuer-uri: ${KEYCLOAK_INTERNAL_ISSUER_URI:${KEYCLOAK_ISSUER_URI}}
   gov-api-url: ${GOVAPI_URL}
+  data-access-url: ${APP_DATA_ACCESS_URL:http://iot-data-access:8091}
   keycloak-admin-url: ${KEYCLOAK_ADMIN_URL}
   session:
     cookie-secure: ${APP_SESSION_COOKIE_SECURE:false}
