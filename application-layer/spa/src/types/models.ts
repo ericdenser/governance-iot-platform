@@ -261,6 +261,8 @@ export interface GroupDeviceMemberDTO {
   addedByActorId: string | null
   addedByUsername: string | null
   assignedAt: string
+  // admins only; null for everyone else
+  otherGroupCount: number | null
 }
 
 // ── Command / Event / Error ─────────────────────────────────────────────────
@@ -425,4 +427,31 @@ export interface PendingDeviceDTO {
 export interface TelemetryPointDTO {
   timestamp: string
   readings: Record<string, number>
+}
+
+// ── Data clients (integrations) ─────────────────────────────────────────────
+export interface GroupRef {
+  groupId: string
+  name: string
+}
+
+export interface DataClientDTO {
+  clientId: string
+  name: string
+  enabled: boolean
+  groups: GroupRef[]
+  createdAt: string
+  createdByUsername: string | null
+  revokedAt: string | null
+  revokedByUsername: string | null
+}
+
+// The secret comes only here and on rotation: never keep it
+export interface DataClientCreatedDTO {
+  client: DataClientDTO
+  clientSecret: string
+}
+
+export interface DataClientSecretDTO {
+  clientSecret: string
 }

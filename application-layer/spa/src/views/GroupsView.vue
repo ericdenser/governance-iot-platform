@@ -291,6 +291,9 @@ onMounted(async () => {
                   <div class="row-main">
                     <router-link :to="`/devices/${d.deviceId}`" class="row-name">{{ d.name }}</router-link>
                     <span class="row-sub mono" :title="d.deviceId">{{ d.deviceId.slice(0, 8) }}</span>
+                    <span v-if="d.otherGroupCount" class="row-shared">
+                      Também em {{ d.otherGroupCount }} outro{{ d.otherGroupCount > 1 ? 's' : '' }} grupo{{ d.otherGroupCount > 1 ? 's' : '' }}: visível para todos eles
+                    </span>
                   </div>
                   <StatusLabel kind="device" :code="d.status" class="row-status" />
                   <span class="row-by">{{ d.addedByUsername ? `por ${d.addedByUsername}` : '' }}</span>
@@ -414,6 +417,7 @@ onMounted(async () => {
 a.row-name:hover { color: var(--accent); }
 .row-sub { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 .row-status { font-size: var(--text-xs); }
+.row-shared { font-size: var(--text-xs); color: var(--warning); }
 .row-role { font-size: var(--text-sm); color: var(--text-secondary); min-width: 96px; }
 .role-select { width: auto; min-width: 96px; padding: 4px 8px; }
 .row-by { flex: 0 1 140px; font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
