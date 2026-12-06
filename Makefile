@@ -31,7 +31,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -103,6 +103,9 @@ net:  ## Cria a rede docker compartilhada (idempotente)
 	else \
 		printf "$(GREEN)OK$(RESET) rede '$(DOCKER_NETWORK)' ja existe\n"; \
 	fi
+
+keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
+	@bash scripts/keycloak-data-access.sh
 
 build: check-env  ## Rebuilda imagens dos servicos (use quando codigo mudou)
 	@for f in $(SERVICE_COMPOSES); do \

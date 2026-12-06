@@ -50,6 +50,14 @@
   "roles": {
     "realm": [
       {
+        "name": "ROLE_DATA_READER",
+        "description": "Read-only access to device data through data-access (service clients of user projects)",
+        "composite": false,
+        "clientRole": false,
+        "containerId": "dd1ba216-f987-41fa-9385-0a608a3e891e",
+        "attributes": {}
+      },
+      {
         "id": "093ddc4c-7bdc-443c-9c19-b5eb68c7ad1c",
         "name": "uma_authorization",
         "description": "${role_uma_authorization}",
@@ -2671,7 +2679,9 @@
       "serviceAccountClientId": "gov-api",
       "clientRoles": {
         "realm-management": [
-          "manage-clients"
+          "manage-clients",
+          "manage-users",
+          "view-realm"
         ],
         "agent-mqtt": [
           "GOV_API"
