@@ -19,6 +19,7 @@ SERVICE_COMPOSES := \
 	$(REPO_ROOT)/service-layer/agents/agent-mqtt/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/event-handler/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/datalogger/datalogger/docker-compose.yml \
+	$(REPO_ROOT)/service-layer/data-access/docker-compose.yml \
 	$(REPO_ROOT)/application-layer/bff/docker-compose.yml \
 	$(REPO_ROOT)/application-layer/spa/docker-compose.yml
 
@@ -31,7 +32,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access influx-read-token
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -106,6 +107,9 @@ net:  ## Cria a rede docker compartilhada (idempotente)
 
 keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
 	@bash scripts/keycloak-data-access.sh
+
+influx-read-token:  ## Cria (uma vez) o token so de leitura do InfluxDB do data-access e imprime para o .env
+	@ENV_FILE=$(ENV_FILE) bash scripts/influx-read-token.sh
 
 build: check-env  ## Rebuilda imagens dos servicos (use quando codigo mudou)
 	@for f in $(SERVICE_COMPOSES); do \
@@ -196,7 +200,7 @@ status:  ## Status detalhado (health + restarts) de todos containers do stack
 
 rebuild: check-env net  ## Rebuild + recria so os servicos citados. Uso: make rebuild SVC=spa (ou SVC="bff spa")
 	@if [ -z "$(SVC)" ]; then \
-		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (govapi, agent-mqtt, event-handler, datalogger, bff, spa)\n"; \
+		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa)\n"; \
 		exit 1; \
 	fi
 	@for svc in $(SVC); do \
