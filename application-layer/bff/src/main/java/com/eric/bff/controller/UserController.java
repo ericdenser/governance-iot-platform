@@ -3,6 +3,7 @@ package com.eric.bff.controller;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
@@ -18,6 +19,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.eric.bff.config.KeycloakAdminClient;
+import com.eric.bff.service.UserService;
+import com.eric.bff.service.UserVisibility;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 
 @RestController
 public class UserController {
@@ -28,24 +34,39 @@ public class UserController {
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
     private final KeycloakAdminClient keycloakAdminClient;
+    private final UserService userService;
+    private final UserVisibility visibility;
 
-    public UserController(KeycloakAdminClient keycloakAdminClient) {
+    public UserController(KeycloakAdminClient keycloakAdminClient, UserService userService, UserVisibility visibility) {
         this.keycloakAdminClient = keycloakAdminClient;
+        this.userService = userService;
+        this.visibility = visibility;
     }
 
+    // Admins list everyone; anyone else only the people who share a group with them
     @GetMapping("/users")
-    public ResponseEntity<List<Map<String, Object>>> listUsers() {
-        List<Map<String, Object>> raw = keycloakAdminClient.listUsers();
-        List<Map<String, Object>> result = raw.stream()
+    public ResponseEntity<List<Map<String, Object>>> listUsers(OAuth2AuthenticationToken auth,
+                                                               HttpServletRequest request, HttpServletResponse response) {
+        Set<String> visible = isAdmin(auth, request, response) ? null : visibility.idsSharingAGroup();
+        List<Map<String, Object>> result = keycloakAdminClient.listUsers().stream()
+            .filter(u -> visible == null || visible.contains(String.valueOf(u.get("id"))))
             .map(UserController::toResponse)
             .toList();
         return ResponseEntity.ok(result);
     }
 
     @GetMapping("/users/{userId}")
-    public ResponseEntity<Map<String, Object>> getUser(@PathVariable String userId) {
+    public ResponseEntity<Map<String, Object>> getUser(@PathVariable String userId, OAuth2AuthenticationToken auth,
+                                                       HttpServletRequest request, HttpServletResponse response) {
+        if (!isAdmin(auth, request, response) && !visibility.idsSharingAGroup().contains(userId)) {
+            return ResponseEntity.notFound().build();
+        }
         Map<String, Object> raw = keycloakAdminClient.getUser(userId);
         return ResponseEntity.ok(toResponse(raw));
+    }
+
+    private boolean isAdmin(OAuth2AuthenticationToken auth, HttpServletRequest request, HttpServletResponse response) {
+        return auth != null && userService.checkUserHasRole(List.of("ROLE_ADMIN"), auth, request, response);
     }
 
     @PostMapping("/users")
