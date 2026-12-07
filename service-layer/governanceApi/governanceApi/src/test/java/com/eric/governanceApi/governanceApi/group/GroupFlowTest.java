@@ -79,9 +79,13 @@ class GroupFlowTest extends FlowTest {
     @Test
     void membersManageDevicesButViewersDoNot() {
         DeviceGroup lab = group("lab");
+        DeviceGroup field = group("field");
         Device device = someDevice("a");
+        join(device, field);
         assign("member-1", lab, GroupRole.MEMBER);
+        assign("member-1", field, GroupRole.VIEWER);
         assign("viewer-1", lab, GroupRole.VIEWER);
+        assign("viewer-1", field, GroupRole.VIEWER);
         sync();
 
         TestAuth.user("viewer-1");
@@ -142,7 +146,7 @@ class GroupFlowTest extends FlowTest {
     }
 
     @Test
-    void aUserListsOnlyTheirGroupsUnlessTheyAskForAll() {
+    void aUserListsOnlyTheirGroupsEvenWhenAskingForAll() {
         DeviceGroup mine = group("mine");
         group("other");
         assign("member-1", mine, GroupRole.MEMBER);
@@ -153,9 +157,8 @@ class GroupFlowTest extends FlowTest {
         assertEquals(List.of("mine"), onlyMine.stream().map(DeviceGroupResponseDTO::name).toList());
         assertEquals(GroupRole.MEMBER, onlyMine.get(0).myRole());
 
-        List<DeviceGroupResponseDTO> all = groups.listGroups(true);
-        assertEquals(2, all.size());
-        assertNull(all.stream().filter(g -> g.name().equals("other")).findFirst().orElseThrow().myRole());
+        // other farms' groups stay invisible, even by name
+        assertEquals(List.of("mine"), groups.listGroups(true).stream().map(DeviceGroupResponseDTO::name).toList());
     }
 
     @Test

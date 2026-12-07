@@ -63,7 +63,7 @@ const assignableRoles = computed<GroupRole[]>(() =>
 const canChangeRole = (u: GroupMemberResponseDTO) =>
   authStore.isAdmin || (myRole.value === 'OWNER' && u.role !== 'OWNER')
 
-// Non-members only see that the group exists
+// The API only returns the groups the user belongs to (admins get all)
 const canOpen = (g: DeviceGroupResponseDTO) => authStore.isAdmin || g.myRole != null
 
 // ── Loaders ────────────────────────────────────────────────────────────────

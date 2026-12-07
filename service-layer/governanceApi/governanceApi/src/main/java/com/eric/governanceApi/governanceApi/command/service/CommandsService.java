@@ -236,6 +236,10 @@ public class CommandsService {
         List<CommandRecord> records = CurrentUser.isAdmin()
                 ? commandRecordRepository.findByBatch_BatchIdOrderByIdAsc(batchId)
                 : commandRecordRepository.findByBatchIdVisibleTo(batchId, CurrentUser.id());
+        // Same rule as the batch list: nothing the caller can see means no batch for them
+        if (records.isEmpty() && !CurrentUser.isAdmin()) {
+            throw new ResourceNotFoundException(ErrorCode.COMMAND_NOT_FOUND, "Batch de comando " + batchId + " não encontrado.");
+        }
 
         return records.stream().map(CommandRecordResponseDTO::from).toList();
     }

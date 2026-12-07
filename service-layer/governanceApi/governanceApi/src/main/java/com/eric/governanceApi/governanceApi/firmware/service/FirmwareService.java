@@ -538,6 +538,7 @@ public class FirmwareService {
     // Delete é destrutivo: só OWNER do grupo dono (ou admin). MEMBER não basta.
     private void requireFirmwareOwnership(Firmware fw) {
         if (CurrentUser.isAdmin()) return;
+        requireFirmwareAccess(fw); // another farm's firmware is "not found", never "forbidden"
         if (fw.getOwnerGroupId() == null) {
             throw new SecurityException("Apenas administradores podem deletar firmware de plataforma.");
         }
@@ -549,6 +550,7 @@ public class FirmwareService {
 
     private void requireFirmwareManagement(Firmware fw) {
         if (CurrentUser.isAdmin()) return;
+        requireFirmwareAccess(fw); // another farm's firmware is "not found", never "forbidden"
         if (fw.getOwnerGroupId() == null) {
             throw new SecurityException("Apenas administradores podem gerenciar firmware de plataforma.");
         }

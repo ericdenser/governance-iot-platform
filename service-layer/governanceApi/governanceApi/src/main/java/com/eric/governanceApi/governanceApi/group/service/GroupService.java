@@ -3,7 +3,6 @@ package com.eric.governanceApi.governanceApi.group.service;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,20 +66,14 @@ public class GroupService {
         if (actorId == null || CurrentUser.isAdmin()) {
             return groupRepository.findAll().stream().map(DeviceGroupResponseDTO::from).toList();
         }
-        List<UserGroupAssignment> mine = assignmentRepository.findByIdKeycloakUserId(actorId);
-        if (!all) {
-            return mine.stream().map(a -> DeviceGroupResponseDTO.from(a.getGroup(), a.getRole())).toList();
-        }
-        // Everyone can see that a group exists; devices/users stay restricted to members
-        Map<String, GroupRole> roleByGroup = mine.stream()
-                .collect(Collectors.toMap(a -> a.getGroup().getGroupId(), UserGroupAssignment::getRole));
-        return groupRepository.findAll().stream()
-                .map(g -> DeviceGroupResponseDTO.from(g, roleByGroup.get(g.getGroupId())))
-                .toList();
+        // Non-admins only learn of their own groups, with or without all (other farms stay invisible)
+        return assignmentRepository.findByIdKeycloakUserId(actorId).stream()
+                .map(a -> DeviceGroupResponseDTO.from(a.getGroup(), a.getRole())).toList();
     }
 
     @Transactional(readOnly = true)
     public DeviceGroupResponseDTO getGroup(String groupId) {
+        requireAssigned(groupId);
         return DeviceGroupResponseDTO.from(findGroupOrThrow(groupId));
     }
 
@@ -101,6 +94,10 @@ public class GroupService {
         requireMemberOrAbove(groupId);
 
         DeviceGroup group = findGroupOrThrow(groupId);
+        // A non-admin can only bring in a device they already see, never one from another farm
+        if (!CurrentUser.isAdmin() && membershipRepository.countAccessibleByDeviceAndUser(deviceId, CurrentUser.id()) == 0) {
+            throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
+        }
         Device device = devices.find(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND,
                     "Device " + deviceId + " não encontrado."));
@@ -152,6 +149,7 @@ public class GroupService {
 
     @Transactional(readOnly = true)
     public boolean checkDeviceMembership(String groupId, String deviceId) {
+        requireAssigned(groupId);
         findGroupOrThrow(groupId);
         return membershipRepository.existsByDeviceDeviceIdAndGroupGroupId(deviceId, groupId);
     }
@@ -243,8 +241,18 @@ public class GroupService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND, "Grupo " + groupId + " não encontrado."));
     }
 
+    // A group the caller has no role in does not exist for them (404, not 403)
+    private void requireAssigned(String groupId) {
+        if (CurrentUser.isAdmin()) return;
+        String actorId = CurrentUser.id();
+        if (actorId == null || !assignmentRepository.existsByIdKeycloakUserIdAndGroupGroupId(actorId, groupId)) {
+            throw new ResourceNotFoundException(ErrorCode.GROUP_NOT_FOUND, "Grupo " + groupId + " não encontrado.");
+        }
+    }
+
     private void requireOwnerOrAdmin(String groupId) {
         if (CurrentUser.isAdmin()) return;
+        requireAssigned(groupId);
         String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
         boolean isOwner = assignmentRepository
@@ -256,6 +264,7 @@ public class GroupService {
 
     private void requireMemberOrAbove(String groupId) {
         if (CurrentUser.isAdmin()) return;
+        requireAssigned(groupId);
         String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
         boolean hasMemberOrAbove = assignmentRepository

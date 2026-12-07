@@ -142,7 +142,12 @@ public class DeviceProvisioningService {
         Device device = deviceRepository.findByDeviceId(deviceId)
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado."));
         Set<String> allowed = provisionableGroupIds();
-        if (allowed != null && groups.ofDevice(device.getId()).stream()
+        List<DeviceGroup> deviceGroups = groups.ofDevice(device.getId());
+        // A device outside every group of the caller does not exist for them
+        if (allowed != null && deviceGroups.stream().noneMatch(g -> groups.of(CurrentUser.id()).contains(g.getGroupId()))) {
+            throw new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND, "Device " + deviceId + " não encontrado.");
+        }
+        if (allowed != null && deviceGroups.stream()
                 .noneMatch(g -> allowed.contains(g.getGroupId()))) {
             throw new SecurityException("Sem permissão de MEMBER/OWNER no grupo do device.");
         }
