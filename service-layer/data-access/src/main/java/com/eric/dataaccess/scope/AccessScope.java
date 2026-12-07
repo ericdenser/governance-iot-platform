@@ -32,11 +32,20 @@ public class AccessScope {
     private record Versioned<T>(String version, T value) {}
 
     private final StringRedisTemplate redis;
-    private final Cache<String, Versioned<Set<String>>> sets = Caffeine.newBuilder().maximumSize(10_000).build();
-    private final Cache<String, Versioned<Map<String, String>>> devices = Caffeine.newBuilder().maximumSize(50_000).build();
+    // Also time-bounded: a version number can repeat if the streams Redis is ever reset
+    private static final java.time.Duration MAX_AGE = java.time.Duration.ofMinutes(1);
+    private final Cache<String, Versioned<Set<String>>> sets;
+    private final Cache<String, Versioned<Map<String, String>>> devices;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AccessScope(StringRedisTemplate redis) {
+        this(redis, com.github.benmanes.caffeine.cache.Ticker.systemTicker());
+    }
+
+    public AccessScope(StringRedisTemplate redis, com.github.benmanes.caffeine.cache.Ticker ticker) {
         this.redis = redis;
+        this.sets = Caffeine.newBuilder().maximumSize(10_000).expireAfterWrite(MAX_AGE).ticker(ticker).build();
+        this.devices = Caffeine.newBuilder().maximumSize(50_000).expireAfterWrite(MAX_AGE).ticker(ticker).build();
     }
 
     public String version() {

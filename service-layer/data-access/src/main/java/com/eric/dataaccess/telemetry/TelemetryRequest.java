@@ -86,11 +86,21 @@ public record TelemetryRequest(
 
     private Instant snap(Instant t, boolean up) {
         long step = every.toMillis();
-        long offset = tz != null && every.compareTo(Duration.ofHours(1)) >= 0 ? tz.getRules().getOffset(t).getTotalSeconds() * 1000L : 0;
-        long local = t.toEpochMilli() + offset;
+        if (tz == null) {
+            long floor = Math.floorDiv(t.toEpochMilli(), step) * step;
+            return Instant.ofEpochMilli(up && floor != t.toEpochMilli() ? floor + step : floor);
+        }
+        java.time.ZonedDateTime z = t.atZone(tz);
+        if (every.equals(Duration.ofDays(1))) {
+            // local midnights, whatever the day's length (DST days have 23 or 25 hours)
+            java.time.ZonedDateTime start = z.toLocalDate().atStartOfDay(tz);
+            return (up && !start.toInstant().equals(t) ? z.toLocalDate().plusDays(1).atStartOfDay(tz) : start).toInstant();
+        }
+        // sub-day windows on local wall-clock edges, as Flux places them with location
+        long local = z.toLocalDateTime().toInstant(java.time.ZoneOffset.UTC).toEpochMilli();
         long floor = Math.floorDiv(local, step) * step;
         long snapped = up && floor != local ? floor + step : floor;
-        return Instant.ofEpochMilli(snapped - offset);
+        return java.time.LocalDateTime.ofInstant(Instant.ofEpochMilli(snapped), java.time.ZoneOffset.UTC).atZone(tz).toInstant();
     }
 
     private static List<String> list(String csv) {
@@ -128,7 +138,11 @@ public record TelemetryRequest(
     private static ZoneId zone(String v) {
         if (!TZ.matcher(v).matches()) throw bad("tz inválido");
         try {
-            return ZoneId.of(v);
+            ZoneId z = ZoneId.of(v);
+            // region ids only (America/Sao_Paulo): Flux's timezone.location does not take fixed offsets
+            boolean region = !(z instanceof java.time.ZoneOffset) && (z.getId().contains("/") || z.getId().equals("UTC"));
+            if (!region) throw bad("tz deve ser uma região, ex.: America/Sao_Paulo");
+            return z;
         } catch (DateTimeException e) {
             throw bad("tz inválido");
         }

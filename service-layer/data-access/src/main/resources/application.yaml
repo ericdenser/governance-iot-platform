@@ -46,6 +46,14 @@ data-access:
     recent-ttl: 10s
     closed-ttl: 5m
     latest-ttl: 5s
+  stream:
+    max-per-sub: 5
+    max-connections: 500
+    # Events waiting per connection; a full queue closes that (slow) connection
+    queue-size: 256
+    heartbeat: 15s
+    resume-max: 10000
+    scope-check: 1s
 
 management:
   endpoints:

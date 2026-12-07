@@ -34,6 +34,10 @@ public class JwtConfig {
     @Value("${keycloak.internal-issuer-uri}")
     private String internalIssuerUri;
 
+    // Client roles only count from the platform's own client; a role on any other client never makes an admin
+    @Value("${data-access.admin-client:iot-bff}")
+    private String adminClient = "iot-bff";
+
     @Bean
     public JwtDecoder jwtDecoder() {
         NimbusJwtDecoder decoder = NimbusJwtDecoder
@@ -49,10 +53,8 @@ public class JwtConfig {
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             List<String> roles = new ArrayList<>(rolesOf(jwt.getClaimAsMap("realm_access")));
             Map<String, Object> resourceAccess = jwt.getClaimAsMap("resource_access");
-            if (resourceAccess != null) {
-                resourceAccess.values().forEach(v -> {
-                    if (v instanceof Map<?, ?> client) roles.addAll(rolesOf(client));
-                });
+            if (resourceAccess != null && resourceAccess.get(adminClient) instanceof Map<?, ?> client) {
+                roles.addAll(rolesOf(client));
             }
             return roles.stream()
                     .map(r -> r.toUpperCase().startsWith("ROLE_") ? r.toUpperCase() : "ROLE_" + r.toUpperCase())

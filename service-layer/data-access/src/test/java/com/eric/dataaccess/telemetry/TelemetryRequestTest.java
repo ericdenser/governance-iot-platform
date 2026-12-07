@@ -13,13 +13,14 @@ import org.junit.jupiter.api.Test;
 import com.eric.dataaccess.web.DataAccessLimits;
 
 // Nothing from the client reaches a query unless it passed these checks
-class TelemetryRequestTest {
+public class TelemetryRequestTest {
 
-    static final DataAccessLimits LIMITS = limits(200_000, Duration.ofSeconds(30));
+    public static final DataAccessLimits LIMITS = limits(200_000, Duration.ofSeconds(30));
 
     public static DataAccessLimits limits(int cachePoints, Duration influxCallTimeout) {
         return new DataAccessLimits(366, 10_000, 5_000, 30, 20, 4, 50, Duration.ofMinutes(5), 4, influxCallTimeout,
-                new DataAccessLimits.Cache(cachePoints, Duration.ofSeconds(10), Duration.ofMinutes(5), Duration.ofSeconds(5)));
+                new DataAccessLimits.Cache(cachePoints, Duration.ofSeconds(10), Duration.ofMinutes(5), Duration.ofSeconds(5)),
+                new DataAccessLimits.Stream(5, 500, 256, Duration.ofSeconds(15), 10_000, Duration.ofSeconds(1)));
     }
 
     private static Map<String, String> base() {
@@ -59,6 +60,36 @@ class TelemetryRequestTest {
         bad(p);
         p.put("tz", "America/Sao_Paulo\")");
         bad(p);
+    }
+
+    @Test
+    void offsetTzIsRejected() {
+        for (String tz : new String[] {"+05", "UTC+3", "-03:00"}) {
+            Map<String, String> p = with("every", "1h");
+            p.put("tz", tz);
+            bad(p);
+        }
+    }
+
+    @Test
+    void dayWindowsFollowDst() {
+        Map<String, String> p = base();
+        p.put("from", "2026-03-07T12:00:00Z");
+        p.put("to", "2026-03-09T12:00:00Z");
+        p.put("every", "1d");
+        p.put("tz", "America/New_York");
+        TelemetryRequest r = TelemetryRequest.parse(p, LIMITS);
+        assertEquals(Instant.parse("2026-03-07T05:00:00Z"), r.alignedFrom());
+        assertEquals(Instant.parse("2026-03-10T04:00:00Z"), r.alignedTo());
+    }
+
+    @Test
+    void subHourOffsetAligns() {
+        Map<String, String> p = base();
+        p.put("from", "2026-12-01T10:07:00Z");
+        p.put("every", "10m");
+        p.put("tz", "Asia/Kathmandu");
+        assertEquals(Instant.parse("2026-12-01T10:05:00Z"), TelemetryRequest.parse(p, LIMITS).alignedFrom());
     }
 
     @Test

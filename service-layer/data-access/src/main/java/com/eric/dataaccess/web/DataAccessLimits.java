@@ -17,7 +17,11 @@ public record DataAccessLimits(
         Duration onlineWindow,
         int influxMaxConcurrent,
         Duration influxCallTimeout,
-        Cache cache) {
+        Cache cache,
+        Stream stream) {
+
+    // Live feed: connections per subject and in total, per-connection queue, heartbeat, resume window, scope recheck
+    public record Stream(int maxPerSub, int maxConnections, int queueSize, Duration heartbeat, int resumeMax, Duration scopeCheck) {}
 
     public record Cache(int maxPoints, Duration recentTtl, Duration closedTtl, Duration latestTtl) {}
 }

@@ -39,6 +39,18 @@ class JwtConfigTest {
     }
 
     @Test
+    void adminFromAnotherClientIsNotAdmin() {
+        Jwt jwt = token("Bearer", Map.of("resource_access", Map.of("some-service", Map.of("roles", List.of("ROLE_ADMIN")))));
+        assertFalse(Caller.from(config.jwtAuthenticationConverter().convert(jwt)).admin());
+    }
+
+    @Test
+    void realmAdminRoleCounts() {
+        Jwt jwt = token("Bearer", Map.of("realm_access", Map.of("roles", List.of("ROLE_ADMIN"))));
+        assertTrue(Caller.from(config.jwtAuthenticationConverter().convert(jwt)).admin());
+    }
+
+    @Test
     void dataReaderIsNotAdmin() {
         Jwt jwt = token("Bearer", Map.of("realm_access", Map.of("roles", List.of("ROLE_DATA_READER"))));
         var auth = (JwtAuthenticationToken) config.jwtAuthenticationConverter().convert(jwt);

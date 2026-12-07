@@ -22,7 +22,7 @@ public class SecurityConfig {
             .csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                 .requestMatchers("/actuator/health/**").permitAll()
                 .requestMatchers("/data/v1/**").hasAnyAuthority("ROLE_ADMIN", "ROLE_USER", "ROLE_DATA_READER")
                 .anyRequest().denyAll())

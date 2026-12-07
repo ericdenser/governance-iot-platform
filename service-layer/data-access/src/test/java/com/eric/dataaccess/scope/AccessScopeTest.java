@@ -81,6 +81,19 @@ class AccessScopeTest {
     }
 
     @Test
+    void staleScopeIsDroppedEvenIfVersionRepeats() {
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+        AccessScope timed = new AccessScope(Containers.redis(), now::get);
+        assertEquals(Set.of("d1", "d2"), timed.visibleDevices(ANA));
+
+        // same version (e.g. a reset Redis counted back up to it), different content
+        Containers.redis().opsForSet().remove("access:sub:ana", "d2");
+        assertEquals(Set.of("d1", "d2"), timed.visibleDevices(ANA));
+        now.addAndGet(java.time.Duration.ofSeconds(61).toNanos());
+        assertEquals(Set.of("d1"), timed.visibleDevices(ANA));
+    }
+
+    @Test
     void unchangedVersionSkipsTheSetRead() {
         StringRedisTemplate counting = spy(Containers.redis());
         AccessScope cached = new AccessScope(counting);

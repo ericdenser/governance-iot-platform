@@ -34,6 +34,12 @@ public class ErrorHandler {
         return body(s, e.getReason() == null ? s.getReasonPhrase() : e.getReason());
     }
 
+    // The client hung up (usually a live stream): nothing can be written back and it is not a server fault
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void clientGone(Exception e) {
+        log.debug("client disconnected: {}", e.getMessage());
+    }
+
     // Framework errors keep their status; Redis trouble is "try again"; anything else is a 500 with a body
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> other(Exception e) {
@@ -61,6 +67,7 @@ public class ErrorHandler {
     }
 
     private static ResponseEntity<ApiError> body(HttpStatus s, String message) {
-        return ResponseEntity.status(s).body(new ApiError(code(s), message));
+        // explicit type: a refused SSE request (Accept: text/event-stream) still gets the JSON error
+        return ResponseEntity.status(s).contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(new ApiError(code(s), message));
     }
 }
