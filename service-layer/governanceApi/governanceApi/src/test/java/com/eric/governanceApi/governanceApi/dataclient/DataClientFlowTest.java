@@ -33,6 +33,7 @@ import com.eric.governanceApi.governanceApi.support.FlowTest;
 class DataClientFlowTest extends FlowTest {
 
     @Autowired DataClientService service;
+    @Autowired com.eric.governanceApi.governanceApi.group.service.GroupService groupService;
 
     private DeviceGroup farm1;
     private DeviceGroup farm2;
@@ -123,6 +124,46 @@ class DataClientFlowTest extends FlowTest {
         assertFalse(revoked.enabled());
         assertEquals("admin-1-name", revoked.revokedByUsername());
         assertThrows(ConflictException.class, () -> service.revoke(clientId));
+    }
+
+    @Test
+    void revokeSucceedsWhenKeycloakIsDown() {
+        String clientId = create("Estação", farm1).client().clientId();
+        sync();
+        org.mockito.Mockito.doThrow(new com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException(
+                com.eric.governanceApi.governanceApi.shared.exception.ErrorCode.KEYCLOAK_CLIENT_ERROR, "down"))
+                .when(dataClientKeycloak).delete("int-1");
+
+        service.revoke(clientId);
+        sync();
+
+        assertFalse(service.get(clientId).enabled());
+    }
+
+    @Test
+    void groupUsedByADataClientCannotBeDeleted() {
+        create("Estação", farm1);
+        sync();
+
+        ConflictException e = assertThrows(ConflictException.class, () -> { groupService.deleteGroup(farm1.getGroupId()); sync(); });
+        assertEquals(com.eric.governanceApi.governanceApi.shared.exception.ErrorCode.GROUP_IN_USE_BY_DATA_CLIENT, e.getErrorCode());
+    }
+
+    @Test
+    void aRevokedClientDoesNotHoldItsGroups() {
+        String clientId = create("Estação", farm1).client().clientId();
+        sync();
+        service.revoke(clientId);
+        sync();
+
+        groupService.deleteGroup(farm1.getGroupId());
+        sync();
+    }
+
+    @Test
+    void createdClientIsTheAuditTarget() {
+        DataClientCreatedDTO created = create("Estação", farm1);
+        assertEquals(created.client().clientId(), created.auditTargetId());
     }
 
     @Test

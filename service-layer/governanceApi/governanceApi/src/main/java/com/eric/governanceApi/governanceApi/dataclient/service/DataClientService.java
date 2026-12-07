@@ -45,7 +45,7 @@ public class DataClientService {
         this.groups = groups;
     }
 
-    @Auditable(action = AuditAction.DATA_CLIENT_CREATED, targetType = "DATA_CLIENT")
+    @Auditable(action = AuditAction.DATA_CLIENT_CREATED, targetType = "DATA_CLIENT", targetIdFromResult = true)
     @Transactional
     public DataClientCreatedDTO create(CreateDataClientRequest request) {
         String name = validName(request.name());
@@ -96,7 +96,12 @@ public class DataClientService {
     public void revoke(String clientId) {
         DataClient client = find(clientId);
         client.revoke(CurrentUser.id(), CurrentUser.username());
-        keycloak.delete(client.getKeycloakInternalId());
+        // access ends with the projection; if Keycloak is down the reconciler deletes the client later
+        try {
+            keycloak.delete(client.getKeycloakInternalId());
+        } catch (RuntimeException e) {
+            log.warn("Data client {} revoked, Keycloak delete deferred to the reconciler: {}", clientId, e.getMessage());
+        }
         log.info("Data client {} revoked", clientId);
     }
 

@@ -9,11 +9,13 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
 import com.eric.governanceApi.governanceApi.device.dto.CreatedKeycloakClient;
 import com.eric.governanceApi.governanceApi.shared.keycloak.KeycloakAdminToken;
+import com.eric.governanceApi.governanceApi.shared.keycloak.ServiceAccountRoles;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
@@ -32,9 +34,12 @@ public class KeycloakDeviceClientService {
     private int deviceTokenLifespanS;
 
 
-    public KeycloakDeviceClientService(RestClient restClient, KeycloakAdminToken adminToken) {
+    private final ServiceAccountRoles roles;
+
+    public KeycloakDeviceClientService(RestClient restClient, KeycloakAdminToken adminToken, ServiceAccountRoles roles) {
         this.restClient = restClient;
         this.keycloakAdminToken = adminToken;
+        this.roles = roles;
     }
 
 
@@ -71,19 +76,26 @@ public class KeycloakDeviceClientService {
         }
         String internalId = location.substring(location.lastIndexOf('/') + 1);
 
-        // GET no client para buscar a secret 
-        @SuppressWarnings("rawtypes")
-        Map resp = restClient.get()
-                .uri(keycloakAdminUrl + "/clients/{id}/client-secret", internalId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
-                .retrieve()
-                .body(Map.class);
-
-        if (resp == null || resp.get("value") == null) {
-            throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Keycloak returned empty client-secret for internalId=" + internalId);
+        String secret;
+        try {
+            // GET no client para buscar a secret
+            @SuppressWarnings("rawtypes")
+            Map resp = restClient.get()
+                    .uri(keycloakAdminUrl + "/clients/{id}/client-secret", internalId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .retrieve()
+                    .body(Map.class);
+            if (resp == null || resp.get("value") == null) {
+                throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Keycloak returned empty client-secret for internalId=" + internalId);
+            }
+            secret = resp.get("value").toString();
+            // the device token must not carry ROLE_USER from the realm default role
+            roles.dropDefaultRole(adminToken, internalId);
+        } catch (RestClientException | InfrastructureException e) {
+            deleteClient(internalId);
+            throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR,
+                "Keycloak device client setup failed for " + deviceUuid + ": " + e.getMessage(), e);
         }
-
-        String secret = resp.get("value").toString();
 
         log.info("Keycloak client created: deviceUuid={} internalId={}", deviceUuid, internalId);
         return new CreatedKeycloakClient(internalId, deviceUuid, secret);

@@ -14,4 +14,6 @@ public @interface Auditable {
     String targetType() default "";
     /** 0-based index of the method argument to use as targetId. -1 = none. */
     int targetIdArg() default -1;
+    /** Take targetId from the returned AuditTarget (the call creates the target). */
+    boolean targetIdFromResult() default false;
 }

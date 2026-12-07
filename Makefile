@@ -32,7 +32,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access influx-read-token
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles influx-read-token
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -107,6 +107,9 @@ net:  ## Cria a rede docker compartilhada (idempotente)
 
 keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
 	@bash scripts/keycloak-data-access.sh
+
+keycloak-device-roles:  ## Tira a role padrao do realm (ROLE_USER) dos clients de device ja existentes (idempotente)
+	@bash scripts/keycloak-device-roles.sh
 
 influx-read-token:  ## Cria (uma vez) o token so de leitura do InfluxDB do data-access e imprime para o .env
 	@ENV_FILE=$(ENV_FILE) bash scripts/influx-read-token.sh

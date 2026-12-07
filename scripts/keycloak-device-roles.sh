@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Removes the realm default role (which grants ROLE_USER) from the service account of every device client.
+# Idempotent; users and other clients are not touched.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+set -a; source .env; set +a
+
+KC_CONTAINER="${KEYCLOAK_CONTAINER_NAME:-iot-keycloak}"
+REALM="${KEYCLOAK_REALM:-IOT-REALM}"
+KC_USER="${KEYCLOAK_ADMIN:-admin}"
+KC_PASS="${KEYCLOAK_ADMIN_PASSWORD:-admin}"
+
+kcadm() { docker exec "$KC_CONTAINER" /opt/keycloak/bin/kcadm.sh "$@"; }
+
+kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null
+
+DEFAULT_ROLE="$(kcadm get "realms/$REALM" | python3 -I -c 'import sys,json; print(json.load(sys.stdin)["defaultRole"]["name"])')"
+
+# Device clients are the ones whose clientId is the device UUID
+DEVICES="$(kcadm get clients -r "$REALM" --fields clientId,serviceAccountsEnabled | python3 -I -c '
+import sys, json, re
+uuid = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+for c in json.load(sys.stdin):
+    if c.get("serviceAccountsEnabled") and uuid.match(c.get("clientId", "")):
+        print(c["clientId"])')"
+
+changed=0; total=0
+for client in $DEVICES; do
+    total=$((total + 1))
+    account="service-account-${client}"
+    if kcadm get-roles -r "$REALM" --uusername "$account" | grep -q "\"name\" : \"$DEFAULT_ROLE\""; then
+        kcadm remove-roles -r "$REALM" --uusername "$account" --rolename "$DEFAULT_ROLE"
+        changed=$((changed + 1))
+    fi
+done
+echo "OK $total device(s); default role ($DEFAULT_ROLE) removed from $changed"

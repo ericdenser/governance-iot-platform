@@ -16,6 +16,7 @@ import org.springframework.web.client.RestClientException;
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
 import com.eric.governanceApi.governanceApi.shared.keycloak.KeycloakAdminToken;
+import com.eric.governanceApi.governanceApi.shared.keycloak.ServiceAccountRoles;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -25,18 +26,19 @@ import lombok.extern.slf4j.Slf4j;
 public class DataClientKeycloak {
 
     static final String DATA_READER_ROLE = "ROLE_DATA_READER";
-    static final String DEFAULT_ROLE = "default-roles-iot-bff";
     private static final int TOKEN_LIFESPAN_S = 300;
 
     private final RestClient restClient;
     private final KeycloakAdminToken adminToken;
     private final String adminUrl;
+    private final ServiceAccountRoles roles;
 
     public DataClientKeycloak(RestClient restClient, KeycloakAdminToken adminToken,
-                              @Value("${keycloak.url}") String adminUrl) {
+                              @Value("${keycloak.url}") String adminUrl, ServiceAccountRoles roles) {
         this.restClient = restClient;
         this.adminToken = adminToken;
         this.adminUrl = adminUrl;
+        this.roles = roles;
     }
 
     public CreatedServiceClient create(String clientId) {
@@ -46,7 +48,7 @@ public class DataClientKeycloak {
             String secret = (String) get(token, "/clients/{id}/client-secret", internalId).get("value");
             String sub = (String) get(token, "/clients/{id}/service-account-user", internalId).get("id");
             mapRealmRole(token, HttpMethod.POST, sub, get(token, "/roles/{name}", DATA_READER_ROLE));
-            mapRealmRole(token, HttpMethod.DELETE, sub, get(token, "/roles/{name}", DEFAULT_ROLE));
+            roles.dropDefaultRoleOfUser(token, sub);
             log.info("Data client created in Keycloak: clientId={} internalId={}", clientId, internalId);
             return new CreatedServiceClient(clientId, internalId, sub, secret);
         } catch (RestClientException | InfrastructureException e) {
@@ -54,6 +56,26 @@ public class DataClientKeycloak {
             delete(internalId);
             throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR,
                     "Keycloak data client setup failed for " + clientId + ": " + e.getMessage(), e);
+        }
+    }
+
+    public record KeycloakClientRef(String clientId, String internalId) {}
+
+    // Clients whose clientId contains "data-" (Keycloak search is a substring match)
+    public List<KeycloakClientRef> list() {
+        try {
+            List<?> body = restClient.get()
+                    .uri(adminUrl + "/clients?clientId=data-&search=true&max=1000")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken.get())
+                    .retrieve()
+                    .body(List.class);
+            if (body == null) return List.of();
+            return body.stream().filter(Map.class::isInstance).map(Map.class::cast)
+                    .filter(m -> m.get("clientId") != null && m.get("id") != null)
+                    .map(m -> new KeycloakClientRef(m.get("clientId").toString(), m.get("id").toString()))
+                    .toList();
+        } catch (RestClientException e) {
+            throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Keycloak list clients failed: " + e.getMessage(), e);
         }
     }
 

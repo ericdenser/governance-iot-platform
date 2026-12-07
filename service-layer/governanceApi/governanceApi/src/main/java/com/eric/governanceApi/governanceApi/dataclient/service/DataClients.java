@@ -20,6 +20,17 @@ public class DataClients {
         this.repository = repository;
     }
 
+    // A group still read by an active data client cannot be deleted (its scope would silently shrink)
+    @org.springframework.context.event.EventListener
+    @Transactional(readOnly = true)
+    public void onGroupDeleting(com.eric.governanceApi.governanceApi.shared.event.GroupDeleting event) {
+        if (repository.existsActiveWithGroup(event.groupId())) {
+            throw new com.eric.governanceApi.governanceApi.shared.exception.ConflictException(
+                com.eric.governanceApi.governanceApi.shared.exception.ErrorCode.GROUP_IN_USE_BY_DATA_CLIENT,
+                "O grupo é lido por um cliente de dados ativo. Tire o grupo do cliente em Integrações antes de excluir.");
+        }
+    }
+
     // Service account sub -> group UUIDs it may read; revoked clients are left out
     @Transactional(readOnly = true)
     public Map<String, Set<String>> groupIdsByActiveClient() {

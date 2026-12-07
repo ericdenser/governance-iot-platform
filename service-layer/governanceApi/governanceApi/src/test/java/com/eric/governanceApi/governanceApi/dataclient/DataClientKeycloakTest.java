@@ -29,6 +29,7 @@ import com.eric.governanceApi.governanceApi.dataclient.client.DataClientKeycloak
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureException;
 import com.eric.governanceApi.governanceApi.shared.keycloak.KeycloakAdminToken;
+import com.eric.governanceApi.governanceApi.shared.keycloak.ServiceAccountRoles;
 
 // Data clients are Keycloak service clients that carry the data reader role and nothing from the default role
 class DataClientKeycloakTest {
@@ -44,7 +45,8 @@ class DataClientKeycloakTest {
         server = MockRestServiceServer.bindTo(builder).build();
         KeycloakAdminToken token = mock(KeycloakAdminToken.class);
         when(token.get()).thenReturn("adm");
-        keycloak = new DataClientKeycloak(builder.build(), token, ADMIN);
+        RestClient rest = builder.build();
+        keycloak = new DataClientKeycloak(rest, token, ADMIN, new ServiceAccountRoles(rest, ADMIN));
     }
 
     private void expectClientCreated() {
@@ -70,10 +72,11 @@ class DataClientKeycloakTest {
         server.expect(requestTo(ADMIN + "/users/sub-1/role-mappings/realm")).andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("[{\"id\":\"r1\",\"name\":\"ROLE_DATA_READER\"}]"))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
-        server.expect(requestTo(ADMIN + "/roles/default-roles-iot-bff")).andExpect(method(HttpMethod.GET))
-                .andRespond(withSuccess("{\"id\":\"d1\",\"name\":\"default-roles-iot-bff\"}", MediaType.APPLICATION_JSON));
+        // the default role name comes from the realm, not from a constant
+        server.expect(requestTo(ADMIN)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"realm\":\"iot\",\"defaultRole\":{\"id\":\"d1\",\"name\":\"default-roles-iot\"}}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(ADMIN + "/users/sub-1/role-mappings/realm")).andExpect(method(HttpMethod.DELETE))
-                .andExpect(content().json("[{\"id\":\"d1\",\"name\":\"default-roles-iot-bff\"}]"))
+                .andExpect(content().json("[{\"id\":\"d1\",\"name\":\"default-roles-iot\"}]"))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
 
         CreatedServiceClient created = keycloak.create("data-x");

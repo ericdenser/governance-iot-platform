@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.domain;
 
+import com.eric.governanceApi.governanceApi.shared.event.AccessFingerprinted;
 import com.eric.governanceApi.governanceApi.shared.event.AccessRemovalListener;
 import jakarta.persistence.EntityListeners;
 
@@ -41,7 +42,7 @@ import lombok.NoArgsConstructor;
 @Table(name = "devices")
 @Data
 @NoArgsConstructor
-public class Device {
+public class Device implements AccessFingerprinted {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -209,4 +210,25 @@ public class Device {
     }
 
 
+
+    // Fields of the access projection as they were loaded; not persisted, not part of equality
+    @jakarta.persistence.Transient
+    @lombok.ToString.Exclude
+    @lombok.EqualsAndHashCode.Exclude
+    private transient String accessFingerprintAtLoad;
+
+    @Override
+    public String accessFingerprint() {
+        return name + "|" + chip + "|" + (firmwareVersion == null ? "" : firmwareVersion.getId());
+    }
+
+    @Override
+    public void rememberAccessFingerprint() {
+        accessFingerprintAtLoad = accessFingerprint();
+    }
+
+    @Override
+    public boolean accessFingerprintChanged() {
+        return !accessFingerprint().equals(accessFingerprintAtLoad);
+    }
 }

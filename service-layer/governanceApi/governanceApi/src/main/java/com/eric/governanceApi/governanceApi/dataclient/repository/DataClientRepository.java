@@ -19,4 +19,7 @@ public interface DataClientRepository extends JpaRepository<DataClient, Long> {
     // (service account sub, group UUID) of every active client
     @Query("SELECT c.serviceAccountSub, g.group.groupId FROM DataClient c JOIN c.groups g WHERE c.enabled = true")
     List<Object[]> findActiveScopes();
+
+    @Query("SELECT COUNT(c) > 0 FROM DataClient c JOIN c.groups g WHERE c.enabled = true AND g.group.groupId = :groupId")
+    boolean existsActiveWithGroup(@org.springframework.data.repository.query.Param("groupId") String groupId);
 }

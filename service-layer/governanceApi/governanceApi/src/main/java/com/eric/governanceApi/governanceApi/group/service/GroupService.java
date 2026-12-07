@@ -42,6 +42,7 @@ public class GroupService {
     private final DeviceGroupMembershipRepository membershipRepository;
     private final UserGroupAssignmentRepository assignmentRepository;
     private final Devices devices;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     // ── Groups ────────────────────────────────────────────────────────────────
 
@@ -87,6 +88,7 @@ public class GroupService {
     @Transactional
     public void deleteGroup(String groupId) {
         DeviceGroup group = findGroupOrThrow(groupId);
+        events.publishEvent(new com.eric.governanceApi.governanceApi.shared.event.GroupDeleting(groupId));
         groupRepository.delete(group);
         log.info("Grupo '{}' removido.", groupId);
     }

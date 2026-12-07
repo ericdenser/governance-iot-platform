@@ -142,6 +142,13 @@ class AccessChangeEventsFlowTest extends FlowTest {
     }
 
     @Test
+    void renameRefreshesTheProjection() {
+        Device d = em.find(Device.class, device.getId());
+        d.setName("estacao-norte");
+        assertAnnounced();
+    }
+
+    @Test
     void aDeviceStatusUpdateDoesNotPublish() {
         Device d = em.find(Device.class, device.getId());
         d.setStatus(DeviceStatus.COMMAND_PENDING);

@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.audit.service;
 
+import com.eric.governanceApi.governanceApi.audit.AuditTarget;
 import com.eric.governanceApi.governanceApi.audit.Auditable;
 
 import java.util.ArrayList;
@@ -56,6 +57,7 @@ public class AuditAspect {
 
         try {
             Object result = pjp.proceed();
+            if (auditable.targetIdFromResult() && result instanceof AuditTarget t) targetId = t.auditTargetId();
             return result;
         } catch (Throwable t) {
             success = false;
