@@ -22,9 +22,9 @@ public class DeviceController {
     }
 
     @GetMapping
-    public ResponseEntity<String> listAll() {
+    public ResponseEntity<String> listAll(HttpServletRequest request) {
         return restClient.get()
-                .uri(govApiUrl + "/devices")
+                .uri(java.net.URI.create(govApiUrl + "/devices" + queryString(request))) // already encoded by the browser
                 .retrieve()
                 .toEntity(String.class);
     }

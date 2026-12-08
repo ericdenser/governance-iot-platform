@@ -93,6 +93,8 @@ public class SecurityConfig {
             )
             .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
             .addFilterAfter(adminOnlyFilter, UsernamePasswordAuthenticationFilter.class)
+            // 20 req/s per user, bursts up to 40 (a screen loads several calls at once); SSE is not counted
+            .addFilterAfter(new UserRateLimitFilter(20, 40, System::nanoTime), AdminOnlyFilter.class)
             .exceptionHandling(ex -> ex
                 .defaultAuthenticationEntryPointFor(
                     new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),

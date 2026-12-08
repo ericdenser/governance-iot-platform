@@ -202,10 +202,12 @@ public class DeviceProvisioningService {
         deviceRepository.findByMacAddress(request.getMacAddress())
             .filter(existing -> !existing.getDeviceId().equals(device.getDeviceId()))
             .ifPresent(existing -> {
+                // Public route: the operator finds the other device by MAC in the platform, the caller learns nothing more
+                log.warn("Ativação recusada: MAC {} já pertence ao device {} (status={})",
+                    request.getMacAddress(), existing.getDeviceId(), existing.getStatus());
                 throw new ConflictException(ErrorCode.DEVICE_ALREADY_PROVISIONED,
-                    "MAC " + request.getMacAddress() + " ja registrado no device "
-                    + existing.getDeviceId() + " (status=" + existing.getStatus()
-                    + "). Revogue o device anterior antes de reprovisionar o mesmo hardware.");
+                    "MAC " + request.getMacAddress() + " ja registrado em outro device. "
+                    + "Revogue o device anterior antes de reprovisionar o mesmo hardware.");
             });
 
         CreatedKeycloakClient created = keycloakDeviceClientService.createClient(device.getDeviceId());

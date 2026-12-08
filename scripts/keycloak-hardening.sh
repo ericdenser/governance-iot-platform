@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Hardens existing realms (the import template already has these): brute-force lockout, password policy,
+# login/admin events, and no password login through IOT-REALM's public admin-cli. Idempotent.
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+set -a; source .env; set +a
+
+KC_CONTAINER="${KEYCLOAK_CONTAINER_NAME:-iot-keycloak}"
+REALM="${KEYCLOAK_REALM:-IOT-REALM}"
+KC_USER="${KEYCLOAK_ADMIN:-admin}"
+KC_PASS="${KEYCLOAK_ADMIN_PASSWORD:-admin}"
+
+kcadm() { docker exec "$KC_CONTAINER" /opt/keycloak/bin/kcadm.sh "$@"; }
+
+kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null
+
+# 5 wrong passwords lock the account for 1 min, growing to 15 min; never permanent (no lockout DoS)
+for r in master "$REALM"; do
+    kcadm update "realms/$r" \
+        -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=5 \
+        -s waitIncrementSeconds=60 -s maxFailureWaitSeconds=900 -s minimumQuickLoginWaitSeconds=60 \
+        -s 'passwordPolicy=length(10) and notUsername(undefined) and notEmail(undefined)' \
+        -s eventsEnabled=true -s eventsExpiration=2592000 \
+        -s adminEventsEnabled=true -s adminEventsDetailsEnabled=false
+    echo "OK realm $r: bloqueio por forca bruta, politica de senha, eventos de login e admin"
+done
+
+# Public client accepting username+password is an unthrottled guessing endpoint; the platform never uses it
+ADMIN_CLI_ID=$(kcadm get clients -r "$REALM" -q clientId=admin-cli --fields id --format csv --noquotes)
+kcadm update "clients/$ADMIN_CLI_ID" -r "$REALM" -s directAccessGrantsEnabled=false
+echo "OK $REALM/admin-cli sem login direto por senha"
+echo "Senhas atuais fora da politica continuam valendo ate a proxima troca."

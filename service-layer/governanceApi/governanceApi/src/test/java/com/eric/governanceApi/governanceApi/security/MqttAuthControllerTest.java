@@ -7,12 +7,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
+import com.eric.governanceApi.governanceApi.device.domain.Device;
+import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
+import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.device.web.MqttAuthController;
 
 // What the broker asks before letting a client connect, publish or subscribe
@@ -23,7 +27,38 @@ class MqttAuthControllerTest {
     private static final int READ = 1, WRITE = 2, SUBSCRIBE = 4;
 
     private final JwtDecoder decoder = mock(JwtDecoder.class);
-    private final MqttAuthController controller = new MqttAuthController(decoder);
+    private final Devices devices = mock(Devices.class);
+    private final MqttAuthController controller = new MqttAuthController(decoder, devices);
+
+    private void registered(String deviceId, DeviceStatus status) {
+        Device d = new Device();
+        d.setDeviceId(deviceId);
+        d.setStatus(status);
+        when(devices.find(deviceId)).thenReturn(Optional.of(d));
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void knownDevice() {
+        registered(DEVICE, DeviceStatus.ACTIVE);
+    }
+
+    @Test
+    void onlyDevicesAndThePlatformAgentMayConnect() {
+        assertTrue(controller.verify(tokenOf("agent-mqtt"), null).getBody().ok());
+        // valid realm tokens that are not devices: a data client, a user through admin-cli, an unknown client
+        assertFalse(controller.verify(tokenOf("data-farm-a1b2c3"), null).getBody().ok());
+        assertFalse(controller.verify(tokenOf("admin-cli"), null).getBody().ok());
+        assertFalse(controller.verify(tokenOf("iot-bff"), null).getBody().ok());
+        assertFalse(controller.verify(tokenOf(OTHER), null).getBody().ok());
+    }
+
+    @Test
+    void aRevokedDeviceCannotConnectEvenWithAValidToken() {
+        registered(OTHER, DeviceStatus.REVOKED);
+        assertFalse(controller.verify(tokenOf(OTHER), null).getBody().ok());
+        registered(OTHER, DeviceStatus.PROVISIONING);
+        assertTrue(controller.verify(tokenOf(OTHER), null).getBody().ok());
+    }
 
     private String tokenOf(String clientId) {
         Jwt.Builder jwt = Jwt.withTokenValue("token-" + clientId).header("alg", "none").subject("sub");

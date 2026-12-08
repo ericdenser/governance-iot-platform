@@ -1,14 +1,5 @@
 package com.eric.agentmqtt.service;
 
-import com.eric.agent.proto.DeviceError;
-import com.eric.agent.proto.DeviceStatus;
-import com.eric.agent.proto.DeviceTelemetry;
-import com.eric.agent.proto.SensorReading;
-import com.eric.agentmqtt.model.ErrorDTO;
-import com.eric.agentmqtt.model.StatusDTO;
-import com.eric.agentmqtt.model.TelemetryDTO;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import jakarta.annotation.PreDestroy;
@@ -28,8 +19,6 @@ import org.springframework.stereotype.Service;
 import javax.net.ssl.*;
 import java.io.InputStream;
 import java.security.KeyStore;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -40,20 +29,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Service
 public class MqttAgent {
 
-    // Device sem RTC/GPS/NTP manda epoch desde o boot (1970); usa a hora de recebimento
-    private static final Instant MIN_DEVICE_TIME = Instant.parse("2024-01-01T00:00:00Z");
 
-    private final StatusForwardingService statusForwardingService;
-    private final ErrorForwardingService errorForwardingService;
-    private final TelemetryForwardingService telemetryForwardingService;
+    private final DeviceMessageHandler messageHandler;
     private final OAuth2AuthorizedClientManager auth2AuthorizedClientManager;
 
-    public MqttAgent(StatusForwardingService statusForwardingService,
-                     ErrorForwardingService errorForwardingService,
-                     TelemetryForwardingService telemetryForwardingService, OAuth2AuthorizedClientManager auth2AuthorizedClientManager) {
-        this.statusForwardingService = statusForwardingService;
-        this.errorForwardingService = errorForwardingService;
-        this.telemetryForwardingService = telemetryForwardingService;
+    public MqttAgent(DeviceMessageHandler messageHandler, OAuth2AuthorizedClientManager auth2AuthorizedClientManager) {
+        this.messageHandler = messageHandler;
         this.auth2AuthorizedClientManager = auth2AuthorizedClientManager;
     }
 
@@ -87,24 +68,8 @@ public class MqttAgent {
                 return t;
             });
     private volatile ScheduledFuture<?> refreshTask;
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private Instant deviceTime(long epochSeconds) {
-        Instant now = Instant.now();
-        if (epochSeconds <= 0) return now;
-        Instant ts = Instant.ofEpochSecond(epochSeconds);
-        if (ts.isBefore(MIN_DEVICE_TIME) || ts.isAfter(now.plus(Duration.ofDays(1)))) return now;
-        return ts;
-    }
 
-    private static Map<String, Object> parseDetail(String detail) {
-        if (detail == null || detail.isBlank()) return null;
-        try {
-            return MAPPER.readValue(detail, new TypeReference<>() {});
-        } catch (Exception e) {
-            return Map.of("detail", detail);
-        }
-    }
 
     private OAuth2AccessToken fetchJwt() {
         OAuth2AuthorizeRequest req = OAuth2AuthorizeRequest
@@ -136,61 +101,8 @@ public class MqttAgent {
 
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
-                    byte[] payload = message.getPayload();
-                    log.info("Mensagem recebida em [{}]: {} bytes", topic, payload.length);
-
-                    try {
-                        if (topic.startsWith("status/")) {
-                            String deviceId = topic.substring(topic.indexOf("/") + 1);
-                            DeviceStatus proto = DeviceStatus.parseFrom(payload);
-                            Instant ts = deviceTime(proto.getTimestamp());
-                            StatusDTO dto = new StatusDTO(
-                                deviceId,
-                                proto.getMac(),
-                                proto.getFwVersion(),
-                                proto.getSsid(),
-                                String.valueOf(proto.getState()),
-                                parseDetail(proto.getDetail()),
-                                ts,
-                                proto.getActiveSensors()
-                                
-                            );
-                            log.info("{}", dto);
-                            statusForwardingService.fowardStatusToEventHandler(dto);
-
-                        } else if (topic.startsWith("error/")) {
-                            DeviceError err = DeviceError.parseFrom(payload);
-                            Instant ts = deviceTime(err.getTimestamp());
-                            ErrorDTO dto = new ErrorDTO(
-                                err.getDeviceId(),
-                                err.getMac(),
-                                err.getFwVersion(),
-                                err.getSsid(),
-                                String.valueOf(err.getErrorCode()),
-                                err.getErrorMsg(),
-                                err.getErrorSource(),
-                                err.getExtra().isEmpty() ? null : err.getExtra(),
-                                err.getResolved(),
-                                ts
-                            );
-                            log.info("{}", dto);
-                            errorForwardingService.fowardErrorToEventHandler(dto);
-
-                        } else if (topic.startsWith("telemetry/")) {
-                            DeviceTelemetry proto = DeviceTelemetry.parseFrom(payload);
-                            Instant ts = deviceTime(proto.getTimestamp());
-                            Map<String, Float> readings = new LinkedHashMap<>();
-                            for (SensorReading r : proto.getReadingsList()) {
-                                readings.put(r.getKey(), r.getValue());
-                            }
-                            TelemetryDTO dto = new TelemetryDTO(proto.getDeviceId(), readings, ts);
-                            log.info("{}", dto);
-                            telemetryForwardingService.forwardTelemetryToDataLogger(dto);
-                        }
-
-                    } catch (Exception e) {
-                        log.warn("Falha ao decodificar payload protobuf (tópico={}): {}", topic, e.getMessage());
-                    }
+                    log.info("Mensagem recebida em [{}]: {} bytes", topic, message.getPayload().length);
+                    messageHandler.handle(topic, message.getPayload());
                 }
 
                 @Override

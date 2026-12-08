@@ -26,9 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class MqttAuthController {
 
     private final JwtDecoder jwtDecoder;
+    private final com.eric.governanceApi.governanceApi.device.service.Devices devices;
 
-    public MqttAuthController(JwtDecoder jwtDecoder) {
+    public MqttAuthController(JwtDecoder jwtDecoder, com.eric.governanceApi.governanceApi.device.service.Devices devices) {
         this.jwtDecoder = jwtDecoder;
+        this.devices = devices;
     }
 
     @PostMapping("/mqtt-verify")
@@ -44,6 +46,10 @@ public class MqttAuthController {
             String azp = jwt.getClaimAsString("azp");
             if (azp == null || azp.isBlank()) {
                 return ResponseEntity.ok(PluginResponse.failure("azp claim ausente"));
+            }
+            if (!mayConnect(azp)) {
+                log.info("mqtt-verify denied: azp={} is not a device nor a platform agent", azp);
+                return ResponseEntity.ok(PluginResponse.failure("cliente nao autorizado no broker"));
             }
             log.debug("mqtt-verify OK azp={}", azp);
             return ResponseEntity.ok(PluginResponse.success());
@@ -105,6 +111,14 @@ public class MqttAuthController {
      *   device (azp = UUID)     → status/{azp}, telemetry/{azp}, error/{azp} readwrite;
      *                             commands/{azp}/* read (subscribe)
      */
+    // Only the platform agent and registered, non-revoked devices hold broker connections
+    private boolean mayConnect(String azp) {
+        if (PRIVILEGED_CLIENTS.contains(azp)) return true;
+        return devices.find(azp)
+                .map(d -> d.getStatus() != com.eric.governanceApi.governanceApi.device.domain.DeviceStatus.REVOKED)
+                .orElse(false);
+    }
+
     private boolean isAllowed(String azp, String topic, int acc) {
         if (topic == null) return false;
 

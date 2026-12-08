@@ -189,7 +189,8 @@ services:
       KC_DB_USERNAME: ${POSTGRES_USER}
       KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
       KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # No default: a missing password must stop the stack, never fall back to admin/admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?defina KEYCLOAK_ADMIN_PASSWORD no .env (make keycloak-admin-password)}
       # Public URL Keycloak uses for issuer and browser redirects.
       # Behind a reverse proxy on a sub-path: KEYCLOAK_PUBLIC_URL=https://host/path/auth
       # and KEYCLOAK_RELATIVE_PATH=/path/auth.

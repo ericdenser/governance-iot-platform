@@ -6,6 +6,8 @@ ENV_FILE  := $(REPO_ROOT)/.env
 
 # Docker network shared by the composes: same value they read from .env (default app-net)
 DOCKER_NETWORK := $(or $(shell grep -E '^DOCKER_NETWORK=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'),app-net)
+# Internal network where consumer projects (station BFF, alerts) reach only the data-access service
+DATA_ACCESS_NETWORK := $(or $(shell grep -E '^DATA_ACCESS_NETWORK=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'),data-access-net)
 
 # Espera maxima (s) no up. Depois de um clean o Keycloak importa o realm e cria
 # o schema do zero. Sobrescreva na chamada: make up KEYCLOAK_WAIT_S=600
@@ -32,7 +34,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles influx-read-token
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -97,16 +99,28 @@ init-minio:  ## Cria bucket + access key no MinIO (idempotente, usa scripts/init
 upload-bin: ## Upload dos bins bootloader e partition
 	@bash ${REPO_ROOT}/scripts/upload_platform_bins.sh
 
-net:  ## Cria a rede docker compartilhada (idempotente)
+net:  ## Cria as redes docker (compartilhada e data-access-net; idempotente)
 	@if ! docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1; then \
 		printf "$(CYAN)Criando rede docker '$(DOCKER_NETWORK)'...$(RESET)\n"; \
 		docker network create $(DOCKER_NETWORK); \
 	else \
 		printf "$(GREEN)OK$(RESET) rede '$(DOCKER_NETWORK)' ja existe\n"; \
 	fi
+	@if ! docker network inspect $(DATA_ACCESS_NETWORK) >/dev/null 2>&1; then \
+		printf "$(CYAN)Criando rede interna '$(DATA_ACCESS_NETWORK)' (so o data-access e os projetos consumidores)...$(RESET)\n"; \
+		docker network create --internal $(DATA_ACCESS_NETWORK); \
+	else \
+		printf "$(GREEN)OK$(RESET) rede '$(DATA_ACCESS_NETWORK)' ja existe\n"; \
+	fi
 
 keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
 	@bash scripts/keycloak-data-access.sh
+
+keycloak-admin-password:  ## Troca a senha do admin do Keycloak (master) por uma aleatoria e grava no .env
+	@bash scripts/keycloak-admin-password.sh
+
+keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de senha, eventos, admin-cli sem senha; idempotente)
+	@bash scripts/keycloak-hardening.sh
 
 keycloak-device-roles:  ## Tira a role padrao do realm (ROLE_USER) dos clients de device ja existentes (idempotente)
 	@bash scripts/keycloak-device-roles.sh

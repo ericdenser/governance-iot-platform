@@ -10,9 +10,15 @@ import jakarta.validation.constraints.Size;
 
 public record GenerateFlashPackageRequest(
     @NotBlank @Size(max = 30)
+    @Pattern(regexp = NO_CONTROL_CHARS, message = "deviceName não pode ter quebra de linha nem caracteres de controle")
     String deviceName,
-    
+
+    // Wi-Fi limits: SSID up to 32 bytes, WPA passphrase up to 64; no control chars (they would add lines to NVS / prov.txt)
+    @Size(max = 32)
+    @Pattern(regexp = NO_CONTROL_CHARS, message = "wifiSsid não pode ter quebra de linha nem caracteres de controle")
     String wifiSsid,
+    @Size(max = 64)
+    @Pattern(regexp = NO_CONTROL_CHARS, message = "wifiPass não pode ter quebra de linha nem caracteres de controle")
     String wifiPass,
 
     @Nullable
@@ -22,4 +28,6 @@ public record GenerateFlashPackageRequest(
     // null = ESP32_S3
     @Nullable
     String chip
-) {}
+) {
+    static final String NO_CONTROL_CHARS = "^[^\\p{Cntrl}]*$";
+}

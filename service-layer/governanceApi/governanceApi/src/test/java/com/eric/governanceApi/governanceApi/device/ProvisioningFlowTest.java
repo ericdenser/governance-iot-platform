@@ -126,6 +126,21 @@ class ProvisioningFlowTest extends FlowTest {
     }
 
     @Test
+    void aMacAlreadyInUseIsRefusedWithoutNamingTheOtherDevice() {
+        ProvisioningToken first = register("sensor-1");
+        String firstId = first.getDevice().getDeviceId();
+        provisioning.processDeviceRegistration(activation(firstId, first.getToken(), "AA:BB:CC:00:00:09"));
+        sync();
+
+        ProvisioningToken second = register("sensor-2");
+        var e = assertThrows(com.eric.governanceApi.governanceApi.shared.exception.ConflictException.class,
+            () -> provisioning.processDeviceRegistration(activation(second.getDevice().getDeviceId(), second.getToken(), "AA:BB:CC:00:00:09")));
+        // the activation route is public: the answer must not reveal another device's id or status
+        org.junit.jupiter.api.Assertions.assertFalse(e.getMessage().contains(firstId), e.getMessage());
+        org.junit.jupiter.api.Assertions.assertFalse(e.getMessage().contains("PROVISIONING"), e.getMessage());
+    }
+
+    @Test
     void anUnknownOrExpiredTokenIsRefused() {
         assertThrows(ResourceNotFoundException.class, () -> provisioning.processDeviceRegistration(
             activation("00000000-0000-0000-0000-000000000000", "0123456789abcdef0123456789abcdef", "AA:BB:CC:00:00:01")));

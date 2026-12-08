@@ -420,8 +420,11 @@ public class FlashPackageService {
 
 
     private void writeCsv(Path csvPath, GenerateFlashPackageRequest request, String token, String deviceId, String firmwareVersion) throws IOException {
+        Files.writeString(csvPath, nvsCsv(request.wifiSsid(), request.wifiPass(), token, deviceId, firmwareVersion));
+    }
 
-        String csv = """
+    static String nvsCsv(String wifiSsid, String wifiPass, String token, String deviceId, String firmwareVersion) {
+        return """
                 key,type,encoding,value
                 crypto_store,namespace,,
                 wifi_ssid,data,string,%s
@@ -430,9 +433,12 @@ public class FlashPackageService {
                 device_id,data,string,%s
                 main_store,namespace,,
                 fw_version,data,string,%s
-                """.formatted(request.wifiSsid(), request.wifiPass(), token, deviceId, firmwareVersion);
+                """.formatted(csvField(wifiSsid), csvField(wifiPass), token, deviceId, firmwareVersion);
+    }
 
-        Files.writeString(csvPath, csv);
+    // Quoted CSV field (nvs_partition_gen reads it with Python's csv): commas and quotes stay inside the value
+    private static String csvField(String value) {
+        return "\"" + (value == null ? "" : value).replace("\"", "\"\"") + "\"";
     }
 
     private void generateNvsBin(Path csvPath, Path outPath, String partitionSize) throws IOException {

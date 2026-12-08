@@ -61,6 +61,13 @@ public class GlobalExceptionHandler {
                              "code", "SESSION_EXPIRED"));
     }
 
+    // Route that does not exist in the BFF: 404 instead of falling into the generic 500
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<Map<String, String>> handleNotFound(org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("erro", "Recurso nao encontrado.", "code", "NOT_FOUND"));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGenericError(Exception ex) {
         logger.error("Erro inesperado no BFF: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
