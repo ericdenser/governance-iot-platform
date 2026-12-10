@@ -22,7 +22,7 @@ services:
         PROXY_USER: ${PROXY_USER:-}
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
     container_name: ${DATA_ACCESS_CONTAINER_NAME:-iot-data-access}
-    # No ports: reachable only from the docker network (platform BFF now, data-access-net later)
+    # No ports: the platform BFF reaches it on app-net; consumer projects only on data-access-net
     environment:
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
@@ -52,8 +52,13 @@ services:
     logging: *default-logging
     networks:
       - app-net
+      - data-access-net
 
 networks:
   app-net:
     name: ${DOCKER_NETWORK:-app-net}
     external: ${DOCKER_NETWORK_EXTERNAL:-true}
+  # Internal (no internet), created by make net; consumer projects join it and see only this service
+  data-access-net:
+    name: ${DATA_ACCESS_NETWORK:-data-access-net}
+    external: true
