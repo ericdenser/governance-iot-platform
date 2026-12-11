@@ -17,6 +17,7 @@ public class RestClientConfig {
     @Primary
     public RestClient restClient(OAuth2AuthorizedClientManager authorizedClientManager) {
         return RestClient.builder()
+            .requestFactory(HttpClientTimeouts.queryRequestFactory())
             .requestInterceptor((request, body, execution) -> {
                 log.info("--> {} {}", request.getMethod(), request.getURI());
                 var response = execution.execute(request, body);

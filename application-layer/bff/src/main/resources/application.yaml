@@ -71,7 +71,6 @@ logging:
     org.springframework.security.oauth2: ${LOG_LEVEL_OAUTH:WARN}
     org.springframework.session: WARN
     org.springframework.data.redis: WARN
-    org.springframework.web.servlet.DispatcherServlet: DEBUG
 
 # Expose /actuator/health pra docker healthcheck
 management:

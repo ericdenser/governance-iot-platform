@@ -28,7 +28,7 @@ public class KeycloakAdminClient {
     @Value("${app.keycloak-admin-url}")
     private String adminUrl;
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient = RestClient.builder().requestFactory(HttpClientTimeouts.queryRequestFactory()).build();
 
     public List<Map<String, Object>> listUsers() {
         String token = fetchClientCredentialsToken();
