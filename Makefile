@@ -16,6 +16,9 @@ SERVICE_WAIT_S  ?= 180
 
 # Composes de infra e serviços.
 INFRA_COMPOSE := $(REPO_ROOT)/docker-compose.yml
+# down/restart/clean never create containers, so the required admin passwords are not used there:
+# placeholders keep the compose interpolation from blocking them (up still requires the real ones)
+NO_CREATE_ENV := KEYCLOAK_ADMIN_PASSWORD=$${KEYCLOAK_ADMIN_PASSWORD:-unused} IOT_ADMIN_PASSWORD=$${IOT_ADMIN_PASSWORD:-unused}
 SERVICE_COMPOSES := \
 	$(REPO_ROOT)/service-layer/governanceApi/governanceApi/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/agents/agent-mqtt/docker-compose.yml \
@@ -116,7 +119,7 @@ net:  ## Cria as redes docker (compartilhada e data-access-net; idempotente)
 keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
 	@bash scripts/keycloak-data-access.sh
 
-keycloak-admin-password:  ## Troca a senha do admin do Keycloak (master) por uma aleatoria e grava no .env
+keycloak-admin-password:  ## Troca as senhas dos dois admins (master e admin da plataforma) por aleatorias e grava no .env
 	@bash scripts/keycloak-admin-password.sh
 
 keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de senha, eventos, admin-cli sem senha; idempotente)
@@ -180,13 +183,13 @@ up-build: build up  ## Build + up (usar primeira vez ou apos mudar codigo)
 down:  ## Para todos os containers (mantem volumes)
 	@for f in $(SERVICE_COMPOSES) $(INFRA_COMPOSE); do \
 		printf "$(YELLOW)=== down: $$f ===$(RESET)\n"; \
-		docker compose --env-file $(ENV_FILE) -f $$f down; \
+		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f down; \
 	done
 
 restart: check-env  ## Reinicia todos os containers sem rebuild
 	@for f in $(INFRA_COMPOSE) $(SERVICE_COMPOSES); do \
 		printf "$(CYAN)=== restart: $$f ===$(RESET)\n"; \
-		docker compose --env-file $(ENV_FILE) -f $$f restart; \
+		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f restart; \
 	done
 	@$(MAKE) --no-print-directory ps
 
@@ -251,7 +254,7 @@ clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	@read -p "Tem certeza? Digite 'sim' pra continuar: " confirm; \
 	if [ "$$confirm" != "sim" ]; then printf "$(YELLOW)Cancelado.$(RESET)\n"; exit 1; fi
 	@for f in $(SERVICE_COMPOSES) $(INFRA_COMPOSE); do \
-		docker compose --env-file $(ENV_FILE) -f $$f down -v; \
+		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f down -v; \
 	done
 	@printf "$(GREEN)OK$(RESET) tudo limpo\n"
 

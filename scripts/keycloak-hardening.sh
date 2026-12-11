@@ -31,4 +31,14 @@ done
 ADMIN_CLI_ID=$(kcadm get clients -r "$REALM" -q clientId=admin-cli --fields id --format csv --noquotes)
 kcadm update "clients/$ADMIN_CLI_ID" -r "$REALM" -s directAccessGrantsEnabled=false
 echo "OK $REALM/admin-cli sem login direto por senha"
+
+# Keycloak 26.8.2+ only accepts Admin API tokens carrying the kc-admin-api audience
+SCOPE_ID=$(kcadm get client-scopes -r "$REALM" --fields id,name --format csv --noquotes | awk -F, '$2=="kc-admin-api"{print $1}')
+if [ -n "$SCOPE_ID" ]; then
+    for c in "${GOVAPI_CLIENT_ID:-gov-api}" "${BFF_CLIENT_ID:-iot-bff}"; do
+        CID=$(kcadm get clients -r "$REALM" -q clientId="$c" --fields id --format csv --noquotes)
+        kcadm update "clients/$CID/default-client-scopes/$SCOPE_ID" -r "$REALM"
+        echo "OK $REALM/$c com escopo kc-admin-api (Admin API)"
+    done
+fi
 echo "Senhas atuais fora da politica continuam valendo ate a proxima troca."

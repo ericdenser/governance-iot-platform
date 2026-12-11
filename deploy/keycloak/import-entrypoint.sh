@@ -16,7 +16,7 @@ if [ -f "$TEMPLATE" ]; then
     -e "s|\${HOST_IP}|${HOST_IP:-localhost}|g" \
     -e "s|\${FRONTEND_URL}|${FRONTEND_URL}|g" \
     -e "s|\${BFF_PUBLIC_URL}|${BFF_PUBLIC_URL}|g" \
-    -e "s|\${IOT_ADMIN_PASSWORD}|${IOT_ADMIN_PASSWORD:-admin}|g" \
+    -e "s|\${IOT_ADMIN_PASSWORD}|${IOT_ADMIN_PASSWORD:?IOT_ADMIN_PASSWORD obrigatoria}|g" \
     "$TEMPLATE" > "$TARGET"
 fi
 
