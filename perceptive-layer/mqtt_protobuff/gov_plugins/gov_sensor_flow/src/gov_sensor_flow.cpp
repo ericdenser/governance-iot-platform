@@ -3,6 +3,7 @@
 #include "sdkconfig.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 
 #if CONFIG_GOV_SENSOR_FLOW
@@ -10,6 +11,8 @@
 #define FLOW_GPIO         ((gpio_num_t)CONFIG_GOV_SENSOR_FLOW_GPIO)
 #define FLOW_K            (CONFIG_GOV_SENSOR_FLOW_K_X100 / 100.0f)   // Hz per L/min
 #define FLOW_MIN_PULSE_US 1000                                       // closer edges are noise (YF-B6 max ~200 Hz)
+
+static const char* TAG = "flow";
 
 // written only by the ISR; 32-bit reads are atomic
 static volatile uint32_t s_pulses = 0;
@@ -60,12 +63,21 @@ static int read(gov_reading_t* out, int max) {
     float    dt_s   = (now - s_prev_us) / 1e6f;
     if (dt_s <= 0.0f) return 0;
 
-    float hz = (uint32_t)(pulses - s_prev_pulses) / dt_s;
+    uint32_t delta = pulses - s_prev_pulses;
+    float    hz    = delta / dt_s;
     s_prev_pulses = pulses;
     s_prev_us     = now;
 
     out[0] = { "flow_lpm", hz / FLOW_K };
     out[1] = { "volume_l", pulses / (FLOW_K * 60.0f) };
+
+#if CONFIG_GOV_SENSOR_FLOW_LOG
+    if (delta > 0) {
+        ESP_LOGI(TAG, "+%lu pulsos em %.1f s (%.1f Hz) | total %lu | %.3f L/min | %.4f L (K=%.2f)",
+                 (unsigned long)delta, dt_s, hz, (unsigned long)pulses,
+                 out[0].value, out[1].value, FLOW_K);
+    }
+#endif
     return 2;
 }
 

@@ -24,6 +24,15 @@ menu "Sensor: fluxo de agua (pulsos)"
         depends on GOV_SENSOR_FLOW
         help
             Datasheet: F(Hz) = K x Q(L/min). YF-B6: K = 6.6 -> 660 (396 pulsos por litro).
-            YF-S201: K = 7.5 -> 750.
+            YF-B1: K = 11 -> 1100 (660 pulsos por litro). YF-S201: K = 7.5 -> 750.
+
+    config GOV_SENSOR_FLOW_LOG
+        bool "Mostrar pulsos no serial (calibracao)"
+        default y
+        depends on GOV_SENSOR_FLOW
+        help
+            A cada leitura com pulsos, loga pulsos novos, total desde o boot,
+            vazao e volume. Calibrar: passe um volume conhecido e use
+            K = pulsos contados / (litros reais x 60).
 
 endmenu
