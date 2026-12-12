@@ -33,7 +33,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceAccessException.class)
     public ResponseEntity<Map<String, String>> handleConnectionError(ResourceAccessException ex) {
-        logger.warn("govApi indisponivel: {}", ex.getMessage());
+        logger.warn("Upstream indisponivel: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(Map.of("erro", "Servico temporariamente indisponivel."));
     }

@@ -131,8 +131,8 @@ const openReset = (u: KeycloakUserDTO) => {
 
 const doReset = async () => {
   if (!resetTarget.value) return
-  if (resetForm.value.newPassword.length < 8) {
-    resetError.value = 'Senha precisa de ao menos 8 caracteres.'
+  if (resetForm.value.newPassword.length < 10) {
+    resetError.value = 'Senha precisa de ao menos 10 caracteres, diferente do username e do e-mail.'
     return
   }
   resetting.value = true; resetError.value = ''
@@ -271,7 +271,7 @@ onMounted(load)
       </div>
       <div class="form-group">
         <label for="users-f5">Senha temporária</label>
-        <input id="users-f5" v-model="createForm.temporaryPassword" class="field" type="text" placeholder="Mínimo 8 caracteres" />
+        <input id="users-f5" v-model="createForm.temporaryPassword" class="field" type="text" placeholder="Mínimo 10 caracteres" />
         <p class="hint">
           O usuário será obrigado a trocar no primeiro login. Se deixar vazio, será necessário definir senha manualmente depois.
         </p>
@@ -317,7 +317,7 @@ onMounted(load)
       </p>
       <div class="form-group">
         <label for="users-f9">Nova senha</label>
-        <input id="users-f9" v-model="resetForm.newPassword" class="field" type="text" placeholder="Mínimo 8 caracteres" />
+        <input id="users-f9" v-model="resetForm.newPassword" class="field" type="text" placeholder="Mínimo 10 caracteres" />
       </div>
       <label class="checkbox">
         <input v-model="resetForm.temporary" type="checkbox" />

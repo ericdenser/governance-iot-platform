@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.HttpClientErrorException;
 
 import com.eric.bff.config.KeycloakAdminClient;
 import com.eric.bff.service.UserService;
@@ -32,6 +33,10 @@ public class UserController {
 
     private static final Pattern USERNAME = Pattern.compile("^[a-zA-Z0-9._-]{3,64}$");
     private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    // Same minimum as the realm password policy (deploy/keycloak/iot-realm.json.template)
+    private static final int MIN_PASSWORD = 10;
+    private static final String POLICY_MESSAGE =
+        "Senha fora da política: mínimo de 10 caracteres, diferente do username e do e-mail.";
 
     private final KeycloakAdminClient keycloakAdminClient;
     private final UserService userService;
@@ -77,8 +82,9 @@ public class UserController {
         if (req.email() != null && !req.email().isBlank() && !EMAIL.matcher(req.email()).matches()) {
             return badRequest("email inválido");
         }
-        if (req.temporaryPassword() != null && req.temporaryPassword().length() < 8) {
-            return badRequest("senha temporária precisa de ao menos 8 caracteres");
+        if (req.temporaryPassword() != null && !req.temporaryPassword().isBlank()
+                && req.temporaryPassword().length() < MIN_PASSWORD) {
+            return badRequest(POLICY_MESSAGE);
         }
 
         Map<String, Object> rep = new HashMap<>();
@@ -97,7 +103,13 @@ public class UserController {
             )));
         }
 
-        String newId = keycloakAdminClient.createUser(rep);
+        String newId;
+        try {
+            newId = keycloakAdminClient.createUser(rep);
+        } catch (HttpClientErrorException ex) {
+            if (isPasswordPolicy(ex)) return weakPassword();
+            throw ex;
+        }
         logger.info("Usuário criado no Keycloak: id={} username={}", newId, req.username());
         // ROLE_USER e herdada automaticamente via composite default-roles-iot-bff do realm.
         Map<String, Object> created = keycloakAdminClient.getUser(newId);
@@ -132,14 +144,18 @@ public class UserController {
     }
 
     @PutMapping("/users/{userId}/reset-password")
-    public ResponseEntity<Void> resetPassword(@PathVariable String userId,
-                                              @RequestBody ResetPasswordRequest req) {
-        if (req.newPassword() == null || req.newPassword().length() < 8) {
-            ResponseEntity<Map<String, Object>> br = badRequest("senha precisa de ao menos 8 caracteres");
-            return ResponseEntity.status(br.getStatusCode()).build();
+    public ResponseEntity<Map<String, Object>> resetPassword(@PathVariable String userId,
+                                                             @RequestBody ResetPasswordRequest req) {
+        if (req.newPassword() == null || req.newPassword().length() < MIN_PASSWORD) {
+            return badRequest(POLICY_MESSAGE);
         }
         boolean temp = req.temporary() == null ? true : req.temporary();
-        keycloakAdminClient.resetPassword(userId, req.newPassword(), temp);
+        try {
+            keycloakAdminClient.resetPassword(userId, req.newPassword(), temp);
+        } catch (HttpClientErrorException ex) {
+            if (isPasswordPolicy(ex)) return weakPassword();
+            throw ex;
+        }
         logger.info("Senha resetada para usuário: id={} temporary={}", userId, temp);
         return ResponseEntity.noContent().build();
     }
@@ -154,6 +170,17 @@ public class UserController {
             "enabled",        raw.getOrDefault("enabled", Boolean.FALSE),
             "emailVerified",  raw.getOrDefault("emailVerified", Boolean.FALSE)
         );
+    }
+
+    // Keycloak names every policy rejection invalidPassword*Message (length, notUsername, notEmail...)
+    private static boolean isPasswordPolicy(HttpClientErrorException ex) {
+        return ex.getStatusCode().value() == 400 && ex.getResponseBodyAsString().contains("\"invalidPassword");
+    }
+
+    private static ResponseEntity<Map<String, Object>> weakPassword() {
+        return ResponseEntity.badRequest().body(Map.of(
+            "error", Map.of("code", "WEAK_PASSWORD", "message", POLICY_MESSAGE)
+        ));
     }
 
     private static ResponseEntity<Map<String, Object>> badRequest(String message) {
