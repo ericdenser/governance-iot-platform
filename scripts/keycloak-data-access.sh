@@ -14,7 +14,12 @@ KC_PASS="${KEYCLOAK_ADMIN_PASSWORD:-admin}"
 
 kcadm() { docker exec "$KC_CONTAINER" /opt/keycloak/bin/kcadm.sh "$@"; }
 
-kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null
+# Keycloak may still be starting right after "up"; wait up to 2 min for the login to work
+for i in $(seq 1 60); do
+    kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null 2>&1 && break
+    [ "$i" -eq 60 ] && { echo "Keycloak nao respondeu (ou a senha do admin do master no .env esta errada)"; exit 1; }
+    sleep 2
+done
 
 if kcadm get "roles/ROLE_DATA_READER" -r "$REALM" >/dev/null 2>&1; then
     echo "OK role ROLE_DATA_READER ja existe"

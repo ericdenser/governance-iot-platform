@@ -31,7 +31,12 @@ open(p, "w").write(s)
 PY
 }
 
-kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$CURRENT" >/dev/null
+# Keycloak may still be starting right after "up"; wait up to 2 min for the login to work
+for i in $(seq 1 60); do
+    kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$CURRENT" >/dev/null 2>&1 && break
+    [ "$i" -eq 60 ] && { echo "Keycloak nao respondeu (ou a senha do admin do master no .env esta errada)"; exit 1; }
+    sleep 2
+done
 
 if kcadm get users -r "$REALM" -q username=admin -q exact=true --fields id --format csv --noquotes | grep -q .; then
     kcadm set-password -r "$REALM" --username admin --new-password "$NEW_IOT"

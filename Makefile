@@ -57,6 +57,15 @@ check-env:  ## Valida que .env existe e tem os campos obrigatorios
 		printf "Edite o arquivo e coloque o IP/hostname da maquina host.\n"; \
 		exit 1; \
 	fi
+	@# The realm password policy asks for 10+ characters; a shorter admin password makes the realm import fail
+	@for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
+		val=$$(grep -E "^$$var=" "$(ENV_FILE)" | tail -1 | cut -d= -f2-); \
+		if [ $${#val} -lt 10 ]; then \
+			printf "$(RED)ERRO:$(RESET) $$var precisa de 10+ caracteres (politica de senha do realm).\n"; \
+			printf "Gere uma: $(CYAN)python3 -c 'import secrets; print(secrets.token_urlsafe(18))'$(RESET)\n"; \
+			exit 1; \
+		fi; \
+	done
 	@printf "$(GREEN)OK$(RESET) .env valido\n"
 
 init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotente)
@@ -90,8 +99,8 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 	@# Admin passwords are typed by people, so they are not generated here
 	@for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
 		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
-		if [ -z "$$current" ] || [ "$$current" = "admin" ]; then \
-			printf "$(RED)ATENCAO:$(RESET) $$var vazio ou 'admin'. Defina uma senha no .env antes do primeiro make up.\n"; \
+		if [ $${#current} -lt 10 ]; then \
+			printf "$(RED)ATENCAO:$(RESET) $$var com menos de 10 caracteres. Defina uma senha no .env antes do primeiro make up.\n"; \
 		fi; \
 	done
 	@printf "$(CYAN)Secrets prontos.$(RESET) Rode $(CYAN)make up$(RESET) pra subir.\n"

@@ -23,8 +23,11 @@ fi
 if [ -f "$TARGET" ]; then
   # --override false: so importa se o realm nao existir (preserva clients dos devices e usuarios)
   echo "[import-entrypoint] Importing realm (--override false)"
-  /opt/keycloak/bin/kc.sh import --file "$TARGET" --override false || \
-    echo "[import-entrypoint] Import falhou — seguindo."
+  # An existing realm is skipped without error, so a failure here means the realm is missing
+  if ! /opt/keycloak/bin/kc.sh import --file "$TARGET" --override false; then
+    echo "[import-entrypoint] Import do realm falhou (veja o erro acima; senha curta em IOT_ADMIN_PASSWORD?)"
+    exit 1
+  fi
 fi
 
 echo "[import-entrypoint] Starting Keycloak: $*"
