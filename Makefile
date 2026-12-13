@@ -97,7 +97,8 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 		fi; \
 	done
 	@# Admin passwords are typed by people, so they are not generated here
-	@for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
+	@# make setup fills them right after, so it skips this warning
+	@[ -n "$$SETUP_FILLS_ADMIN" ] || for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
 		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
 		if [ $${#current} -lt 10 ]; then \
 			printf "$(RED)ATENCAO:$(RESET) $$var com menos de 10 caracteres. Defina uma senha no .env antes do primeiro make up.\n"; \
@@ -137,8 +138,14 @@ keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de 
 keycloak-device-roles:  ## Tira a role padrao do realm (ROLE_USER) dos clients de device ja existentes (idempotente)
 	@bash scripts/keycloak-device-roles.sh
 
-influx-read-token:  ## Cria (uma vez) o token so de leitura do InfluxDB do data-access e imprime para o .env
-	@ENV_FILE=$(ENV_FILE) bash scripts/influx-read-token.sh
+influx-read-token:  ## Cria o token so de leitura do InfluxDB do data-access, grava no .env e recria o data-access se mudou
+	@rc=0; ENV_FILE=$(ENV_FILE) bash scripts/influx-read-token.sh || rc=$$?; \
+	if [ $$rc -eq 3 ]; then \
+		if docker ps -a --format '{{.Names}}' | grep -qx iot-data-access; then \
+			printf "$(CYAN)Recriando o data-access com o token novo...$(RESET)\n"; \
+			docker compose --env-file $(ENV_FILE) -f $(REPO_ROOT)/service-layer/data-access/docker-compose.yml up -d --force-recreate --wait --wait-timeout $(SERVICE_WAIT_S); \
+		fi; \
+	elif [ $$rc -ne 0 ]; then exit $$rc; fi
 
 build: check-env  ## Rebuilda imagens dos servicos (use quando codigo mudou)
 	@for f in $(SERVICE_COMPOSES); do \
@@ -267,6 +274,42 @@ clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	done
 	@printf "$(GREEN)OK$(RESET) tudo limpo\n"
 
-setup:  ## (Fase 6) Bootstrap completo: infra + Keycloak + MinIO + migrations
-	@printf "$(YELLOW)TODO:$(RESET) implementado na Fase 6.\n"
-	@printf "Por enquanto rode: $(CYAN)make up$(RESET)\n"
+setup:  ## Primeira vez ou apos make clean: .env, secrets, senhas dos admins, build, sobe tudo, hardening, token do Influx
+	@if [ ! -f "$(ENV_FILE)" ]; then \
+		cp $(REPO_ROOT)/.env.example $(ENV_FILE); \
+		printf "$(GREEN)OK$(RESET) .env criado a partir do .env.example\n"; \
+	fi
+	@# Default HOST_IP: first address of this machine; devices must reach it, so it is shown for review
+	@if ! grep -qE '^HOST_IP=..+$$' $(ENV_FILE) || grep -q '^HOST_IP=COLOQUE' $(ENV_FILE); then \
+		ip=$$(hostname -I | awk '{print $$1}'); \
+		sed -i "s|^HOST_IP=.*|HOST_IP=$$ip|" $(ENV_FILE); \
+		grep -q '^HOST_IP=' $(ENV_FILE) || echo "HOST_IP=$$ip" >> $(ENV_FILE); \
+		printf "$(YELLOW)HOST_IP=$$ip$(RESET) (confira no .env se os devices alcancam esse endereco)\n"; \
+	fi
+	@SETUP_FILLS_ADMIN=1 $(MAKE) --no-print-directory init-secrets
+	@# Short admin passwords: a fresh install gets random ones; an existing Keycloak has them rotated in place
+	@short=0; for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
+		val=$$(grep -E "^$$var=" $(ENV_FILE) | tail -1 | cut -d= -f2-); [ $${#val} -lt 10 ] && short=1; \
+	done; \
+	if [ $$short -eq 1 ]; then \
+		project=$$($(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) config --format json | python3 -I -c "import sys,json; print(json.load(sys.stdin)['name'])"); \
+		if docker volume ls -q --filter label=com.docker.compose.project=$$project --filter label=com.docker.compose.volume=postgres_data | grep -q .; then \
+			printf "$(CYAN)Keycloak ja existe com senha curta: trocando no proprio Keycloak...$(RESET)\n"; \
+			docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) up -d keycloak; \
+			$(MAKE) --no-print-directory keycloak-admin-password || exit 1; \
+		else \
+			for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
+				val=$$(grep -E "^$$var=" $(ENV_FILE) | tail -1 | cut -d= -f2-); \
+				if [ $${#val} -lt 10 ]; then \
+					new=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))'); \
+					if grep -qE "^$$var=" $(ENV_FILE); then sed -i "s|^$$var=.*|$$var=$$new|" $(ENV_FILE); else echo "$$var=$$new" >> $(ENV_FILE); fi; \
+					printf "$(GREEN)OK$(RESET) $$var gerada (veja no .env)\n"; \
+				fi; \
+			done; \
+		fi; \
+	fi
+	@$(MAKE) --no-print-directory up-build
+	@$(MAKE) --no-print-directory keycloak-hardening
+	@$(MAKE) --no-print-directory influx-read-token
+	@printf "\n$(GREEN)Setup concluido.$(RESET) Login na SPA: usuario $(CYAN)admin$(RESET), senha em IOT_ADMIN_PASSWORD no .env.\n"
+	@printf "Falta so o que depende do firmware compilado: $(CYAN)make upload-bin$(RESET) (bootloader e particoes).\n"
