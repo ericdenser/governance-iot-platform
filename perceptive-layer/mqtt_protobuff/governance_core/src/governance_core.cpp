@@ -752,13 +752,17 @@ static void handle_time_sync() {
             esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
             esp_sntp_setservername(0, CONFIG_GOV_NTP_SERVER);
             esp_sntp_init();
+        } else {
+            esp_sntp_restart();   // already running: ask now instead of at the next hourly poll
         }
-        for (int i = 0; i < 3 && sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET; i++) {
+        // Reading COMPLETED resets the status to RESET, so it is read once per pass
+        bool ntp_ok = false;
+        for (int i = 0; i < 3 && !(ntp_ok = sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET); i++) {
             SLOG_I("Aguardando NTP [%s]... (%d/3)", CONFIG_GOV_NTP_SERVER, i + 1);
             vTaskDelay(pdMS_TO_TICKS(2000));
             WatchdogManager::reset();
         }
-        if (sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) {
+        if (ntp_ok || sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) {
             time_t epoch = time(nullptr);
             SLOG_I("Horário obtido via NTP (epoch %lld).", (long long)epoch);
             synced = true;

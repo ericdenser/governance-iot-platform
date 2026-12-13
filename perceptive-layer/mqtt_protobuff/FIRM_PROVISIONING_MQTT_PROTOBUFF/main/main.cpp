@@ -443,14 +443,16 @@ static void handle_time_sync() {
         esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
         esp_sntp_setservername(0, "pool.ntp.org");
         esp_sntp_init();
+        // Reading COMPLETED resets the status to RESET, so it is read once per pass
         int retry = 0;
-        while (sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET && retry < 3) {
+        bool ntp_ok = false;
+        while (!(ntp_ok = sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) && retry < 3) {
             SLOG_I("Aguardando resposta NTP... (%d/3)", retry + 1);
             vTaskDelay(pdMS_TO_TICKS(2000));
             WatchdogManager::reset();
             retry++;
         }
-        if (sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) {
+        if (ntp_ok || sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) {
             time_t now;
             time(&now);
             localtime_r(&now, &timeinfo);

@@ -485,13 +485,17 @@ static bool p_ntp_sync(const char* server, uint32_t timeout_ms, void (*progress)
         esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
         esp_sntp_setservername(0, s_server.c_str());
         esp_sntp_init();
+    } else {
+        esp_sntp_restart();   // already running (e.g. after a reconnect): ask now instead of at the next hourly poll
     }
+    // Reading COMPLETED resets the status to RESET, so it is read once per pass
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET && esp_timer_get_time() < deadline) {
+    for (;;) {
+        if (sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET) return true;
+        if (esp_timer_get_time() >= deadline) return false;
         vTaskDelay(pdMS_TO_TICKS(500));
         if (progress) progress();
     }
-    return sntp_get_sync_status() != SNTP_SYNC_STATUS_RESET;
 }
 
 // ── memory ──────────────────────────────────────────────────────────────────
