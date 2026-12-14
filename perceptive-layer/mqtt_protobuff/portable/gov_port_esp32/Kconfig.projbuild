@@ -207,6 +207,9 @@ menu "Governance IoT"
             (JWT sem resposta, MQTT em WAITING_CONNECT eterno, etc).
             Independente do task watchdog do FreeRTOS — este pega loops
             logicos onde tasks yieldam mas nunca progridem.
+            Ao chegar em OPERATIONAL o timeout e cancelado (dali em diante o
+            task watchdog vigia todas as tasks do core). Com o ciclo de deep
+            sleep ligado ele continua valendo e limita o tempo acordado.
 
     menuconfig GOV_FIRMWARE_DEEP_SLEEP
         bool "Enable deep sleep"

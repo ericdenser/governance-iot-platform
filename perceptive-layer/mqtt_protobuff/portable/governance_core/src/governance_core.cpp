@@ -405,7 +405,9 @@ static void telemetry_task(void* /*pvParameters*/) {
 }
 
 static void status_task(void* /*pvParameters*/) {
+    WatchdogManager::addToCurrentTask();
     while (true) {
+        WatchdogManager::reset();
         if (!AppState::is(DeviceState::OPERATIONAL)) {
             gov::sleep_ms(1000);
             continue;
@@ -440,13 +442,19 @@ static void status_task(void* /*pvParameters*/) {
             GLOGE(TAG, "pb_encode DeviceStatus falhou: %s", PB_GET_ERROR(&os));
         }
 
-        gov::sleep_ms(CFG.status_interval_ms);
+        // in 1 s steps: the interval can be longer than the watchdog timeout
+        for (uint32_t slept = 0; slept < CFG.status_interval_ms; slept += 1000) {
+            gov::sleep_ms(CFG.status_interval_ms - slept < 1000 ? CFG.status_interval_ms - slept : 1000);
+            WatchdogManager::reset();
+        }
     }
 }
 
 static void mqtt_publisher_task(void* /*pvParameters*/) {
     static MqttMessage msg;
+    WatchdogManager::addToCurrentTask();
     while (true) {
+        WatchdogManager::reset();
         bool received = g_mqttQueue.receive(&msg, 1000);
 
         if (received && AppState::is(DeviceState::OPERATIONAL) && MqttManager::isConnected()) {
@@ -807,8 +815,16 @@ static void handle_boot_audit() {
 }
 
 // Restarts (or sleeps, in a deep sleep cycle) a device still running after the boot timeout
+// Restarts a device stuck before OPERATIONAL. A plugged-in device that got there is left alone (the task
+// watchdog covers hangs from then on); in the deep sleep cycle it still bounds how long the device stays awake.
 static void boot_timeout_task(void* /*pv*/) {
-    gov::sleep_ms(CFG.boot_timeout_s * 1000);
+    for (uint32_t waited_s = 1; waited_s <= CFG.boot_timeout_s; waited_s++) {
+        gov::sleep_ms(1000);
+        if (!sleep_cycle() && AppState::is(DeviceState::OPERATIONAL)) {
+            GLOGI(TAG, "OPERATIONAL em %us: boot timeout cancelado.", (unsigned)waited_s);
+            return;
+        }
+    }
 
     GLOGE(TAG, "Boot timeout: device ligado a mais de %u segundos (estado atual: %s)",
         (unsigned)CFG.boot_timeout_s, AppState::toString(AppState::get()));
@@ -828,7 +844,9 @@ static void telemetry_sender_task(void* /*pvParameters*/) {
     snprintf(topic, sizeof(topic), "telemetry/%s", g_deviceId.c_str());
     bool draining = false;
 
+    WatchdogManager::addToCurrentTask();
     while (true) {
+        WatchdogManager::reset();
         size_t pending = TelemetryBuffer::count();
         if (pending == 0 || !MqttManager::isConnected()) {
             if (pending == 0 && draining) {

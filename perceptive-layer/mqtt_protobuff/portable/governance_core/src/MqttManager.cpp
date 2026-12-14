@@ -1,6 +1,7 @@
 #include "MqttManager.h"
 #include "AuthManager.h"
 #include "AppState.h"
+#include "WatchdogManager.h"
 #include "gov_rt.h"
 #include <vector>
 #include <utility>
@@ -97,7 +98,9 @@ static void do_reconnect() {
 }
 
 static void mqtt_worker_task(void*) {
+    WatchdogManager::addToCurrentTask();
     for (;;) {
+        WatchdogManager::reset();
         gov::sleep_ms(WORKER_TICK_MS);
         int64_t now = gov::now_us();
         if (s_refresh_at_us != 0 && now >= s_refresh_at_us) {

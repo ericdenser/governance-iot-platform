@@ -70,18 +70,22 @@ static void p_restart() {
     for (;;) usleep(100000);
 }
 
-struct ThreadArgs { void (*fn)(void*); void* arg; };
+struct ThreadArgs { void (*fn)(void*); void* arg; std::string name; };
+
+// Name of the core thread running here; the watchdog records feeds under it
+static thread_local std::string t_name = "core";
 
 static void* thread_main(void* p) {
     ThreadArgs a = *(ThreadArgs*)p;
     delete (ThreadArgs*)p;
+    t_name = a.name;
     a.fn(a.arg);
     return nullptr;
 }
 
-static bool p_thread(const char*, uint32_t, int, void (*fn)(void*), void* arg) {
+static bool p_thread(const char* name, uint32_t, int, void (*fn)(void*), void* arg) {
     pthread_t t;
-    if (pthread_create(&t, nullptr, thread_main, new ThreadArgs{fn, arg}) != 0) return false;
+    if (pthread_create(&t, nullptr, thread_main, new ThreadArgs{fn, arg, name ? name : ""}) != 0) return false;
     pthread_detach(t);
     return true;
 }
@@ -312,8 +316,16 @@ static void p_deep_sleep(uint64_t seconds) {
     for (;;) usleep(100000);
 }
 
-static void p_noop() {}
 static void p_wdt_init(uint32_t) {}
+static void p_wdt_add()    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.wdt_fed_us[t_name] = mono_us(); }
+static void p_wdt_remove() { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.wdt_fed_us.erase(t_name); }
+static void p_wdt_feed() {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto it = s_sim.wdt_fed_us.find(t_name);
+    if (it != s_sim.wdt_fed_us.end()) it->second = mono_us();
+}
+
+int64_t now_us() { return mono_us(); }
 static void p_set_time(int64_t) {}
 static bool p_ntp(const char*, uint32_t, void (*)(void)) { return true; }
 static bool p_read_temp(float* out) { *out = s_sim.temp_c; return true; }
@@ -336,7 +348,7 @@ const gov_port_t* get() {
     if (s.has_ota)          port.ota = &s_ota;
     if (s.has_reset_reason) port.reset_reason = p_reset_reason;
     if (s.has_deep_sleep)   port.deep_sleep = p_deep_sleep;
-    if (s.has_wdt)        { port.wdt_init = p_wdt_init; port.wdt_add = p_noop; port.wdt_remove = p_noop; port.wdt_feed = p_noop; }
+    if (s.has_wdt)        { port.wdt_init = p_wdt_init; port.wdt_add = p_wdt_add; port.wdt_remove = p_wdt_remove; port.wdt_feed = p_wdt_feed; }
     if (s.has_clock)        port.set_time = p_set_time;
     if (s.has_ntp)          port.ntp_sync = p_ntp;
     if (s.has_temp)         port.read_temp_c = p_read_temp;

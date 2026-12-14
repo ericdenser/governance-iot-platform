@@ -38,7 +38,11 @@ struct Sim {
     std::string ota_downloaded_url;
     bool ota_pending_verify = false;
     bool ota_marked_valid = false;
+    std::map<std::string, int64_t> wdt_fed_us;      // watched thread name -> last feed (monotonic us)
 };
+
+// Monotonic clock the simulated watchdog uses
+int64_t now_us();
 
 Sim& sim();
 void reset_sim();

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <unistd.h>
 
 #include "governance_core.h"
 #include "gov_port_posix.h"
@@ -45,13 +46,13 @@ static void provision() {
     kv_set("main_store", "fw_sha", "sha-1.0");
 }
 
-static void start_core() {
+static void start_core(uint32_t boot_timeout_s = 3600) {
     gov_config_defaults(&s_cfg);
     s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
     s_cfg.keycloak_url          = "http://kc:8080";
     s_cfg.telemetry_interval_ms = 200;
     s_cfg.status_interval_ms    = 200;
-    s_cfg.boot_timeout_s        = 3600;
+    s_cfg.boot_timeout_s        = boot_timeout_s;
     pthread_t t;
     pthread_create(&t, nullptr, core_thread, nullptr);
     pthread_detach(t);
@@ -184,6 +185,50 @@ static void scenario_cycle() {
     CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records why it slept");
 }
 
+// Plugged-in device (no deep sleep): reaching OPERATIONAL cancels the boot timeout
+static void scenario_boot_timeout_operational() {
+    provision();
+    start_core(5);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(!wait_for([] { return sim().restarts > 0; }, 7000), "stays up past the boot timeout");
+    CHECK(logged("boot timeout cancelado"), "logs that the boot timeout was cancelled");
+}
+
+// Stuck before OPERATIONAL (no network): the boot timeout still restarts
+static void scenario_boot_timeout_stuck() {
+    sim().net_up = false;
+    provision();
+    start_core(2);
+    CHECK(wait_for([] { return sim().restarts == 1; }, 5000), "restarts when OPERATIONAL is never reached");
+    CHECK(logged("Boot timeout"), "logs why it restarted");
+}
+
+static bool watched_and_fed(const char* name, int64_t within_us) {
+    auto it = sim().wdt_fed_us.find(name);
+    return it != sim().wdt_fed_us.end() && now_us() - it->second < within_us;
+}
+
+// Every long-lived OPERATIONAL thread is watched and fed, even with a status interval longer than the watchdog
+static void scenario_watched() {
+    provision();
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
+    s_cfg.keycloak_url          = "http://kc:8080";
+    s_cfg.telemetry_interval_ms = 200;
+    s_cfg.status_interval_ms    = 120000;
+    s_cfg.boot_timeout_s        = 3600;
+    s_cfg.telemetry_buffer      = true;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    usleep(3000000);
+    for (const char* name : {"telemetry", "status", "mqtt_pub", "tele_send", "mqtt_worker"}) {
+        std::string what = std::string(name) + " is watched and fed within 2 s";
+        CHECK(watched_and_fed(name, 2000000), what.c_str());
+    }
+}
+
 static void scenario_badport() {
     gov_port_t broken = *posix_port::get();
     broken.mqtt_publish = nullptr;
@@ -203,6 +248,9 @@ int main(int argc, char** argv) {
     else if (name == "platform") scenario_platform();
     else if (name == "platform_overlap") scenario_platform_overlap();
     else if (name == "platform_dedupe")  scenario_platform_dedupe();
+    else if (name == "boot_timeout_operational") scenario_boot_timeout_operational();
+    else if (name == "boot_timeout_stuck")       scenario_boot_timeout_stuck();
+    else if (name == "watched")                  scenario_watched();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }
