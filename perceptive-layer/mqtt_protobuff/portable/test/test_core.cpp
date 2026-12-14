@@ -229,6 +229,61 @@ static void scenario_watched() {
     }
 }
 
+static size_t telemetry_published() {
+    size_t n = 0;
+    for (const auto& p : sim().published) if (p.topic.rfind("telemetry/", 0) == 0) n++;
+    return n;
+}
+
+// Broker away for a while: readings are kept, then all of them go out once it is back, without a restart
+static void scenario_buffer_outage() {
+    provision();
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
+    s_cfg.keycloak_url          = "http://kc:8080";
+    s_cfg.telemetry_interval_ms = 200;
+    s_cfg.boot_timeout_s        = 3600;
+    s_cfg.telemetry_buffer      = true;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    usleep(1000000);
+
+    broker_drop();
+    usleep(3000000);
+    size_t before = telemetry_published();
+    CHECK(logged("leitura guardada"), "keeps readings while the broker is away");
+
+    sim().broker_up = true;
+    CHECK(wait_for([before] { return telemetry_published() >= before + 14; }, 20000),
+          "the ~15 readings kept during the 3 s away are published once the broker is back");
+    CHECK(sim().restarts == 0, "no restart");
+}
+
+// A lock created on first use by two tasks at once can end up as two handles: all must exist before any task runs
+static void scenario_locks_at_start() {
+    provision();
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
+    s_cfg.keycloak_url          = "http://kc:8080";
+    s_cfg.telemetry_interval_ms = 200;
+    s_cfg.boot_timeout_s        = 3600;
+    s_cfg.telemetry_buffer      = true;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    usleep(2000000);
+    std::vector<std::string> by;
+    by = sim().sync_created_by;
+    CHECK(!by.empty(), "the core created its locks");
+    for (const std::string& name : by) {
+        std::string what = "lock created by the core thread, not by [" + name + "]";
+        CHECK(name == "core", what.c_str());
+    }
+}
+
 static void scenario_badport() {
     gov_port_t broken = *posix_port::get();
     broken.mqtt_publish = nullptr;
@@ -251,6 +306,8 @@ int main(int argc, char** argv) {
     else if (name == "boot_timeout_operational") scenario_boot_timeout_operational();
     else if (name == "boot_timeout_stuck")       scenario_boot_timeout_stuck();
     else if (name == "watched")                  scenario_watched();
+    else if (name == "locks_at_start")           scenario_locks_at_start();
+    else if (name == "buffer_outage")            scenario_buffer_outage();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

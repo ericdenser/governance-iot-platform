@@ -90,13 +90,21 @@ static bool p_thread(const char* name, uint32_t, int, void (*fn)(void*), void* a
     return true;
 }
 
-static gov_mutex_t p_mutex_create()         { auto* m = new pthread_mutex_t; pthread_mutex_init(m, nullptr); return m; }
+static void note_sync_created() { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.sync_created_by.push_back(t_name); }
+
+static gov_mutex_t p_mutex_create() {
+    note_sync_created();
+    auto* m = new pthread_mutex_t;
+    pthread_mutex_init(m, nullptr);
+    return m;
+}
 static void        p_mutex_lock(gov_mutex_t m)   { pthread_mutex_lock((pthread_mutex_t*)m); }
 static void        p_mutex_unlock(gov_mutex_t m) { pthread_mutex_unlock((pthread_mutex_t*)m); }
 
 struct BinSem { pthread_mutex_t m; pthread_cond_t c; bool set; };
 
 static gov_sem_t p_sem_create() {
+    note_sync_created();
     auto* s = new BinSem;
     pthread_mutex_init(&s->m, nullptr);
     pthread_condattr_t attr;
@@ -260,6 +268,12 @@ static int p_mqtt_subscribe(const char* topic, int) {
 }
 
 static void p_mqtt_stop() { s_mqtt_connected = false; }
+
+void broker_drop() {
+    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.broker_up = false; }
+    s_mqtt_connected = false;
+    mqtt_emit(GOV_MQTT_DISCONNECTED);
+}
 
 void broker_send(const std::string& topic, const std::string& payload) {
     gov_mqtt_event_t ev = {};

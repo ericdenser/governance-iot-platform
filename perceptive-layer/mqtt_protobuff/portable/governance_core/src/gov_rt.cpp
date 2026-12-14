@@ -6,6 +6,8 @@ namespace gov {
 
 static const gov_port_t*   s_port = nullptr;
 static const gov_config_t* s_cfg  = nullptr;
+static Mutex*              s_mutexes = nullptr;   // constructed before bind, created in bind
+static Sem*                s_sems    = nullptr;
 
 const gov_port_t&   port()   { return *s_port; }
 const gov_config_t& config() { return *s_cfg; }
@@ -14,6 +16,8 @@ bool                bound()  { return s_port != nullptr; }
 void bind(const gov_port_t* p, const gov_config_t* cfg) {
     s_port = p;
     s_cfg  = cfg;
+    for (Mutex* m = s_mutexes; m; m = m->next_) if (!m->h_) m->h_ = p->mutex_create();
+    for (Sem* s = s_sems; s; s = s->next_)      if (!s->h_) s->h_ = p->sem_create();
 }
 
 void logf(gov_log_level_t level, const char* tag, const char* fmt, ...) {
@@ -34,24 +38,24 @@ bool start_thread(const char* name, uint32_t stack_bytes, int priority, void (*f
     return port().thread_start(name, stack_bytes, priority, fn, arg);
 }
 
-void Mutex::lock() {
-    if (!h_) h_ = port().mutex_create();
-    port().mutex_lock(h_);
+// Static objects run this before main (one thread); anything built after bind gets its handle here
+Mutex::Mutex() {
+    if (bound()) { h_ = port().mutex_create(); return; }
+    next_ = s_mutexes;
+    s_mutexes = this;
 }
 
-void Mutex::unlock() {
-    if (h_) port().mutex_unlock(h_);
+void Mutex::lock()   { port().mutex_lock(h_); }
+void Mutex::unlock() { port().mutex_unlock(h_); }
+
+Sem::Sem() {
+    if (bound()) { h_ = port().sem_create(); return; }
+    next_ = s_sems;
+    s_sems = this;
 }
 
-bool Sem::take(uint32_t timeout_ms) {
-    if (!h_) h_ = port().sem_create();
-    return port().sem_take(h_, timeout_ms);
-}
-
-void Sem::give() {
-    if (!h_) h_ = port().sem_create();
-    port().sem_give(h_);
-}
+bool Sem::take(uint32_t timeout_ms) { return port().sem_take(h_, timeout_ms); }
+void Sem::give()                    { port().sem_give(h_); }
 
 namespace kv {
 

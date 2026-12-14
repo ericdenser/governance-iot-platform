@@ -325,7 +325,11 @@ static void telemetry_task(void* /*pvParameters*/) {
 
         if (sleep_cycle() && telemetryPublished) { gov::sleep_ms(5000); continue; }
 
-        sensor_reading_t readings[GOVERNANCE_MAX_READINGS] = {};
+        // big buffers stay off the stack (single instance task): a log on top of them overflowed 4 KB
+        static sensor_reading_t readings[GOVERNANCE_MAX_READINGS];
+        static MqttMessage      msg;
+        static DeviceTelemetry  proto;
+        memset(readings, 0, sizeof(readings));
         int n = 0;
         if (gov_sensor_count() > 0) {
             n = gov_sensors_collect(readings, GOVERNANCE_MAX_READINGS);
@@ -370,10 +374,10 @@ static void telemetry_task(void* /*pvParameters*/) {
             }
         }
 
-        MqttMessage msg = {};
+        msg = {};
         snprintf(msg.topic, sizeof(msg.topic), "telemetry/%s", g_deviceId.c_str());
 
-        DeviceTelemetry proto = DeviceTelemetry_init_zero;
+        proto = DeviceTelemetry_init_zero;
         proto.device_id.funcs.encode = encode_string;
         proto.device_id.arg          = (void*)g_deviceId.c_str();
         proto.timestamp              = (uint64_t)time(NULL);
@@ -415,18 +419,21 @@ static void status_task(void* /*pvParameters*/) {
 
         if (sleep_cycle() && statusPublished) { gov::sleep_ms(5000); continue; }
 
-        MqttMessage msg = {};
+        static MqttMessage  msg;   // off the stack, like in telemetry_task
+        static DeviceStatus proto;
+        static char         sensors[GOV_SENSOR_MAX * 25];
+        msg = {};
         snprintf(msg.topic, sizeof(msg.topic), "status/%s", g_deviceId.c_str());
         std::string ssid = NetManager::getSSID();
 
-        DeviceStatus proto = DeviceStatus_init_zero;
+        proto = DeviceStatus_init_zero;
         proto.mac.funcs.encode        = encode_string; proto.mac.arg        = (void*)g_macAddress.c_str();
         proto.fw_version.funcs.encode = encode_string; proto.fw_version.arg = (void*)firmware_version.c_str();
         proto.ssid.funcs.encode       = encode_string; proto.ssid.arg       = (void*)ssid.c_str();
         proto.state                   = (uint32_t)AppState::get();
         proto.timestamp               = (uint64_t)time(NULL);
         // current list: plugins can be plugged/unplugged while running
-        char sensors[GOV_SENSOR_MAX * 25] = "";
+        sensors[0] = '\0';
         if (gov_sensor_count() > 0) gov_sensors_active_csv(sensors, sizeof(sensors));
         else                        snprintf(sensors, sizeof(sensors), "%s", g_activeSensors.c_str());
         if (sensors[0] != '\0') {
@@ -836,6 +843,8 @@ static void boot_timeout_task(void* /*pv*/) {
 }
 
 #define TELEMETRY_ACK_TIMEOUT_MS 5000
+#define TASK_STACK_TELEMETRY     6144   // runs the app hooks (read_telemetry, battery) and the sensor plugins' collect
+#define TASK_STACK_PUBLISH       6144   // publishes from its own stack, TLS included over mqtts/wss
 
 // Sends the buffered telemetry oldest first; a reading leaves the buffer only after the PUBACK
 static void telemetry_sender_task(void* /*pvParameters*/) {
@@ -876,11 +885,11 @@ static void handle_operational() {
     static bool started = false;
     if (!started) {
         if (CFG.telemetry_buffer && TelemetryBuffer::init(CFG.telemetry_buffer_size)) {
-            gov::start_thread("tele_send", 4096, 5, telemetry_sender_task, nullptr);
+            gov::start_thread("tele_send", TASK_STACK_PUBLISH, 5, telemetry_sender_task, nullptr);
         }
-        gov::start_thread("telemetry", 4096, 4, telemetry_task,      nullptr);
-        gov::start_thread("status",    4096, 4, status_task,         nullptr);
-        gov::start_thread("mqtt_pub",  4096, 5, mqtt_publisher_task, nullptr);
+        gov::start_thread("telemetry", TASK_STACK_TELEMETRY, 4, telemetry_task,      nullptr);
+        gov::start_thread("status",    4096,                 4, status_task,         nullptr);
+        gov::start_thread("mqtt_pub",  TASK_STACK_PUBLISH,   5, mqtt_publisher_task, nullptr);
         started = true;
         SLOG_I("Tasks operacionais iniciadas (telemetria %us / status %us) | Sensores: %s",
                (unsigned)(CFG.telemetry_interval_ms / 1000), (unsigned)(CFG.status_interval_ms / 1000),

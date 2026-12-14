@@ -23,12 +23,18 @@ inline void    sleep_ms(uint32_t ms) { port().sleep_ms(ms); }
 
 bool start_thread(const char* name, uint32_t stack_bytes, int priority, void (*fn)(void*), void* arg);
 
+// Locks are created when the port is bound, before any core thread runs (never on first use)
 class Mutex {
 public:
+    Mutex();
+    Mutex(const Mutex&) = delete;
+    Mutex& operator=(const Mutex&) = delete;
     void lock();
     void unlock();
 private:
+    friend void bind(const gov_port_t*, const gov_config_t*);
     gov_mutex_t h_ = nullptr;
+    Mutex*      next_ = nullptr;
 };
 
 struct Lock {
@@ -39,10 +45,15 @@ struct Lock {
 
 class Sem {
 public:
+    Sem();
+    Sem(const Sem&) = delete;
+    Sem& operator=(const Sem&) = delete;
     bool take(uint32_t timeout_ms);
     void give();
 private:
+    friend void bind(const gov_port_t*, const gov_config_t*);
     gov_sem_t h_ = nullptr;
+    Sem*      next_ = nullptr;
 };
 
 namespace kv {

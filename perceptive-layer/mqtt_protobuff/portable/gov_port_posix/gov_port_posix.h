@@ -39,6 +39,7 @@ struct Sim {
     bool ota_pending_verify = false;
     bool ota_marked_valid = false;
     std::map<std::string, int64_t> wdt_fed_us;      // watched thread name -> last feed (monotonic us)
+    std::vector<std::string> sync_created_by;        // thread that created each mutex/semaphore
 };
 
 // Monotonic clock the simulated watchdog uses
@@ -47,6 +48,9 @@ int64_t now_us();
 Sim& sim();
 void reset_sim();
 const gov_port_t* get();
+
+// Broker goes away: the client sees a disconnect and reconnects fail until broker_up is set again
+void broker_drop();
 
 // Delivers a message as if the broker had sent it
 void broker_send(const std::string& topic, const std::string& payload);
