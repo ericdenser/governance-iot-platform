@@ -27,7 +27,8 @@ services:
     volumes:
       # Read-only: the broker only reads it, and nothing may change files of the repository
       - ./brokers/mosquitto/config:/mosquitto/config:ro
-      - ./brokers/mosquitto/data:/mosquitto/data
+      # Named volume: starts owned by the image's mosquitto user (uid 1000), a bind mount would not be writable
+      - mosquitto_data:/var/lib/mosquitto
       - ./brokers/mosquitto/log:/mosquitto/log
    
     extra_hosts:
@@ -254,6 +255,7 @@ networks:
     external: ${DOCKER_NETWORK_EXTERNAL:-true}
 
 volumes:
+  mosquitto_data:
   postgres_data:
   redis_data:
   influxdb_data:
