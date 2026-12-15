@@ -24,7 +24,8 @@ public class RedisStreamPublisher {
     public static final String STREAM_TELEMETRY = "stream:telemetry";
     public static final String STREAM_ERROR = "stream:error";
 
-    private static final long MAXLEN_APPROX = 100_000L;
+    // Memory backstop only (~270 MB of telemetry); StreamTrimmer removes what was consumed
+    public static final long MAX_ENTRIES = 1_000_000L;
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -55,7 +56,7 @@ public class RedisStreamPublisher {
                 .withStreamKey(stream);
 
         try {
-            XAddOptions options = XAddOptions.maxlen(MAXLEN_APPROX).approximateTrimming(true);
+            XAddOptions options = XAddOptions.maxlen(MAX_ENTRIES).approximateTrimming(true);
             RecordId id = redisTemplate.opsForStream().add(record, options);
             log.debug("XADD {} id={} device={}", stream, id, deviceId);
             return id;

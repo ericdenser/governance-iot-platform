@@ -1,5 +1,8 @@
 package com.eric.agentmqtt.service;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.concurrent.ConcurrentHashMap;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -89,14 +92,36 @@ public class DeviceMessageHandler {
                     ? new TelemetryDTO(deviceId, readings, measured, "device")
                     // no clock on the device: arrival time, minus how long the reading waited in its buffer
                     : new TelemetryDTO(deviceId, readings, Instant.now().minusMillis(proto.getAgeMs()), "server");
+                // resent because its PUBACK was lost: already in the stream
+                if (measured != null && alreadyForwarded(deviceId, ms)) {
+                    log.debug("Telemetria repetida descartada device={} ts={}", deviceId, ms);
+                    return;
+                }
                 log.info("{}", dto);
                 telemetryForwardingService.forwardTelemetryToDataLogger(dto);
+                // only after XADD worked, so the broker's redelivery of a failed one still goes through
+                if (measured != null) remember(deviceId, ms);
             }
         } catch (StreamPublishException e) {
             throw e;
         } catch (Exception e) {
             log.warn("Falha ao decodificar payload protobuf (tópico={}): {}", topic, e.getMessage());
         }
+    }
+
+    // Device time of the last readings forwarded per device; a resend arrives within seconds
+    private static final int RECENT_PER_DEVICE = 32;
+    private final Map<String, Deque<Long>> recent = new ConcurrentHashMap<>();
+
+    private boolean alreadyForwarded(String deviceId, long ms) {
+        Deque<Long> times = recent.get(deviceId);
+        return times != null && times.contains(ms);
+    }
+
+    private void remember(String deviceId, long ms) {
+        Deque<Long> times = recent.computeIfAbsent(deviceId, k -> new ArrayDeque<>());
+        times.addLast(ms);
+        if (times.size() > RECENT_PER_DEVICE) times.removeFirst();
     }
 
     // A device may only speak for itself: a payload naming another device is dropped

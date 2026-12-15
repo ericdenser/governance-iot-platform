@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
@@ -138,5 +139,39 @@ class DeviceMessageHandlerTest {
         assertEquals("server", dto.timeSource());
         long ago = java.time.Duration.between(dto.deviceTimestamp(), before).toMillis();
         assertTrue(ago >= 599_000 && ago <= 601_000, "about 10 min before arrival, was " + ago + " ms");
+    }
+
+    static byte[] readingAt(long ms) {
+        return DeviceTelemetry.newBuilder().setDeviceId(MINE).setTimestampMs(ms)
+            .addReadings(SensorReading.newBuilder().setKey("temp_c").setValue(21.5f)).build().toByteArray();
+    }
+
+    static final long NOW_MS = Instant.now().toEpochMilli();
+
+    // The device resends when the PUBACK is lost: the same reading must reach the stream only once
+    @Test
+    void sameReadingSentTwiceIsForwardedOnce() {
+        handler.handle("telemetry/" + MINE, readingAt(NOW_MS));
+        handler.handle("telemetry/" + MINE, readingAt(NOW_MS));
+        handler.handle("telemetry/" + MINE, readingAt(NOW_MS + 1000));
+        verify(telemetry, times(2)).forwardTelemetryToDataLogger(any());
+    }
+
+    // A reading whose XADD failed comes back from the broker and must not be taken for a duplicate
+    @Test
+    void readingRedeliveredAfterAFailedXaddIsForwarded() {
+        doThrow(new StreamPublishException("stream:telemetry", new RuntimeException("redis down")))
+            .doNothing().when(telemetry).forwardTelemetryToDataLogger(any());
+        assertThrows(StreamPublishException.class, () -> handler.handle("telemetry/" + MINE, readingAt(NOW_MS)));
+        handler.handle("telemetry/" + MINE, readingAt(NOW_MS));
+        verify(telemetry, times(2)).forwardTelemetryToDataLogger(any());
+    }
+
+    @Test
+    void sameTimeFromAnotherDeviceIsNotADuplicate() {
+        handler.handle("telemetry/" + MINE, readingAt(NOW_MS));
+        handler.handle("telemetry/" + OTHER, DeviceTelemetry.newBuilder().setTimestampMs(NOW_MS)
+            .addReadings(SensorReading.newBuilder().setKey("temp_c").setValue(21.5f)).build().toByteArray());
+        verify(telemetry, times(2)).forwardTelemetryToDataLogger(any());
     }
 }
