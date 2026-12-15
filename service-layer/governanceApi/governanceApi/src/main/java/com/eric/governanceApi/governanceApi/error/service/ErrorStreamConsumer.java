@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.RedisStreamCommands.XClaimOptions;
@@ -25,6 +26,7 @@ import org.springframework.data.redis.stream.StreamMessageListenerContainer;
 import org.springframework.data.redis.stream.Subscription;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 
 import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -54,6 +56,8 @@ public class ErrorStreamConsumer {
 
     // Estável entre restarts (sem PID) — herda o próprio PEL ao subir de novo.
     private final String consumerName;
+    private final long infraRetryMs;
+    private volatile boolean stopping = false;
 
     private StreamMessageListenerContainer<String, MapRecord<String, String, String>> container;
     private Subscription subscription;
@@ -62,12 +66,14 @@ public class ErrorStreamConsumer {
                                StringRedisTemplate redisTemplate,
                                ErrorDispatcherService errorDispatcherService,
                                ObjectMapper objectMapper,
-                               @Value("${app.streams.replica-id:0}") String replicaId) {
+                               @Value("${app.streams.replica-id:0}") String replicaId,
+                               @Value("${app.streams.infra-retry-ms:1000}") long infraRetryMs) {
         this.connectionFactory = connectionFactory;
         this.redisTemplate = redisTemplate;
         this.errorDispatcherService = errorDispatcherService;
         this.objectMapper = objectMapper;
         this.consumerName = "govapi-error-" + replicaId;
+        this.infraRetryMs = infraRetryMs;
     }
 
     @PostConstruct
@@ -89,17 +95,9 @@ public class ErrorStreamConsumer {
                 STREAM, GROUP, consumerName);
     }
 
-    private void handleRecord(MapRecord<String, String, String> record) {
+    void handleRecord(MapRecord<String, String, String> record) {
         String messageId = record.getId().getValue();
-
-        // Dedupe via SET-NX: primeiro que consegue setar processa; resto ignora
-        Boolean firstTime = redisTemplate.opsForValue()
-                .setIfAbsent("dedupe:error:" + messageId, "1", DEDUPE_TTL);
-        if (Boolean.FALSE.equals(firstTime)) {
-            log.debug("Msg error {} já processada, skipping", messageId);
-            redisTemplate.opsForStream().acknowledge(GROUP, record);
-            return;
-        }
+        String dedupeKey = "dedupe:error:" + messageId;
 
         // Erro permanente (payload inválido) — ACK direto pra não voltar via sweep.
         DeviceErrorDTO dto;
@@ -111,14 +109,38 @@ public class ErrorStreamConsumer {
             return;
         }
 
-        // Erro transitório — sem ACK, o sweep reentrega.
+        // Database or Redis down: retry this same record instead of the PEL, where it would become poison
+        boolean warned = false;
+        while (!stopping) {
+            try {
+                // marked only after a successful save, so a failed attempt never looks done
+                if (redisTemplate.opsForValue().get(dedupeKey) != null) {
+                    log.debug("Msg error {} já processada, skipping", messageId);
+                } else {
+                    errorDispatcherService.dispatch(dto);
+                    redisTemplate.opsForValue().set(dedupeKey, "1", DEDUPE_TTL);
+                }
+                redisTemplate.opsForStream().acknowledge(GROUP, record);
+                if (warned) log.info("Erro de device voltou a ser processado id={}", messageId);
+                return;
+            } catch (DataAccessException | TransactionException e) {
+                if (!warned) log.error("Banco ou Redis fora, erro de device id={} aguardando: {}", messageId, e.getMessage());
+                warned = true;
+                pause();
+            } catch (Exception e) {
+                // unexpected (a bug): left in the PEL for the sweep, which drops it after MAX_DELIVERIES
+                log.error("Falha processando error id={}: {}", messageId, e.getMessage());
+                return;
+            }
+        }
+    }
+
+    private void pause() {
         try {
-            errorDispatcherService.dispatch(dto);
-            redisTemplate.opsForStream().acknowledge(GROUP, record);
-        } catch (Exception e) {
-            log.error("Falha processando error id={}: {}", messageId, e.getMessage());
-            // remove dedupe pra permitir reprocessar na próxima entrega
-            redisTemplate.delete("dedupe:error:" + messageId);
+            Thread.sleep(infraRetryMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            stopping = true;
         }
     }
 
@@ -190,6 +212,7 @@ public class ErrorStreamConsumer {
 
     @PreDestroy
     public void stop() {
+        stopping = true;
         if (subscription != null) subscription.cancel();
         if (container != null) container.stop();
     }
