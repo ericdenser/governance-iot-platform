@@ -323,7 +323,7 @@ make setup
 |---|---|---|
 | 1 | `check-env` | Valida `.env` e `HOST_IP` |
 | 2 | `init-secrets` | Gera secrets do Keycloak (`GOVAPI_CLIENT_SECRET`, `AGENT_MQTT_CLIENT_SECRET`, `BFF_CLIENT_SECRET`, `IOT_ADMIN_PASSWORD`) e passwords infra |
-| 3 | `up-build` | Build das imagens + `up` sequencial com healthcheck. Broker sobe com plugin gov-auth que consulta govApi em `/auth/mqtt-verify` e `/auth/mqtt-acl` |
+| 3 | `up-build` | Build das imagens + `up` sequencial com healthcheck. Broker sobe com o plugin go-auth, que consulta o `mqtt-auth` em `/auth/mqtt-verify` e `/auth/mqtt-acl` |
 | 4 | `upload-bin` | Publica `platform-bins/*.bin` no MinIO |
 
 

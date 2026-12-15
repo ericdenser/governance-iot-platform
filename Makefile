@@ -20,6 +20,7 @@ INFRA_COMPOSE := $(REPO_ROOT)/docker-compose.yml
 # placeholders keep the compose interpolation from blocking them (up still requires the real ones)
 NO_CREATE_ENV := KEYCLOAK_ADMIN_PASSWORD=$${KEYCLOAK_ADMIN_PASSWORD:-unused} IOT_ADMIN_PASSWORD=$${IOT_ADMIN_PASSWORD:-unused}
 SERVICE_COMPOSES := \
+	$(REPO_ROOT)/service-layer/mqtt-auth/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/governanceApi/governanceApi/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/agents/agent-mqtt/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/event-handler/docker-compose.yml \
@@ -236,7 +237,7 @@ status:  ## Status detalhado (health + restarts) de todos containers do stack
 
 rebuild: check-env net  ## Rebuild + recria so os servicos citados. Uso: make rebuild SVC=spa (ou SVC="bff spa")
 	@if [ -z "$(SVC)" ]; then \
-		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa)\n"; \
+		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (mqtt-auth, govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa)\n"; \
 		exit 1; \
 	fi
 	@for svc in $(SVC); do \
