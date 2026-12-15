@@ -20,7 +20,8 @@ struct Published {
 struct Sim {
     // which optional features this "hardware" has
     bool has_http = true, has_ota = true, has_deep_sleep = true, has_wdt = true,
-         has_clock = true, has_ntp = true, has_reset_reason = true, has_temp = false;
+         has_clock = true, has_ntp = true, has_reset_reason = true, has_temp = false,
+         has_psram = true;                           // external RAM: the telemetry buffer gets its configured size
     float temp_c = 40.0f;                            // what the on-chip sensor reads
 
     std::map<std::string, std::string> kv;          // "ns/key" -> value
@@ -40,6 +41,8 @@ struct Sim {
     bool ota_marked_valid = false;
     std::map<std::string, int64_t> wdt_fed_us;      // watched thread name -> last feed (monotonic us)
     std::vector<std::string> sync_created_by;        // thread that created each mutex/semaphore
+    bool clock_valid = true;                         // false: the wall clock reads 1970 + uptime, like a board never set
+    bool ntp_ok = true;                              // NTP answers (and sets the clock)
 };
 
 // Monotonic clock the simulated watchdog uses

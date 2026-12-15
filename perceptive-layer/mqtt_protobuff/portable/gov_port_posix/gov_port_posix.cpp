@@ -1,5 +1,7 @@
 #include "gov_port_posix.h"
 
+#include <sys/time.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -340,13 +342,25 @@ static void p_wdt_feed() {
 }
 
 int64_t now_us() { return mono_us(); }
-static void p_set_time(int64_t) {}
-static bool p_ntp(const char*, uint32_t, void (*)(void)) { return true; }
+static void* p_alloc_large(size_t bytes) { return calloc(1, bytes); }
+static void p_set_time(int64_t) { s_sim.clock_valid = true; }
+// A board never set reads 1970 + uptime
+static int64_t p_wall_ms() {
+    if (!s_sim.clock_valid) return mono_us() / 1000;
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+static bool p_ntp(const char*, uint32_t, void (*)(void)) {
+    if (s_sim.ntp_ok) s_sim.clock_valid = true;
+    return s_sim.ntp_ok;
+}
 static bool p_read_temp(float* out) { *out = s_sim.temp_c; return true; }
 
 const gov_port_t* get() {
     static gov_port_t port;
     port = {};
+    port.wall_ms = p_wall_ms;
     port.log = p_log;               port.now_us = mono_us;      port.sleep_ms = p_sleep;   port.restart = p_restart;
     port.thread_start = p_thread;
     port.mutex_create = p_mutex_create; port.mutex_lock = p_mutex_lock; port.mutex_unlock = p_mutex_unlock;
@@ -366,6 +380,7 @@ const gov_port_t* get() {
     if (s.has_clock)        port.set_time = p_set_time;
     if (s.has_ntp)          port.ntp_sync = p_ntp;
     if (s.has_temp)         port.read_temp_c = p_read_temp;
+    if (s.has_psram)        port.alloc_large = p_alloc_large;
     return &port;
 }
 

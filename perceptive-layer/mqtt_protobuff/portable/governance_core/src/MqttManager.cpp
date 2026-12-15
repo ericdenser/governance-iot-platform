@@ -6,9 +6,11 @@
 #include <vector>
 #include <utility>
 #include <algorithm>
+#include <functional>
 
 #define MAX_RECONNECT_ATTEMPTS  5
 #define RECONNECT_DELAY_MS      5000
+#define RECONNECT_JITTER_MS     5000   // a fleet that lost the broker together does not come back in lockstep
 // The JWT fetch is an HTTPS request (TLS handshake): it runs on this worker, never on the event callback
 #define WORKER_STACK_SIZE       8192
 #define WORKER_TICK_MS          200
@@ -128,9 +130,12 @@ static void schedule_reconnect() {
         }
         return;
     }
-    s_reconnect_at_us = gov::now_us() + (int64_t)RECONNECT_DELAY_MS * 1000;
-    GLOGW(TAG, "Reconexão agendada em %ds (tentativa %d/%d).",
-             RECONNECT_DELAY_MS / 1000, s_reconnect_count + 1, MAX_RECONNECT_ATTEMPTS);
+    // device id spreads the fleet, the clock varies it between attempts
+    uint64_t mix = (uint64_t)std::hash<std::string>{}(s_device_id) ^ (uint64_t)gov::now_us();
+    int delay_ms = RECONNECT_DELAY_MS + (int)(mix % RECONNECT_JITTER_MS);
+    s_reconnect_at_us = gov::now_us() + (int64_t)delay_ms * 1000;
+    GLOGW(TAG, "Reconexão agendada em %d ms (tentativa %d/%d).",
+             delay_ms, s_reconnect_count + 1, MAX_RECONNECT_ATTEMPTS);
 }
 
 static void mqtt_event_handler(const gov_mqtt_event_t* event) {

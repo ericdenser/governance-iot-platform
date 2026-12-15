@@ -2,8 +2,11 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 #include "governance_core.h"
@@ -188,9 +191,9 @@ static void scenario_cycle() {
 // Plugged-in device (no deep sleep): reaching OPERATIONAL cancels the boot timeout
 static void scenario_boot_timeout_operational() {
     provision();
-    start_core(5);
+    start_core(8);   // the simulated boot takes ~5 s: a 5 s timeout left only milliseconds of margin
     CHECK(wait_operational(), "reaches OPERATIONAL");
-    CHECK(!wait_for([] { return sim().restarts > 0; }, 7000), "stays up past the boot timeout");
+    CHECK(!wait_for([] { return sim().restarts > 0; }, 10000), "stays up past the boot timeout");
     CHECK(logged("boot timeout cancelado"), "logs that the boot timeout was cancelled");
 }
 
@@ -261,6 +264,162 @@ static void scenario_buffer_outage() {
     CHECK(sim().restarts == 0, "no restart");
 }
 
+// Top-level varint field of an encoded protobuf message; 0 when absent
+static uint64_t pb_field(const std::string& msg, uint32_t field) {
+    size_t i = 0;
+    uint64_t found = 0;
+    auto varint = [&](uint64_t& v) {
+        v = 0;
+        for (int shift = 0; i < msg.size(); shift += 7) {
+            uint8_t b = (uint8_t)msg[i++];
+            v |= (uint64_t)(b & 0x7f) << shift;
+            if (!(b & 0x80)) return true;
+        }
+        return false;
+    };
+    while (i < msg.size()) {
+        uint64_t key, v;
+        if (!varint(key)) break;
+        uint32_t wt = key & 7;
+        if (wt == 0)      { if (!varint(v)) break; if ((key >> 3) == field) found = v; }
+        else if (wt == 2) { if (!varint(v)) break; i += v; }
+        else if (wt == 5) i += 4;
+        else if (wt == 1) i += 8;
+        else break;
+    }
+    return found;
+}
+
+static int64_t host_ms() {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+
+static std::vector<std::string> telemetry_from(size_t index) {
+    std::vector<std::string> out;
+    size_t n = 0;
+    for (const auto& p : sim().published) {
+        if (p.topic.rfind("telemetry/", 0) != 0) continue;
+        if (n++ >= index) out.push_back(p.data);
+    }
+    return out;
+}
+
+// No reading lost: consecutive telemetry times are one interval apart (a gap means dropped readings)
+static bool no_gap(const std::vector<std::string>& msgs, uint64_t max_ms) {
+    for (size_t k = 1; k < msgs.size(); k++) {
+        uint64_t a = pb_field(msgs[k - 1], 4), b = pb_field(msgs[k], 4);
+        if (!a || !b || b < a || b - a > max_ms) {
+            printf("    gap between #%zu and #%zu: %lld ms\n", k - 1, k, (long long)b - (long long)a);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void start_buffered() {
+    provision();
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
+    s_cfg.keycloak_url          = "http://kc:8080";
+    s_cfg.telemetry_interval_ms = 200;
+    s_cfg.boot_timeout_s        = 3600;
+    s_cfg.telemetry_buffer      = true;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+}
+
+// Fields of DeviceTelemetry: 3 = timestamp (s), 4 = timestamp_ms, 5 = age_ms
+// A buffered reading keeps the time it was read, not the time it was sent
+static void scenario_reading_time() {
+    start_buffered();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    usleep(1000000);
+    int64_t dropped_at = host_ms();
+    broker_drop();
+    usleep(3000000);
+    size_t before = telemetry_published();
+    int64_t back_at = host_ms();
+    sim().broker_up = true;
+    CHECK(wait_for([before] { return telemetry_published() >= before + 14; }, 20000), "buffered readings are sent");
+
+    int read_before_back = 0, with_time = 0, seconds_match = 0, with_age = 0;
+    auto sent = telemetry_from(before);
+    for (const std::string& m : sent) {
+        uint64_t ms = pb_field(m, 4);
+        if (ms) with_time++;
+        if (ms && pb_field(m, 3) == ms / 1000) seconds_match++;
+        if (pb_field(m, 5)) with_age++;
+        if (ms && (int64_t)ms >= dropped_at - 500 && (int64_t)ms < back_at - 300) read_before_back++;
+    }
+    CHECK(with_time == (int)sent.size(), "every reading carries timestamp_ms");
+    CHECK(seconds_match == (int)sent.size(), "timestamp (s) matches timestamp_ms for older servers");
+    CHECK(read_before_back >= 10, "the time is when each reading was taken, before the broker came back");
+    CHECK(with_age == 0, "no age_ms when the clock is valid");
+    CHECK(no_gap(telemetry_from(0), 450), "no reading lost from boot to after the outage, in order");
+}
+
+// No clock source at boot: telemetry and status go without a time; readings taken before the clock is set
+// get their real time from the uptime once it is
+static void scenario_no_clock() {
+    sim().clock_valid = false;
+    sim().ntp_ok = false;
+    start_buffered();
+    CHECK(wait_operational(), "reaches OPERATIONAL without a clock");
+    usleep(1500000);
+
+    bool status_without_time = false, telemetry_without_time = false;
+    for (const auto& p : sim().published) {
+        if (p.topic.rfind("status/", 0) == 0 && pb_field(p.data, 6) == 0) status_without_time = true;
+        if (p.topic.rfind("telemetry/", 0) == 0 && pb_field(p.data, 3) == 0 && pb_field(p.data, 4) == 0) telemetry_without_time = true;
+    }
+    CHECK(status_without_time, "status goes without a time");
+    CHECK(telemetry_without_time, "telemetry goes without a time");
+
+    int64_t dropped_at = host_ms();
+    broker_drop();
+    usleep(2000000);
+    int64_t clock_at = host_ms();
+    sim().clock_valid = true;   // GPS/NTP arrives while the readings wait in the buffer
+    usleep(1000000);
+    size_t before = telemetry_published();
+    sim().broker_up = true;
+    CHECK(wait_for([before] { return telemetry_published() >= before + 10; }, 20000), "buffered readings are sent");
+
+    int fixed = 0, without = 0;
+    for (const std::string& m : telemetry_from(before)) {
+        uint64_t ms = pb_field(m, 4);
+        if (!ms) without++;
+        else if ((int64_t)ms >= dropped_at - 500 && (int64_t)ms < clock_at) fixed++;
+    }
+    CHECK(without == 0, "once the clock is set every buffered reading carries a time");
+    CHECK(fixed >= 5, "readings taken before the clock was set get the time they were read");
+    CHECK(no_gap(telemetry_from(before), 450), "the buffered readings come out in order, none lost");
+}
+
+// Never a clock: buffered readings say how old they are so the server can place them
+static void scenario_no_clock_age() {
+    sim().clock_valid = false;
+    sim().ntp_ok = false;
+    start_buffered();
+    CHECK(wait_operational(), "reaches OPERATIONAL without a clock");
+    usleep(1000000);
+    broker_drop();
+    usleep(3000000);
+    size_t before = telemetry_published();
+    sim().broker_up = true;
+    CHECK(wait_for([before] { return telemetry_published() >= before + 14; }, 20000), "buffered readings are sent");
+
+    auto sent = telemetry_from(before);
+    uint64_t first_age = sent.empty() ? 0 : pb_field(sent[0], 5);
+    bool no_time = true;
+    for (const std::string& m : sent) if (pb_field(m, 3) || pb_field(m, 4)) no_time = false;
+    CHECK(no_time, "no time is invented");
+    CHECK(first_age >= 2500, "the oldest buffered reading says it is ~3 s old");
+}
+
 // A lock created on first use by two tasks at once can end up as two handles: all must exist before any task runs
 static void scenario_locks_at_start() {
     provision();
@@ -308,6 +467,9 @@ int main(int argc, char** argv) {
     else if (name == "watched")                  scenario_watched();
     else if (name == "locks_at_start")           scenario_locks_at_start();
     else if (name == "buffer_outage")            scenario_buffer_outage();
+    else if (name == "reading_time")             scenario_reading_time();
+    else if (name == "no_clock")                 scenario_no_clock();
+    else if (name == "no_clock_age")             scenario_no_clock_age();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

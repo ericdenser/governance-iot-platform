@@ -24,7 +24,8 @@ g++ -std=c++17 -Wall -Wextra -Wno-missing-field-initializers $INC \
 
 fail=0
 for s in badport full minimal nohttp cycle platform platform_overlap platform_dedupe \
-         boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage; do
+         boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage \
+         reading_time no_clock no_clock_age; do
     "$OUT/test_core" "$s" || fail=1
 done
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }

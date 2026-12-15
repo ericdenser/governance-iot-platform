@@ -8,7 +8,9 @@
  *   message DeviceTelemetry {
  *     string                   device_id = 1;
  *     repeated SensorReading   readings  = 2;
- *     uint64                   timestamp = 3;  // Unix epoch seconds (DS1307 / SNTP)
+ *     uint64                   timestamp    = 3;  // Unix epoch seconds (DS1307 / SNTP)
+ *     uint64                   timestamp_ms = 4;  // epoch ms of the reading; 0 = no valid clock
+ *     uint32                   age_ms       = 5;  // only without a valid clock: ms between reading and send
  *   }
  */
 
@@ -35,6 +37,8 @@ typedef struct _SensorReading {
 typedef struct _DeviceTelemetry {
     pb_callback_t device_id;                        /* field 1 — string (callback) */
     uint64_t      timestamp;                        /* field 3 — uint64 Unix epoch seconds */
+    uint64_t      timestamp_ms;                     /* field 4 — epoch ms; 0 = no valid clock */
+    uint32_t      age_ms;                           /* field 5 — ms since the reading, without a clock */
     pb_size_t     readings_count;                   /* count must immediately precede array */
     SensorReading readings[TELEMETRY_MAX_READINGS]; /* field 2 — repeated SensorReading (static) */
 } DeviceTelemetry;
@@ -52,6 +56,8 @@ extern "C" {
     {{NULL}, NULL}, \
     0,              \
     0,              \
+    0,              \
+    0,              \
     {}              \
 }
 #define DeviceTelemetry_init_zero DeviceTelemetry_init_default
@@ -64,6 +70,8 @@ extern "C" {
 #define DeviceTelemetry_device_id_tag  1
 #define DeviceTelemetry_readings_tag   2
 #define DeviceTelemetry_timestamp_tag  3
+#define DeviceTelemetry_timestamp_ms_tag 4
+#define DeviceTelemetry_age_ms_tag     5
 
 /* ---- Descritores de campo (usados pelo PB_BIND em .pb.c) ---- */
 
@@ -77,7 +85,9 @@ X(a, STATIC, SINGULAR, FLOAT,  value, 2)
 #define DeviceTelemetry_FIELDLIST(X, a) \
 X(a, CALLBACK, SINGULAR, STRING,  device_id, 1) \
 X(a, STATIC,   REPEATED, MESSAGE, readings,  2) \
-X(a, STATIC,   SINGULAR, UINT64,  timestamp, 3)
+X(a, STATIC,   SINGULAR, UINT64,  timestamp, 3) \
+X(a, STATIC,   SINGULAR, UINT64,  timestamp_ms, 4) \
+X(a, STATIC,   SINGULAR, UINT32,  age_ms,    5)
 
 #define DeviceTelemetry_CALLBACK pb_default_field_callback
 #define DeviceTelemetry_DEFAULT  NULL

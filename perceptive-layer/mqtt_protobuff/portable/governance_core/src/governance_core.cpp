@@ -4,6 +4,7 @@
 #include <string.h>
 #include <string>
 #include <time.h>
+#include <sys/time.h>
 
 #include "gov_rt.h"
 #include "AppState.h"
@@ -62,6 +63,22 @@ static bool               statusPublished = false;
 static bool can_sleep()        { return gov::port().deep_sleep != nullptr; }
 static bool sleep_cycle()      { return CFG.deep_sleep_cycle && can_sleep(); }
 static bool battery_guard()    { return CFG.battery_hibernation && can_sleep() && s_hooks.get_battery_mv != nullptr; }
+
+// Earlier than 2024 the clock was never set: it reads 1970 + uptime
+#define VALID_CLOCK_MS 1704067200000LL
+
+static int64_t wall_ms() {
+    if (gov::port().wall_ms) return gov::port().wall_ms();
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+
+// Epoch ms from the device's own clock (RTC, GPS, NTP), or 0 when it has none: the time is never invented
+static int64_t clock_ms() {
+    int64_t ms = wall_ms();
+    return ms >= VALID_CLOCK_MS ? ms : 0;
+}
 
 struct MqttMessage {
     char    topic[128];
@@ -155,7 +172,7 @@ static void publish_proto_error(const char* topic,
     msg.error_msg.funcs.encode    = encode_string; msg.error_msg.arg    = (void*)error_msg;
     msg.error_source.funcs.encode = encode_string; msg.error_source.arg = (void*)error_source;
     msg.resolved                  = resolved;
-    msg.timestamp                 = (uint64_t)time(NULL);
+    msg.timestamp                 = (uint64_t)(clock_ms() / 1000);
     if (extra) {
         msg.extra.funcs.encode = encode_string; msg.extra.arg = (void*)extra;
     }
@@ -189,7 +206,7 @@ static void publish_proto_status(const char* topic,
     msg.fw_version.funcs.encode   = encode_string; msg.fw_version.arg   = (void*)fw_ver;
     msg.ssid.funcs.encode         = encode_string; msg.ssid.arg         = (void*)ssid;
     msg.state                     = state;
-    msg.timestamp                 = (uint64_t)time(NULL);
+    msg.timestamp                 = (uint64_t)(clock_ms() / 1000);
     if (detail) {
         msg.detail.funcs.encode = encode_string; msg.detail.arg = (void*)detail;
     }
@@ -380,7 +397,10 @@ static void telemetry_task(void* /*pvParameters*/) {
         proto = DeviceTelemetry_init_zero;
         proto.device_id.funcs.encode = encode_string;
         proto.device_id.arg          = (void*)g_deviceId.c_str();
-        proto.timestamp              = (uint64_t)time(NULL);
+        int64_t taken_ms             = clock_ms();
+        int64_t taken_us             = gov::now_us();
+        proto.timestamp              = (uint64_t)(taken_ms / 1000);
+        proto.timestamp_ms           = (uint64_t)taken_ms;
 
         for (int i = 0; i < n; ++i) {
             strncpy(proto.readings[i].key, readings[i].key, SENSOR_KEY_MAX_SIZE - 1);
@@ -392,7 +412,7 @@ static void telemetry_task(void* /*pvParameters*/) {
         if (pb_encode(&os, DeviceTelemetry_fields, &proto)) {
             msg.payload_len = os.bytes_written;
             if (CFG.telemetry_buffer) {
-                TelemetryBuffer::push(msg.payload, msg.payload_len);
+                TelemetryBuffer::push(msg.payload, msg.payload_len, taken_us, taken_ms != 0);
                 if (!MqttManager::isConnected()) {
                     SLOG_W("MQTT fora: leitura guardada (%u no buffer)", (unsigned)TelemetryBuffer::count());
                 }
@@ -431,7 +451,7 @@ static void status_task(void* /*pvParameters*/) {
         proto.fw_version.funcs.encode = encode_string; proto.fw_version.arg = (void*)firmware_version.c_str();
         proto.ssid.funcs.encode       = encode_string; proto.ssid.arg       = (void*)ssid.c_str();
         proto.state                   = (uint32_t)AppState::get();
-        proto.timestamp               = (uint64_t)time(NULL);
+        proto.timestamp               = (uint64_t)(clock_ms() / 1000);
         // current list: plugins can be plugged/unplugged while running
         sensors[0] = '\0';
         if (gov_sensor_count() > 0) gov_sensors_active_csv(sensors, sizeof(sensors));
@@ -846,9 +866,34 @@ static void boot_timeout_task(void* /*pv*/) {
 #define TASK_STACK_TELEMETRY     6144   // runs the app hooks (read_telemetry, battery) and the sensor plugins' collect
 #define TASK_STACK_PUBLISH       6144   // publishes from its own stack, TLS included over mqtts/wss
 
+// Appends a varint field to an encoded message (a later field wins over an earlier one)
+static size_t put_varint_field(uint8_t* p, uint32_t field, uint64_t v) {
+    size_t n = 0;
+    uint64_t key = (uint64_t)field << 3;
+    do { p[n++] = (uint8_t)((key & 0x7f) | (key > 0x7f ? 0x80 : 0)); key >>= 7; } while (key);
+    do { p[n++] = (uint8_t)((v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7; } while (v);
+    return n;
+}
+
+// A reading taken before the clock was set: its time comes from the uptime once the clock is known,
+// otherwise its age goes along so the server can place it
+static size_t add_reading_time(uint8_t* payload, size_t len, int64_t taken_us) {
+    int64_t age_ms = (gov::now_us() - taken_us) / 1000;
+    if (age_ms < 0) age_ms = 0;
+    int64_t now = clock_ms();
+    if (now) {
+        int64_t at = now - age_ms;
+        len += put_varint_field(payload + len, DeviceTelemetry_timestamp_tag, (uint64_t)(at / 1000));
+        len += put_varint_field(payload + len, DeviceTelemetry_timestamp_ms_tag, (uint64_t)at);
+    } else if (age_ms > 0) {
+        len += put_varint_field(payload + len, DeviceTelemetry_age_ms_tag, (uint64_t)age_ms);
+    }
+    return len;
+}
+
 // Sends the buffered telemetry oldest first; a reading leaves the buffer only after the PUBACK
 static void telemetry_sender_task(void* /*pvParameters*/) {
-    static uint8_t payload[TelemetryBuffer::SLOT_BYTES];
+    static uint8_t payload[TelemetryBuffer::SLOT_BYTES + 32];   // room for the appended time fields
     char topic[128];
     snprintf(topic, sizeof(topic), "telemetry/%s", g_deviceId.c_str());
     bool draining = false;
@@ -872,7 +917,10 @@ static void telemetry_sender_task(void* /*pvParameters*/) {
 
         size_t len = 0;
         uint32_t seq = 0;
-        if (!TelemetryBuffer::peek(payload, &len, &seq)) continue;
+        int64_t taken_us = 0;
+        bool has_time = true;
+        if (!TelemetryBuffer::peek(payload, &len, &seq, &taken_us, &has_time)) continue;
+        if (!has_time) len = add_reading_time(payload, len, taken_us);
         if (MqttManager::publishConfirmed(payload, len, topic, TELEMETRY_ACK_TIMEOUT_MS)) {
             TelemetryBuffer::pop(seq);
         } else {

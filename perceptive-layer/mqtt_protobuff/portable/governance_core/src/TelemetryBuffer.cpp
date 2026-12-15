@@ -1,6 +1,7 @@
 #include "TelemetryBuffer.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include "gov_rt.h"
 #include "SlotRing.h"
 
@@ -8,7 +9,9 @@ static const char* TAG = "TelemetryBuffer";
 
 #define INTERNAL_MAX_SLOTS 30
 
-typedef SlotRing<TelemetryBuffer::SLOT_BYTES> Ring;
+// Each record: taken_us (8 bytes), has_time (1 byte), then the encoded message
+#define HEADER_BYTES 9
+typedef SlotRing<TelemetryBuffer::SLOT_BYTES + HEADER_BYTES> Ring;
 
 static Ring              s_ring;
 static gov::Mutex        s_mutex;
@@ -39,21 +42,33 @@ bool init(size_t capacity) {
     return true;
 }
 
-bool push(const uint8_t* data, size_t len) {
-    if (!s_ready) return false;
+bool push(const uint8_t* data, size_t len, int64_t taken_us, bool has_time) {
+    if (!s_ready || len > SLOT_BYTES) return false;
+    static uint8_t record[SLOT_BYTES + HEADER_BYTES];   // guarded by s_mutex
     s_mutex.lock();
+    memcpy(record, &taken_us, 8);
+    record[8] = has_time ? 1 : 0;
+    memcpy(record + HEADER_BYTES, data, len);
     uint32_t before = s_ring.dropped();
-    bool ok = s_ring.push(data, len);
+    bool ok = s_ring.push(record, len + HEADER_BYTES);
     bool overwrote = s_ring.dropped() != before;
     s_mutex.unlock();
     if (overwrote) GLOGW(TAG, "Buffer cheio: leitura mais antiga descartada (%u no total)", (unsigned)dropped());
     return ok;
 }
 
-bool peek(uint8_t* out, size_t* len, uint32_t* seq) {
+bool peek(uint8_t* out, size_t* len, uint32_t* seq, int64_t* taken_us, bool* has_time) {
     if (!s_ready) return false;
+    static uint8_t record[SLOT_BYTES + HEADER_BYTES];   // guarded by s_mutex
+    size_t record_len = 0;
     s_mutex.lock();
-    bool ok = s_ring.peek(out, len, seq);
+    bool ok = s_ring.peek(record, &record_len, seq) && record_len >= HEADER_BYTES;
+    if (ok) {
+        memcpy(taken_us, record, 8);
+        *has_time = record[8] != 0;
+        *len = record_len - HEADER_BYTES;
+        memcpy(out, record + HEADER_BYTES, *len);
+    }
     s_mutex.unlock();
     return ok;
 }

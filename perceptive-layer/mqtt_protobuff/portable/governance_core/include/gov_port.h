@@ -170,6 +170,7 @@ typedef struct gov_port {
 
     void (*set_time)(int64_t epoch_s);              // set the wall clock read by time()
     bool (*ntp_sync)(const char* server, uint32_t timeout_ms, void (*progress)(void));
+    int64_t (*wall_ms)(void);                       // wall clock in epoch ms; NULL = gettimeofday()
 
     void*  (*alloc_large)(size_t bytes);            // external RAM when there is some; NULL = use malloc
     size_t (*free_heap)(void);
