@@ -1,5 +1,7 @@
 package com.eric.dataaccess.telemetry;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,7 +30,9 @@ import jakarta.servlet.http.HttpServletRequest;
 @RequestMapping("/data/v1")
 public class TelemetryController {
 
-    public record Point(String deviceId, Instant time, Map<String, Double> readings) {}
+    // timeSource "server" only when the device had no valid clock and the time is the arrival at the platform
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Point(String deviceId, Instant time, Map<String, Double> readings, String timeSource) {}
 
     public record Page(List<Point> points, String next) {}
 
@@ -97,7 +101,8 @@ public class TelemetryController {
             rec.getValues().forEach((k, v) -> {
                 if (!NOT_READINGS.contains(k) && v instanceof Number n) readings.put(k, n.doubleValue());
             });
-            if (!readings.isEmpty()) out.add(new Point(String.valueOf(rec.getValueByKey("device_id")), rec.getTime(), readings));
+            String source = "server".equals(rec.getValues().get("time_source")) ? "server" : null;
+            if (!readings.isEmpty()) out.add(new Point(String.valueOf(rec.getValueByKey("device_id")), rec.getTime(), readings, source));
         }
         return out;
     }

@@ -149,7 +149,7 @@ public class HotStateProjector {
         }
     }
 
-    private void handleTelemetry(MapRecord<String, String, String> record) {
+    void handleTelemetry(MapRecord<String, String, String> record) {
         String payload = record.getValue().get("payload");
         String envelopeTimestamp = record.getValue().get("timestamp");
         Map<String, Object> dto = parseOrDiscard(payload, record);
@@ -161,8 +161,22 @@ public class HotStateProjector {
                 return;
             }
 
+            // reading time from the device; messages without it (queued before the upgrade) use the arrival
+            long readingMs = readingMillis(dto.get("deviceTimestamp"), envelopeTimestamp);
+            String readingTs = String.valueOf(readingMs);
+            List<Object> current = redisTemplate.opsForHash().multiGet(hashKey(deviceId),
+                    List.of("health_reason", "last_seen", "reading_ts"));
+            Long storedReading = toLong(current.get(2));
+            // a late redelivery (PEL sweep) must not replace a newer reading
+            if (storedReading != null && readingMs < storedReading) {
+                log.debug("Telemetria mais antiga que a do hot state, ignorada id={} device={}", record.getId(), deviceId);
+                redisTemplate.opsForStream().acknowledge(GROUP, record);
+                return;
+            }
+
             Map<String, String> fields = new HashMap<>();
-            fields.put("last_seen", envelopeTimestamp);
+            if (isNewer(envelopeTimestamp, current.get(1))) fields.put("last_seen", envelopeTimestamp);
+            fields.put("reading_ts", readingTs);
             Double batteryReading = null;
             Double tempReading = null;
 
@@ -181,22 +195,21 @@ public class HotStateProjector {
                 if (batteryMv != null) {
                     batteryReading = toDouble(batteryMv);
                     fields.put("battery_mv", String.valueOf(batteryMv));
-                    fields.put("battery_ts", envelopeTimestamp);
+                    fields.put("battery_ts", readingTs);
                 }
                 if (rssi != null) {
                     fields.put("rssi", String.valueOf(rssi));
-                    fields.put("rssi_ts", envelopeTimestamp);
+                    fields.put("rssi_ts", readingTs);
                 }
                 if (tempC != null) {
                     tempReading = toDouble(tempC);
                     fields.put("temp_c", String.valueOf(tempC));
-                    fields.put("temp_ts", envelopeTimestamp);
+                    fields.put("temp_ts", readingTs);
                 }
             }
 
             // health so muda (e gera evento) quando o conjunto de motivos muda
-            Set<String> previousReasons = parseReasons(
-                    redisTemplate.opsForHash().get(hashKey(deviceId), "health_reason"));
+            Set<String> previousReasons = parseReasons(current.get(0));
             Double tempLimit = tempReading != null ? deviceTempLimit(deviceId) : null;
             Set<String> reasons = healthEvaluator.evaluate(previousReasons, batteryReading, tempReading, tempLimit);
             boolean healthChanged = !reasons.equals(previousReasons);
@@ -209,7 +222,7 @@ public class HotStateProjector {
             publishLive(deviceId);
 
             if (healthChanged) {
-                dispatchHealth(deviceId, reasons, batteryReading, tempReading, envelopeTimestamp, record);
+                dispatchHealth(deviceId, reasons, batteryReading, tempReading, readingTs, record);
             }
             redisTemplate.opsForStream().acknowledge(GROUP, record);
         } catch (Exception e) {
@@ -217,8 +230,36 @@ public class HotStateProjector {
         }
     }
 
+    // deviceTimestamp is serialized by the agent as epoch seconds with a fraction (or ISO text); null falls back
+    static long readingMillis(Object deviceTimestamp, String fallbackMillis) {
+        if (deviceTimestamp instanceof Number n) return Math.round(n.doubleValue() * 1000);
+        if (deviceTimestamp instanceof String text && !text.isBlank()) {
+            try {
+                return Instant.parse(text).toEpochMilli();
+            } catch (Exception ignored) {
+                // falls through to the arrival time
+            }
+        }
+        return parseEpochMillis(fallbackMillis).toEpochMilli();
+    }
+
+    private static boolean isNewer(String candidateMillis, Object storedMillis) {
+        Long stored = toLong(storedMillis);
+        Long candidate = toLong(candidateMillis);
+        return stored == null || candidate == null || candidate >= stored;
+    }
+
+    private static Long toLong(Object o) {
+        if (o == null) return null;
+        try {
+            return Long.valueOf(String.valueOf(o));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private void dispatchHealth(String deviceId, Set<String> reasons, Double batteryMv, Double tempC,
-                                String envelopeTimestamp, MapRecord<String, String, String> record) {
+                                String readingMillis, MapRecord<String, String, String> record) {
         Map<String, Object> details = new HashMap<>();
         details.put("health", reasons.isEmpty() ? "OK" : "WARNING");
         details.put("reasons", String.join(",", reasons));
@@ -229,7 +270,7 @@ public class HotStateProjector {
                 .eventType(reasons.isEmpty() ? EventType.DEVICE_HEALTH_RECOVERED : EventType.DEVICE_HEALTH_WARNING)
                 .deviceId(deviceId)
                 .details(details)
-                .timestamp(parseEpochMillis(envelopeTimestamp))
+                .timestamp(parseEpochMillis(readingMillis))
                 .build();
 
         // prefixo evita colisao com ids do stream:status no dedupe do EventLog
@@ -254,7 +295,7 @@ public class HotStateProjector {
         }
     }
 
-    private Instant parseEpochMillis(String value) {
+    private static Instant parseEpochMillis(String value) {
         try {
             return Instant.ofEpochMilli(Long.parseLong(value));
         } catch (Exception e) {

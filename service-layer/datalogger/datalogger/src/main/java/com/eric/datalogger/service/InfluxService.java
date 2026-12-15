@@ -61,14 +61,8 @@ public class InfluxService {
         Instant now = Instant.now();
         List<Point> points = new ArrayList<>(dtos.size());
         for (TelemetryDTO dto : dtos) {
-            if (dto.readings() == null || dto.readings().isEmpty()) continue;
-
-            Point point = Point.measurement("telemetry")
-                .addTag("device_id", dto.deviceId())
-                .time(sanitizeTimestamp(dto.deviceTimestamp(), now), WritePrecision.NS);
-
-            dto.readings().forEach((key, value) -> point.addField(key, value));
-            points.add(point);
+            Point point = toPoint(dto, now);
+            if (point != null) points.add(point);
         }
         if (points.isEmpty()) return;
 
@@ -80,6 +74,18 @@ public class InfluxService {
             if (e.status() == 400 || e.status() == 422) throw e;
             throw new InfluxUnavailableException("Influx indisponivel (status " + e.status() + "): " + e.getMessage(), e);
         }
+    }
+
+    // One point per message; null when it carries no readings
+    static Point toPoint(TelemetryDTO dto, Instant now) {
+        if (dto.readings() == null || dto.readings().isEmpty()) return null;
+        Point point = Point.measurement("telemetry")
+            .addTag("device_id", dto.deviceId())
+            .time(sanitizeTimestamp(dto.deviceTimestamp(), now), WritePrecision.NS);
+        dto.readings().forEach((key, value) -> point.addField(key, value));
+        // A field, not a tag: a tag would split the device's series and duplicate rows in aggregations
+        if ("server".equals(dto.timeSource())) point.addField("time_source", "server");
+        return point;
     }
 
     // ESP sem SNTP manda deviceTimestamp = uptime desde epoch 0 (pontos vão pra

@@ -68,6 +68,9 @@ public class MqttAgent {
                 return t;
             });
     private volatile ScheduledFuture<?> refreshTask;
+    // Redis down: wait before reconnecting, or the redelivered message fails again in a tight loop
+    private static final long REDIS_RETRY_MS = 5000;
+    private volatile long reconnectNotBefore = 0;
 
 
 
@@ -99,10 +102,16 @@ public class MqttAgent {
 
 
 
+                // Paho sends the PUBACK only when this returns; throwing drops the connection and the broker redelivers
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
                     log.info("Mensagem recebida em [{}]: {} bytes", topic, message.getPayload().length);
-                    messageHandler.handle(topic, message.getPayload());
+                    try {
+                        messageHandler.handle(topic, message.getPayload());
+                    } catch (StreamPublishException e) {
+                        reconnectNotBefore = System.currentTimeMillis() + REDIS_RETRY_MS;
+                        throw e;
+                    }
                 }
 
                 @Override
@@ -127,6 +136,8 @@ public class MqttAgent {
     private void connectWithRetry() {
         while (client != null && !client.isConnected()) {
             try {
+                long wait = reconnectNotBefore - System.currentTimeMillis();
+                if (wait > 0) Thread.sleep(wait);
                 log.info("Obtendo JWT do Keycloak e conectando em {}...", brokerUrl);
                 OAuth2AccessToken token = fetchJwt();
                 MqttConnectOptions options = new MqttConnectOptions();
@@ -138,7 +149,8 @@ public class MqttAgent {
                 options.setPassword(mqttDummyPassword.toCharArray());
                 client.connect(options);
                 log.info("Conectado. Inscrevendo em [{}, {}, {}]", topic, errorTopic, telemetryTopic);
-                client.subscribe(new String[]{topic, errorTopic, telemetryTopic}, new int[]{1, 1, 0});
+                // QoS 1 on all three: the persistent session keeps what arrives while the agent reconnects (JWT refresh)
+                client.subscribe(new String[]{topic, errorTopic, telemetryTopic}, new int[]{1, 1, 1});
                 scheduleJwtRefresh(token.getExpiresAt());
                 isConnecting.set(false);
                 return;

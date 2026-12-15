@@ -61,7 +61,7 @@ public class RedisStreamPublisher {
             return id;
         } catch (Exception e) {
             log.error("Falha em XADD {} device={}: {}", stream, deviceId, e.getMessage());
-            return null;
+            throw new StreamPublishException(stream, e);
         }
     }
 }

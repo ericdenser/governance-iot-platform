@@ -273,9 +273,16 @@ public class LiveHub {
         Object deviceId = v.get("deviceId");
         if (deviceId == null) return null;
         Map<String, Object> data = new LinkedHashMap<>();
+        Map<?, ?> payload = payload(str(v.get("payload")));
+        String received = time(str(v.get("timestamp")));
+        // time = when the device read it (12:40 stays 12:40 even if it arrives at 13:00); receivedAt = arrival
+        String measured = readingTime(payload.get("deviceTimestamp"));
         data.put("deviceId", deviceId.toString());
-        data.put("time", time(str(v.get("timestamp"))));
-        data.put("readings", readings(str(v.get("payload"))));
+        data.put("time", measured != null ? measured : received);
+        data.put("receivedAt", received);
+        if ("server".equals(payload.get("timeSource"))) data.put("timeSource", "server");
+        Object readings = payload.get("readings");
+        data.put("readings", readings == null ? Map.of() : readings);
         return new LiveEvent("telemetry", id, deviceId.toString(), data);
     }
 
@@ -299,14 +306,28 @@ public class LiveHub {
         }
     }
 
-    private Object readings(String payload) {
+    private Map<?, ?> payload(String payload) {
         if (payload == null) return Map.of();
         try {
-            Object r = json.readValue(payload, Map.class).get("readings");
-            return r == null ? Map.of() : r;
+            Map<?, ?> m = json.readValue(payload, Map.class);
+            return m == null ? Map.of() : m;
         } catch (RuntimeException e) {
             return Map.of();
         }
+    }
+
+    // The agent writes deviceTimestamp as epoch seconds with a fraction; ISO text is accepted too
+    private static String readingTime(Object deviceTimestamp) {
+        try {
+            if (deviceTimestamp instanceof Number n) {
+                java.math.BigDecimal secs = new java.math.BigDecimal(n.toString());
+                return Instant.ofEpochSecond(secs.longValue(), secs.remainder(java.math.BigDecimal.ONE).movePointRight(9).longValue()).toString();
+            }
+            if (deviceTimestamp instanceof String text && !text.isBlank()) return Instant.parse(text).toString();
+        } catch (RuntimeException e) {
+            // falls back to the arrival time
+        }
+        return null;
     }
 
     private static String time(String epochMillis) {

@@ -57,6 +57,14 @@ public final class Containers {
         influx().getWriteApiBlocking().writePoint(p);
     }
 
+    // A point whose time the server supplied (device without a valid clock), as the datalogger marks it
+    public static void serverStampedPoint(String deviceId, Instant time, Map<String, Double> readings) {
+        Point p = Point.measurement("telemetry").addTag("device_id", deviceId).time(time, WritePrecision.NS);
+        readings.forEach(p::addField);
+        p.addField("time_source", "server");
+        influx().getWriteApiBlocking().writePoint(p);
+    }
+
     public static void clearInflux() {
         influx().getDeleteApi().delete(OffsetDateTime.of(2000, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC),
                 OffsetDateTime.now(ZoneOffset.UTC).plusDays(1), "_measurement=\"telemetry\"", "telemetry_bucket", "mackenzie");

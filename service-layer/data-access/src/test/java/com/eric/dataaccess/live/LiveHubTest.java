@@ -246,4 +246,31 @@ class LiveHubTest {
 
         assertEquals(List.of("d2"), a.got.stream().map(LiveEvent::deviceId).toList());
     }
+
+    private static void telemetryAt(String deviceId, String timePart, long arrivedMs) {
+        Containers.redis().opsForStream().add("stream:telemetry", Map.of(
+                "deviceId", deviceId, "type", "TELEMETRY", "timestamp", String.valueOf(arrivedMs),
+                "payload", "{\"deviceId\":\"" + deviceId + "\",\"readings\":{\"temp_c\":1.0}" + timePart + "}"));
+    }
+
+    // A reading kept in the device buffer arrives late: time is when it was read, receivedAt when the platform got it
+    @Test
+    void telemetryTimeIsTheReadingTime() throws Exception {
+        Recorder a = ana(Set.of(), 256, null);
+        hub.connect(a);
+        Thread.sleep(300);
+
+        long arrived = java.time.Instant.parse("2026-12-14T13:00:00Z").toEpochMilli();
+        telemetryAt("d1", ",\"deviceTimestamp\":1797252000.250000000,\"timeSource\":\"device\"", arrived);
+        telemetryAt("d1", ",\"deviceTimestamp\":1797253200.000000000,\"timeSource\":\"server\"", arrived);
+        waitFor(() -> a.got.size() >= 2);
+
+        Map<?, ?> fromDevice = (Map<?, ?>) a.got.get(0).data();
+        assertEquals("2026-12-14T12:40:00.250Z", fromDevice.get("time"));
+        assertEquals("2026-12-14T13:00:00Z", fromDevice.get("receivedAt"));
+        assertEquals(null, fromDevice.get("timeSource"));
+
+        Map<?, ?> fromServer = (Map<?, ?>) a.got.get(1).data();
+        assertEquals("server", fromServer.get("timeSource"));
+    }
 }

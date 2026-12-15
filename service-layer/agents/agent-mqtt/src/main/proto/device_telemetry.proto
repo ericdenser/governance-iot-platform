@@ -16,5 +16,7 @@ message SensorReading {
 message DeviceTelemetry {
   string                 device_id = 1;
   repeated SensorReading readings  = 2;
-  uint64                 timestamp = 3;
+  uint64                 timestamp    = 3;  // epoch seconds, kept for firmware already in the field
+  uint64                 timestamp_ms = 4;  // epoch ms of the reading; 0 = device has no valid clock
+  uint32                 age_ms       = 5;  // only without a valid clock: ms between the reading and its send (buffered)
 }

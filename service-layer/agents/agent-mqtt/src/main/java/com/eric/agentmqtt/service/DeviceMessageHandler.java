@@ -83,10 +83,17 @@ public class DeviceMessageHandler {
                 for (SensorReading r : proto.getReadingsList()) {
                     readings.put(r.getKey(), r.getValue());
                 }
-                TelemetryDTO dto = new TelemetryDTO(deviceId, readings, deviceTime(proto.getTimestamp()));
+                long ms = proto.getTimestampMs() > 0 ? proto.getTimestampMs() : proto.getTimestamp() * 1000;
+                Instant measured = readingTime(ms);
+                TelemetryDTO dto = measured != null
+                    ? new TelemetryDTO(deviceId, readings, measured, "device")
+                    // no clock on the device: arrival time, minus how long the reading waited in its buffer
+                    : new TelemetryDTO(deviceId, readings, Instant.now().minusMillis(proto.getAgeMs()), "server");
                 log.info("{}", dto);
                 telemetryForwardingService.forwardTelemetryToDataLogger(dto);
             }
+        } catch (StreamPublishException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("Falha ao decodificar payload protobuf (tópico={}): {}", topic, e.getMessage());
         }
@@ -97,6 +104,17 @@ public class DeviceMessageHandler {
         if (payloadDevice == null || payloadDevice.isBlank() || payloadDevice.equals(topicDevice)) return false;
         log.warn("Mensagem descartada: tópico {} traz device_id {} no payload", topic, payloadDevice);
         return true;
+    }
+
+    // A clock more than this ahead of the server is not set right
+    private static final Duration MAX_AHEAD = Duration.ofHours(1);
+
+    // Reading time from the firmware, or null when the device has no valid clock (never set, or far ahead)
+    static Instant readingTime(long epochMs) {
+        if (epochMs <= 0) return null;
+        Instant ts = Instant.ofEpochMilli(epochMs);
+        if (ts.isBefore(MIN_DEVICE_TIME) || ts.isAfter(Instant.now().plus(MAX_AHEAD))) return null;
+        return ts;
     }
 
     private static Instant deviceTime(long epochSeconds) {

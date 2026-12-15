@@ -175,4 +175,25 @@ class TelemetryRouteTest extends RouteTest {
         }
         verify(influx, times(2)).run(anyString());
     }
+
+    // A server-stamped point carries a text field; aggregations ignore it and raw rows say where the time came from
+    @Test
+    void serverStampedPointIsAggregatedAndFlaggedInRaw() throws Exception {
+        Containers.serverStampedPoint("d1", base.plus(5, ChronoUnit.MINUTES), Map.of("temp", 9.0));
+        mvc.perform(get("/data/v1/telemetry").param("devices", "d1").param("from", base.toString())
+                        .param("to", base.plus(2, ChronoUnit.HOURS).toString()).param("every", "1h").param("fn", "mean")
+                        .with(as("ana", "ROLE_USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points", hasSize(2)))
+                .andExpect(jsonPath("$.points[0].timeSource").doesNotExist());
+
+        mvc.perform(get("/data/v1/telemetry").param("devices", "d1").param("from", base.toString())
+                        .param("to", base.plus(9, ChronoUnit.MINUTES).toString())
+                        .with(as("ana", "ROLE_USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.points", hasSize(2)))
+                .andExpect(jsonPath("$.points[0].timeSource").doesNotExist())
+                .andExpect(jsonPath("$.points[1].readings.temp").value(9.0))
+                .andExpect(jsonPath("$.points[1].timeSource").value("server"));
+    }
 }

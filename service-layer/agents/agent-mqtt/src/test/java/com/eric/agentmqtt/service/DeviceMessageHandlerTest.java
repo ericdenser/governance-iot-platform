@@ -1,10 +1,15 @@
 package com.eric.agentmqtt.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+
+import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -62,5 +67,76 @@ class DeviceMessageHandlerTest {
         ArgumentCaptor<ErrorDTO> dto = ArgumentCaptor.forClass(ErrorDTO.class);
         verify(errors).fowardErrorToEventHandler(dto.capture());
         assertEquals(MINE, dto.getValue().device_id());
+    }
+
+    // The MQTT ack goes out only if handle returns: a Redis failure must reach Paho so the broker redelivers
+    @Test
+    void streamFailureIsNotSwallowed() {
+        doThrow(new StreamPublishException("stream:telemetry", new RuntimeException("redis down")))
+            .when(telemetry).forwardTelemetryToDataLogger(any());
+        assertThrows(StreamPublishException.class, () -> handler.handle("telemetry/" + MINE, telemetryOf(MINE)));
+    }
+
+    @Test
+    void undecodablePayloadIsDropped() {
+        handler.handle("telemetry/" + MINE, new byte[]{(byte) 0xff, 0x01, 0x02});
+        verify(telemetry, never()).forwardTelemetryToDataLogger(any());
+    }
+
+    private TelemetryDTO forwarded(DeviceTelemetry.Builder b) {
+        handler.handle("telemetry/" + MINE, b.setDeviceId(MINE)
+            .addReadings(SensorReading.newBuilder().setKey("t").setValue(1f)).build().toByteArray());
+        ArgumentCaptor<TelemetryDTO> dto = ArgumentCaptor.forClass(TelemetryDTO.class);
+        verify(telemetry).forwardTelemetryToDataLogger(dto.capture());
+        return dto.getValue();
+    }
+
+    // The reading time comes from the device; 12:40 stays 12:40 even if it arrives at 13:00
+    @Test
+    void millisecondTimeFromTheDeviceIsKept() {
+        Instant measured = Instant.now().minusSeconds(1200).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        TelemetryDTO dto = forwarded(DeviceTelemetry.newBuilder().setTimestampMs(measured.toEpochMilli())
+            .setTimestamp(measured.getEpochSecond()));
+        assertEquals(measured, dto.deviceTimestamp());
+        assertEquals("device", dto.timeSource());
+    }
+
+    // Firmware in the field still sends seconds only
+    @Test
+    void secondsFromOlderFirmwareAreKept() {
+        long s = Instant.now().minusSeconds(600).getEpochSecond();
+        TelemetryDTO dto = forwarded(DeviceTelemetry.newBuilder().setTimestamp(s));
+        assertEquals(Instant.ofEpochSecond(s), dto.deviceTimestamp());
+        assertEquals("device", dto.timeSource());
+    }
+
+    @Test
+    void noTimeIsStampedByTheServerAndMarked() {
+        Instant before = Instant.now();
+        TelemetryDTO dto = forwarded(DeviceTelemetry.newBuilder());
+        assertEquals("server", dto.timeSource());
+        assertTrue(!dto.deviceTimestamp().isBefore(before));
+    }
+
+    // Uptime since 1970 and a clock far ahead are not a device time
+    @Test
+    void clockNotSetIsStampedByTheServer() {
+        assertEquals("server", forwarded(DeviceTelemetry.newBuilder().setTimestamp(3600)).timeSource());
+    }
+
+    @Test
+    void clockHoursAheadIsStampedByTheServer() {
+        long ahead = Instant.now().plusSeconds(3 * 3600).getEpochSecond();
+        assertEquals("server", forwarded(DeviceTelemetry.newBuilder().setTimestamp(ahead)).timeSource());
+    }
+
+    // No clock but buffered: the device says how old the reading is, so a burst is not stamped all at once
+    @Test
+    void noClockUsesTheAgeTheDeviceReports() {
+        Instant before = Instant.now();
+        TelemetryDTO dto = forwarded(DeviceTelemetry.newBuilder().setAgeMs(600_000));
+        assertEquals("server", dto.timeSource());
+        long ago = java.time.Duration.between(dto.deviceTimestamp(), before).toMillis();
+        assertTrue(ago >= 599_000 && ago <= 601_000, "about 10 min before arrival, was " + ago + " ms");
     }
 }

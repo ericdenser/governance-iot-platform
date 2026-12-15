@@ -59,6 +59,7 @@ public class FluxQueries {
                 + measurement()
                 + deviceFilter(devices)
                 + fieldFilter(r)
+                + notTimeSource()
                 + "  |> aggregateWindow(every: " + flux(r.every()) + ", fn: " + r.fn() + ", createEmpty: false" + location + ")\n"
                 + pivot()
                 + "  |> group()\n"
@@ -75,6 +76,11 @@ public class FluxQueries {
 
     private static String deviceFilter(Collection<String> devices) {
         return "  |> filter(fn: (r) => " + devices.stream().map(d -> "r[\"device_id\"] == " + str(d)).collect(Collectors.joining(" or ")) + ")\n";
+    }
+
+    // Text mark on server-stamped points: not a reading, and mean/sum would fail on it
+    private static String notTimeSource() {
+        return "  |> filter(fn: (r) => r[\"_field\"] != \"time_source\")\n";
     }
 
     private static String fieldFilter(TelemetryRequest r) {
