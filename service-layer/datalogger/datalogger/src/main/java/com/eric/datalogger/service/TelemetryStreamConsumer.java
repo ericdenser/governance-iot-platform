@@ -43,8 +43,7 @@ public class TelemetryStreamConsumer {
     private static final String GROUP = "datalogger-group";
 
     private static final int SWEEP_BATCH = 100;
-    private static final long MAX_DELIVERIES = 5;
-    private static final Duration SWEEP_MIN_IDLE = Duration.ofSeconds(60);
+    private static final long INFLUX_RETRY_MS = 1000;
 
     private static final int FLUSH_MAX_POINTS = 500;
     // Teto de lotes por sweep ao escoar o backlog depois de uma queda do Influx
@@ -56,6 +55,7 @@ public class TelemetryStreamConsumer {
     private final ObjectMapper objectMapper;
 
     private final String consumerName;
+    private final Duration sweepMinIdle;
 
     // Buffer do micro-batch: acumula pontos e ACKs até o flush.
     private final Object bufferLock = new Object();
@@ -63,19 +63,22 @@ public class TelemetryStreamConsumer {
     private final List<RecordId> bufferIds = new ArrayList<>();
 
     private volatile boolean influxDown = false;
+    private volatile boolean stopping = false;
 
     private StreamMessageListenerContainer<String, MapRecord<String, String, String>> container;
     private Subscription subscription;
 
     public TelemetryStreamConsumer(RedisConnectionFactory connectionFactory, StringRedisTemplate redisTemplate,
                                     InfluxService influxService, ObjectMapper objectMapper,
-                                    @Value("${app.streams.replica-id:0}") String replicaId) {
+                                    @Value("${app.streams.replica-id:0}") String replicaId,
+                                    @Value("${app.streams.sweep-min-idle-ms:60000}") long sweepMinIdleMs) {
 
             this.connectionFactory = connectionFactory;
             this.redisTemplate = redisTemplate;
             this.influxService = influxService;
             this.objectMapper = objectMapper;
             this.consumerName = "datalogger-" + replicaId;
+            this.sweepMinIdle = Duration.ofMillis(sweepMinIdleMs);
     }
 
     @PostConstruct
@@ -90,10 +93,7 @@ public class TelemetryStreamConsumer {
 
         container = StreamMessageListenerContainer.create(connectionFactory, options);
         
-        subscription = container.receive(
-                    Consumer.from(GROUP, consumerName), 
-                    StreamOffset.create(STREAM, ReadOffset.lastConsumed()),
-                    this::handleRecord);
+        subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
 
         container.start();
         log.info("TelemetryStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);
@@ -115,8 +115,8 @@ public class TelemetryStreamConsumer {
             return;
         }
 
-        // Influx fora: sem ACK, a msg fica no PEL e o sweep reentrega quando voltar
-        if (influxDown) return;
+        // Influx down: stop reading so the rest waits unread in the stream instead of piling delivery counts in the PEL
+        if (!awaitInflux()) return;
 
         // Micro-batch: acumula e grava em lote (1 request HTTP por flush).
         // O ACK só acontece após o flush bem-sucedido — se o Influx cair,
@@ -139,48 +139,68 @@ public class TelemetryStreamConsumer {
     }
 
     private void flushLocked() {
+        // a failed batch stays in the buffer and is retried once Influx answers; the PEL only covers a crash
+        if (influxDown) return;
         try {
             influxService.writeTelemetryBatch(bufferDtos);
             acknowledge(bufferIds);
+            clearBuffer(bufferDtos.size());
             markUp();
         } catch (InfluxUnavailableException e) {
-            // Sem ACK: o lote continua no PEL. Reescrita no Influx e idempotente
-            // (mesmo timestamp+tag = overwrite).
             markDown(e.getMessage());
         } catch (Exception e) {
             // Um ponto invalido derruba o lote inteiro: grava um a um
             log.warn("Lote de {} pontos recusado pelo Influx, gravando um a um: {}", bufferDtos.size(), e.getMessage());
             writeOneByOne();
-        } finally {
-            bufferDtos.clear();
-            bufferIds.clear();
         }
     }
 
     private void writeOneByOne() {
-        List<RecordId> done = new ArrayList<>();
+        int done = 0;
         try {
-            for (int i = 0; i < bufferDtos.size(); i++) {
-                TelemetryDTO dto = bufferDtos.get(i);
+            for (; done < bufferDtos.size(); done++) {
+                TelemetryDTO dto = bufferDtos.get(done);
                 try {
                     influxService.writeTelemetryBatch(List.of(dto));
                 } catch (InfluxUnavailableException e) {
-                    // caiu no meio: o que falta fica no PEL
+                    // caiu no meio: o que falta fica no buffer
                     markDown(e.getMessage());
                     return;
                 } catch (Exception e) {
-                    log.error("Ponto invalido descartado id={} device={}: {}", bufferIds.get(i), dto.deviceId(), e.getMessage());
+                    log.error("Ponto invalido descartado id={} device={}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage());
                 }
-                done.add(bufferIds.get(i));
             }
         } finally {
-            acknowledge(done);
+            acknowledge(new ArrayList<>(bufferIds.subList(0, done)));
+            clearBuffer(done);
         }
+    }
+
+    private void clearBuffer(int count) {
+        bufferDtos.subList(0, count).clear();
+        bufferIds.subList(0, count).clear();
     }
 
     private void acknowledge(List<RecordId> ids) {
         if (ids.isEmpty()) return;
         redisTemplate.opsForStream().acknowledge(STREAM, GROUP, ids.toArray(RecordId[]::new));
+    }
+
+    // Blocks the reader until Influx answers; false only on shutdown (the record stays in the PEL)
+    private boolean awaitInflux() {
+        while (influxDown && !stopping) {
+            if (influxService.isUp()) {
+                markUp();
+            } else {
+                try {
+                    Thread.sleep(INFLUX_RETRY_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return !stopping;
     }
 
     // Loga so na transicao, nao a cada mensagem
@@ -255,38 +275,36 @@ public class TelemetryStreamConsumer {
         PendingMessages pending = ops.pending(STREAM, GROUP, Range.unbounded(), SWEEP_BATCH);
         if (pending == null || pending.isEmpty()) return 0;
 
-        int poisoned = 0;
+        // No poison limit: bad payloads and bad points are dropped on the spot, so a redelivery only means Influx failed
         List<RecordId> toClaim = new ArrayList<>();
         for (PendingMessage pm : pending) {
-            if (pm.getElapsedTimeSinceLastDelivery().compareTo(SWEEP_MIN_IDLE) < 0) continue;
-            if (pm.getTotalDeliveryCount() > MAX_DELIVERIES) {
-                log.error("Msg {} descartada após {} entregas (poison)", pm.getId(), pm.getTotalDeliveryCount());
-                ops.acknowledge(STREAM, GROUP, pm.getId());
-                poisoned++;
-                continue;
-            }
+            if (pm.getElapsedTimeSinceLastDelivery().compareTo(sweepMinIdle) < 0) continue;
             toClaim.add(pm.getId());
         }
-        if (toClaim.isEmpty()) return poisoned;
+        if (toClaim.isEmpty()) return 0;
 
         List<MapRecord<String, String, String>> claimed = ops.claim(STREAM, GROUP, consumerName,
-                XClaimOptions.minIdle(SWEEP_MIN_IDLE).ids(toClaim));
+                XClaimOptions.minIdle(sweepMinIdle).ids(toClaim));
 
-        // id pedido mas não retornado = entrada já trimada do stream (MAXLEN) — ACK limpa o PEL
+        // id asked for but not returned = trimmed from the stream before it was written: lost, ACK only clears the PEL
         Set<RecordId> returned = new HashSet<>();
         for (MapRecord<String, String, String> record : claimed) {
             returned.add(record.getId());
         }
-        for (RecordId id : toClaim) {
-            if (!returned.contains(id)) ops.acknowledge(STREAM, GROUP, id);
+        List<RecordId> trimmed = toClaim.stream().filter(id -> !returned.contains(id)).toList();
+        if (!trimmed.isEmpty()) {
+            log.error("{} leituras sairam do {} antes de gravadas no Influx e foram perdidas (primeira {})",
+                    trimmed.size(), STREAM, trimmed.get(0));
+            ops.acknowledge(STREAM, GROUP, trimmed.toArray(RecordId[]::new));
         }
 
         claimed.forEach(this::handleRecord);
-        return poisoned + toClaim.size();
+        return toClaim.size();
     }
 
     @PreDestroy
     public void stop() {
+        stopping = true;
         if (subscription != null) subscription.cancel();
         if (container != null) container.stop();
         // drena o que sobrou no buffer; se falhar, o PEL cobre no próximo boot
