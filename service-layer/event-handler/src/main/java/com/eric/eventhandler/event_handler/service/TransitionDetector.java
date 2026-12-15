@@ -37,24 +37,20 @@ public class TransitionDetector {
     }
 
 
-    // synchronized: a thread do container e a do PEL sweep podem processar
-    // status do mesmo device ao mesmo tempo; serializar evita evento duplicado.
-    public synchronized DeviceEvent process(StatusDTO dto) {
+    // Event for this status, without changing the known state: remember() runs only once the event is in the outbox
+    public DeviceEvent detect(StatusDTO dto) {
+        CachedState previous = previous(dto.deviceId());
 
-        CachedState previous = lastKnown.get(dto.deviceId());
-        if (previous == null) {
-            // única leitura do Postgres por device após boot
-            previous = snapshotRepository.findById(dto.deviceId())
-                    .map(CachedState::from)
-                    .orElseGet(() -> {
-                        log.info("Nenhum snapshot encontrado para device_id {}", dto.deviceId());
-                        return CachedState.MISSING;
-                    });
-        }
+        // Check transição
+        DeviceEvent stateEvent = detectTransition(dto, previous.status());
+        if (stateEvent != null) return stateEvent;
 
-        DeviceState previousState = previous.status();
-        String previousSensors = previous.activeSensors();
+        // Segundo check - só dispara se sensores mudaram e operational
+        return detectSensorChange(dto, previous.activeSensors());
+    }
 
+    public void remember(StatusDTO dto) {
+        CachedState previous = previous(dto.deviceId());
         // Persiste só quando algo relevante mudou
         CachedState current = CachedState.from(dto);
         if (!current.equals(previous)) {
@@ -64,13 +60,18 @@ public class TransitionDetector {
             snapshotRepository.save(deviceSnapshot);
         }
         lastKnown.put(dto.deviceId(), current);
+    }
 
-        // Check transição
-        DeviceEvent stateEvent = detectTransition(dto, previousState);
-        if (stateEvent != null) return stateEvent;
-
-        // Segundo check - só dispara se sensores mudaram e operational
-        return detectSensorChange(dto, previousSensors);
+    private CachedState previous(String deviceId) {
+        CachedState previous = lastKnown.get(deviceId);
+        if (previous != null) return previous;
+        // única leitura do Postgres por device após boot
+        return snapshotRepository.findById(deviceId)
+                .map(CachedState::from)
+                .orElseGet(() -> {
+                    log.info("Nenhum snapshot encontrado para device_id {}", deviceId);
+                    return CachedState.MISSING;
+                });
     }
 
     private DeviceEvent detectSensorChange(StatusDTO dto, String previousSensors) {

@@ -25,17 +25,19 @@ public class EventManagerService {
             // log.info("Status recebido: Device = {} MAC={} status={} fw=v{} params={} activeSensors={}",
             //   statusDto.deviceId(), statusDto.mac(), statusDto.status(), statusDto.firmwareVersion(), statusDto.params(), statusDto.activeSensors());
 
-        // Procura se transição atual dispara algum evento predefindo
-        DeviceEvent event = detector.process(statusDto);
-
-        // Transição não disparou nenhum evento
-        if (event == null) {
-            // log.info("Transição para {} não disparou nenhum evento", statusDto.status());
-            return;
+        // the container thread and the PEL sweep may handle the same device at once: one at a time avoids duplicate events
+        synchronized (detector) {
+            DeviceEvent event = detector.detect(statusDto);
+            // a failure here propagates before the state is remembered, so the retry finds the same transition
+            if (event != null) dispatcher.dispatch(event, messageId);
+            detector.remember(statusDto);
         }
+    }
 
-        // Transição disparou um evento
-        dispatcher.dispatch(event, messageId);
-        return;
+    // Status already turned into an event earlier (its dispatch worked, remembering the state did not)
+    public void remember(StatusDTO statusDto) {
+        synchronized (detector) {
+            detector.remember(statusDto);
+        }
     }
 }

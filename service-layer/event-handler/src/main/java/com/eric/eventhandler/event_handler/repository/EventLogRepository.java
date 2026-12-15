@@ -25,11 +25,11 @@ public interface EventLogRepository extends JpaRepository<EventLog, Long> {
     boolean existsByDeviceIdAndWebhookUrlAndDeliveryStatusIn(
         String deviceId, String webhookUrl, List<EventDeliveryStatus> statuses);
 
-    // Retorna o evento mais antigo pendente/falhado por device+webhook (fila FIFO).
+    // Retorna o evento mais antigo pendente/falhado por device+webhook (fila FIFO); QUEUED nunca tentado tem lastAttemptAt nulo.
     @Query("""
         SELECT e FROM EventLog e
          WHERE e.deliveryStatus IN :statuses
-           AND e.lastAttemptAt IS NOT NULL AND e.lastAttemptAt < :readyBefore
+           AND (e.lastAttemptAt IS NULL OR e.lastAttemptAt < :readyBefore)
            AND NOT EXISTS (SELECT 1 FROM EventLog older
                              WHERE older.deviceId = e.deviceId
                                AND older.webhookUrl = e.webhookUrl

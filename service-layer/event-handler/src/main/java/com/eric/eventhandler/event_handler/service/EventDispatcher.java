@@ -1,5 +1,6 @@
 package com.eric.eventhandler.event_handler.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -81,10 +82,11 @@ public class EventDispatcher {
             entry.setDeliveryStatus(initialStatus);
             if (note != null) entry.setLastError(note);
             return eventLogRepository.save(entry);
-        } catch (Exception e) {
-            log.warn("Falha ao persistir EventLog: {}", e.getMessage());
+        } catch (JsonProcessingException e) {
+            log.warn("Falha ao serializar EventLog: {}", e.getMessage());
             return null;
         }
+        // a database error propagates: the status is not acknowledged and is processed again
     }
 
     @Transactional

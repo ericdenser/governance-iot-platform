@@ -1,5 +1,6 @@
 package com.eric.eventhandler.event_handler.service;
 
+import org.springframework.web.client.HttpClientErrorException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,12 +21,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 // Redispacha EventLogs FAILED/QUEUED em ordem FIFO por (device,webhook).
-// Backoff exponencial pelos attempts (2m,4m,8m,16m,32m). Abandona após 8 tentativas totais.
+// Backoff by attempts (2m, 4m, then every 5m), without end while the govApi is down or failing; only a 4xx abandons.
 @Service
 @Slf4j
 public class EventRetryScheduler {
 
-    private static final int MAX_ATTEMPTS = 8;
+    private static final long MAX_BACKOFF_MINUTES = 5;
     private static final int BATCH = 50;
     private static final List<EventDeliveryStatus> RETRYABLE =
         List.of(EventDeliveryStatus.FAILED, EventDeliveryStatus.QUEUED);
@@ -66,7 +67,7 @@ public class EventRetryScheduler {
         if (e.getDeliveryStatus() == EventDeliveryStatus.QUEUED) return true;
         Instant last = e.getLastAttemptAt();
         if (last == null) return true;
-        long minutes = (long) Math.pow(2, Math.min(e.getAttemptCount(), 5));
+        long minutes = Math.min((long) Math.pow(2, Math.min(e.getAttemptCount(), 5)), MAX_BACKOFF_MINUTES);
         return Duration.between(last, now).toMinutes() >= minutes;
     }
 
@@ -101,7 +102,7 @@ public class EventRetryScheduler {
             entry.setAttemptCount(entry.getAttemptCount() + 1);
             entry.setLastAttemptAt(Instant.now());
             entry.setLastError(truncate(ex.getMessage(), 500));
-            if (entry.getAttemptCount() >= MAX_ATTEMPTS) {
+            if (refused(ex)) {
                 entry.setDeliveryStatus(EventDeliveryStatus.ABANDONED);
                 repo.save(entry);
                 return EventDeliveryStatus.ABANDONED;
@@ -110,6 +111,12 @@ public class EventRetryScheduler {
             repo.save(entry);
             return EventDeliveryStatus.FAILED;
         }
+    }
+
+    // 4xx means the govApi rejects this event; 408 and 429 are still worth retrying
+    private static boolean refused(Exception ex) {
+        return ex instanceof HttpClientErrorException h
+                && h.getStatusCode().value() != 408 && h.getStatusCode().value() != 429;
     }
 
     private String truncate(String s, int max) {

@@ -1,5 +1,7 @@
 package com.eric.eventhandler.event_handler.service;
 
+import org.springframework.transaction.TransactionException;
+import org.springframework.dao.DataAccessException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -53,19 +55,23 @@ public class StatusStreamConsumer {
     private final EventManagerService eventManagerService;
 
     private final String consumerName;
+    private final long infraRetryMs;
+    private volatile boolean stopping = false;
 
     private StreamMessageListenerContainer<String, MapRecord<String, String, String>> container;
     private Subscription subscription;
 
 
     public StatusStreamConsumer(EventLogRepository eventLogRepository, RedisConnectionFactory redisConnectionFactory, StringRedisTemplate redisTemplate, EventManagerService eventManagerService, ObjectMapper objectMapper,
-                                @Value("${app.streams.replica-id:0}") String replicaId) {
+                                @Value("${app.streams.replica-id:0}") String replicaId,
+                                @Value("${app.streams.infra-retry-ms:1000}") long infraRetryMs) {
         this.objectMapper = objectMapper;
         this.eventLogRepository = eventLogRepository;
         this.redisTemplate = redisTemplate;
         this.redisConnectionFactory = redisConnectionFactory;
         this.eventManagerService = eventManagerService;
         this.consumerName = "eventhandler-status-" + replicaId;
+        this.infraRetryMs = infraRetryMs;
     }
 
     @PostConstruct
@@ -86,14 +92,8 @@ public class StatusStreamConsumer {
         log.info("StatusStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);
     }
 
-    private void handleRecord(MapRecord<String, String, String> record) {
+    void handleRecord(MapRecord<String, String, String> record) {
         String messageId = record.getId().getValue();
-
-        if (eventLogRepository.existsBySourceMessageId(messageId)) {
-            log.debug("Msg {} already processed, skipping", messageId);
-            redisTemplate.opsForStream().acknowledge(GROUP, record);
-            return;
-        }
 
         // Erro permanente (payload inválido) — retentar nunca vai dar certo,
         // então ACK direto pra mensagem não voltar via sweep.
@@ -111,12 +111,37 @@ public class StatusStreamConsumer {
             return;
         }
 
-        // erro transitorio, sweep reentrega
+        // Database or Redis down: retry this same record (keeps each device's order) instead of the PEL, where it would become poison
+        boolean warned = false;
+        while (!stopping) {
+            try {
+                if (eventLogRepository.existsBySourceMessageId(messageId)) {
+                    log.debug("Msg {} already processed, skipping", messageId);
+                    eventManagerService.remember(dto);
+                } else {
+                    eventManagerService.handleStatus(dto, messageId);
+                }
+                redisTemplate.opsForStream().acknowledge(GROUP, record);
+                if (warned) log.info("Status voltou a ser processado id={}", messageId);
+                return;
+            } catch (DataAccessException | TransactionException e) {
+                if (!warned) log.error("Banco ou Redis fora, status id={} aguardando: {}", messageId, e.getMessage());
+                warned = true;
+                pause();
+            } catch (Exception e) {
+                // unexpected (a bug): left in the PEL for the sweep, which drops it after MAX_DELIVERIES
+                log.error("Failed processing status id={}: {}", messageId, e.getMessage());
+                return;
+            }
+        }
+    }
+
+    private void pause() {
         try {
-            eventManagerService.handleStatus(dto, messageId);
-            redisTemplate.opsForStream().acknowledge(GROUP, record);
-        } catch (Exception e) {
-            log.error("Failed processing status id={}: {}", messageId, e.getMessage());
+            Thread.sleep(infraRetryMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            stopping = true;
         }
     }
 
@@ -176,6 +201,7 @@ public class StatusStreamConsumer {
 
     @PreDestroy
     public void stop() {
+        stopping = true;
         if (subscription != null) subscription.cancel();
         if (container != null) container.stop();
     }
