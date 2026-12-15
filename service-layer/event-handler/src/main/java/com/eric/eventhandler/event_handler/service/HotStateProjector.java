@@ -102,24 +102,16 @@ public class HotStateProjector {
 
         container = StreamMessageListenerContainer.create(connectionFactory, options);
 
-        statusSubscription = container.receive(
-                Consumer.from(GROUP, consumerName),
-                StreamOffset.create(STREAM_STATUS, ReadOffset.lastConsumed()),
-                this::handleStatus
-        );
+        statusSubscription = StreamSubscriptions.subscribe(container, STREAM_STATUS, GROUP, consumerName, this::handleStatus);
 
-        telemetrySubscription = container.receive(
-                Consumer.from(GROUP, consumerName),
-                StreamOffset.create(STREAM_TELEMETRY, ReadOffset.lastConsumed()),
-                this::handleTelemetry
-        );
+        telemetrySubscription = StreamSubscriptions.subscribe(container, STREAM_TELEMETRY, GROUP, consumerName, this::handleTelemetry);
 
         container.start();
         log.info("HotStateProjector iniciado: group={} consumer={} streams=[{}, {}]",
                 GROUP, consumerName, STREAM_STATUS, STREAM_TELEMETRY);
     }
 
-    private void handleStatus(MapRecord<String, String, String> record) {
+    void handleStatus(MapRecord<String, String, String> record) {
         String payload = record.getValue().get("payload");
         String envelopeTimestamp = record.getValue().get("timestamp");
         Map<String, Object> dto = parseOrDiscard(payload, record);
@@ -131,8 +123,19 @@ public class HotStateProjector {
                 return;
             }
 
+            long statusMs = readingMillis(dto.get("deviceTimestamp"), envelopeTimestamp);
+            List<Object> current = redisTemplate.opsForHash().multiGet(hashKey(deviceId), List.of("last_seen", "status_ts"));
+            Long storedStatus = toLong(current.get(1));
+            // a late redelivery (PEL sweep) must not bring back an older status
+            if (storedStatus != null && statusMs < storedStatus) {
+                log.debug("Status mais antigo que o do hot state, ignorado id={} device={}", record.getId(), deviceId);
+                redisTemplate.opsForStream().acknowledge(GROUP, record);
+                return;
+            }
+
             Map<String, String> fields = new HashMap<>();
-            fields.put("last_seen", envelopeTimestamp);
+            if (isNewer(envelopeTimestamp, current.get(0))) fields.put("last_seen", envelopeTimestamp);
+            fields.put("status_ts", String.valueOf(statusMs));
             Object status = dto.get("status");
             if (status != null) {
                 // Vem como número do protobuf ("5"); converte pro vocabulário do CMDB

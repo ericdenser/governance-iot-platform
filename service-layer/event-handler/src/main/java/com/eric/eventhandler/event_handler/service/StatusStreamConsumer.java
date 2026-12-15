@@ -80,10 +80,7 @@ public class StatusStreamConsumer {
 
         container = StreamMessageListenerContainer.create(redisConnectionFactory, options);
 
-        subscription = container.receive(
-            Consumer.from(GROUP, consumerName),
-            StreamOffset.create(STREAM, ReadOffset.lastConsumed()),
-            this::handleRecord);
+        subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
         
         container.start();
         log.info("StatusStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);

@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.error.service;
 
+import com.eric.governanceApi.governanceApi.shared.stream.StreamSubscriptions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -81,11 +82,7 @@ public class ErrorStreamConsumer {
 
         container = StreamMessageListenerContainer.create(connectionFactory, options);
 
-        subscription = container.receive(
-                Consumer.from(GROUP, consumerName),
-                StreamOffset.create(STREAM, ReadOffset.lastConsumed()),
-                this::handleRecord
-        );
+        subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
 
         container.start();
         log.info("ErrorStreamConsumer iniciado: stream={} group={} consumer={}",
