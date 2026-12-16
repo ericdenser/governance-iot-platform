@@ -35,8 +35,9 @@
 
 static char s_final_ssid[33];
 static char s_final_pass[64];
+
+static void apply_credentials();
 static int  s_final_retries;
-static bool using_backup_creds = false;
 
 static portMUX_TYPE s_wifi_mux = portMUX_INITIALIZER_UNLOCKED;
 static esp_netif_t *s_wifi_netif = NULL; 
@@ -214,7 +215,6 @@ void WifiManager::init(WifiConfig config) {
 
     s_is_initialized = true;
 
-    using_backup_creds = false;
 
     /*------- Lógica das Credenciais ---------------
     Credenciais via código tem preferência, caso nao tenha utiliza do menuconfig*/
@@ -231,10 +231,10 @@ void WifiManager::init(WifiConfig config) {
     //DEFINE PASS
     if (config.password != nullptr && strlen(config.password) > 0) {
         strlcpy(s_final_pass, config.password, sizeof(s_final_pass));
-        ESP_LOGI(TAG, "Usando pass definido via código: %s", s_final_pass);
+        ESP_LOGI(TAG, "Usando senha definida via código");
     } else {
         strlcpy(s_final_pass, CONFIG_WIFI_PASSWORD, sizeof(s_final_pass));
-        ESP_LOGI(TAG, "Usando pass definido via menuconfig: %s", s_final_pass);
+        ESP_LOGI(TAG, "Usando senha definida via menuconfig");
     }
 
     //DEFINE TENTATIVAS DE RECONEXÃO
@@ -266,12 +266,8 @@ void WifiManager::init(WifiConfig config) {
                                                         &event_handler, NULL, &s_instance_got_ip));
 
     // Configuração de credenciais e segurança
-    wifi_config_t wifi_config = {};
-    strlcpy((char *) wifi_config.sta.ssid , s_final_ssid, sizeof(s_final_ssid)); 
-    strlcpy((char *) wifi_config.sta.password , s_final_pass, sizeof(s_final_pass)); 
-
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config)); // Aplica as configurações
+    apply_credentials();
 
     // Inicia o driver
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -324,6 +320,26 @@ bool WifiManager::waitForConnection(std::function<void()> onProgressCallback) {
     
 }
 
+// sta.ssid is 32 bytes with no room for a terminator: a 32-byte SSID fills it exactly
+static void apply_credentials() {
+    wifi_config_t wifi_config = {};
+    memcpy(wifi_config.sta.ssid, s_final_ssid, strnlen(s_final_ssid, sizeof(wifi_config.sta.ssid)));
+    memcpy(wifi_config.sta.password, s_final_pass, strnlen(s_final_pass, sizeof(wifi_config.sta.password)));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
+}
+
+void WifiManager::setCredentials(const char* ssid, const char* password) {
+    if (ssid == nullptr || password == nullptr) return;
+    if (strcmp(ssid, s_final_ssid) == 0 && strcmp(password, s_final_pass) == 0) return;
+    strlcpy(s_final_ssid, ssid, sizeof(s_final_ssid));
+    strlcpy(s_final_pass, password, sizeof(s_final_pass));
+    ESP_LOGI(TAG, "Rede trocada para [%s]", s_final_ssid);
+    if (s_is_initialized) {
+        esp_wifi_disconnect();
+        apply_credentials();
+    }
+}
+
 void WifiManager::reconnect() {
     if (!s_wifi_event_group) return;
     
@@ -351,72 +367,6 @@ bool WifiManager::hasFailed() {
     return xEventGroupGetBits(s_wifi_event_group) & WIFI_FAIL_BIT;
 }
 
-void WifiManager::recover(std::function<void()> onProgressCallback) {
-    ESP_LOGE(TAG, "Max retries reached. Executing recovery strategy...");
-
-    // ---------------- RESET ----------------
-    #ifdef CONFIG_WIFI_RECOVERY_RESET
-        ESP_LOGW(TAG, "Strategy: SYSTEM RESET");
-        esp_restart();
-    #endif
-
-    // ---------------- SWAP SSID ----------------
-    #ifdef CONFIG_WIFI_RECOVERY_SWAP
-        if (!using_backup_creds) {
-            ESP_LOGW(TAG, "Strategy: SWAP TO BACKUP NETWORK");
-            
-            // Marca que estamos usando backup
-            using_backup_creds = true;
-            
-            // Copia as credenciais do Kconfig de backup
-            wifi_config_t conf = {};
-            strcpy((char*)conf.sta.ssid, CONFIG_WIFI_BACKUP_SSID);
-            strcpy((char*)conf.sta.password, CONFIG_WIFI_BACKUP_PASSWORD);
-            
-            // Reseta contador de tentativas
-            s_retry_count = 0; 
-
-            xEventGroupClearBits(s_wifi_event_group, WIFI_FAIL_BIT);
-
-            portENTER_CRITICAL(&s_wifi_mux);
-            s_wifi_status = WifiManager::WifiStatus::WIFI_STATE_CONNECTING;
-            portEXIT_CRITICAL(&s_wifi_mux);
-            
-            // Aplica no driver
-            ESP_LOGI(TAG, "Setting backup SSID: %s", conf.sta.ssid);
-            ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &conf));
-            
-            // Tenta conectar novamente
-            ESP_ERROR_CHECK(esp_wifi_connect());
-            waitForConnection(onProgressCallback);
-            
-        } else {
-            // Se já estávamos no backup e falhou de novo -> RESET
-            ESP_LOGE(TAG, "Backup network also failed. System Reset.");
-            esp_restart();
-        }
-    #endif
-
-    // ---------------- MANUAL / IDLE ----------------
-    #ifdef CONFIG_WIFI_RECOVERY_NONE
-        ESP_LOGW(TAG, "Strategy: NONE (IDLE). Waiting for user intervention.");
-        /* O estado já está como FAILED,
-         então o loop de eventos vai parar de tentar reconectar sozinho.
-        Você pode tratar aqui da forma que quiser (emitir um evento ou callback se quiser avisar a Main.) */ 
-    #endif
-
-    #if !defined(CONFIG_WIFI_RECOVERY_RESET) && \
-        !defined(CONFIG_WIFI_RECOVERY_SWAP) && \
-        !defined(CONFIG_WIFI_RECOVERY_NONE)
-        
-        ESP_LOGE(TAG, "ALERTA: Nenhuma estratégia de recovery definida no Kconfig!");
-        ESP_LOGW(TAG, "Aplicando estratégia padrão de segurança: RESTART");
-        
-        // Reiniciar o ESP
-        vTaskDelay(pdMS_TO_TICKS(5000));
-        esp_restart();
-    #endif
-}
 
 void WifiManager::deinit() {
     if (!s_is_initialized) return;

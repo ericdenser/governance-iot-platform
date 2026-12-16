@@ -43,8 +43,9 @@ class WifiManager {
 
         static bool hasFailed();
 
-        static void recover(std::function<void()> onProgressCallback = nullptr);
-        
+        // Credentials for the next connect (the core picks primary or backup network)
+        static void setCredentials(const char* ssid, const char* password);
+
         // Limpa estado e tenta reconectar
         static void reconnect();
 

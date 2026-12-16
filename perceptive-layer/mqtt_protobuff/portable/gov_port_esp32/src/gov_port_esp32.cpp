@@ -173,6 +173,7 @@ static bool p_net_connect(const gov_net_config_t* cfg, void (*progress)(void)) {
         WifiManager::init(wc);
         inited = true;
     } else {
+        WifiManager::setCredentials(cfg->ssid, cfg->password);
         WifiManager::reconnect();
     }
     s_net_progress = progress;
