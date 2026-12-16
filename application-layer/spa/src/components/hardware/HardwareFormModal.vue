@@ -24,6 +24,8 @@ const COMMANDS: { value: DeviceCommands; label: string; hint: string }[] = [
   { value: 'REBOOT', label: 'Reiniciar', hint: 'No Linux reinicia só o agente' },
   { value: 'DEEP_SLEEP', label: 'Hibernar', hint: 'Deep sleep por um tempo' },
   { value: 'FIRMWARE_ROLLBACK', label: 'Voltar versão', hint: 'Rollback para a versão anterior' },
+  { value: 'WIFI_SET', label: 'Definir Wi-Fi reserva', hint: 'Só firmwares com o core portátil' },
+  { value: 'WIFI_SWITCH', label: 'Trocar para o Wi-Fi reserva', hint: 'Volta sozinho se a rede não funcionar' },
 ]
 
 const ALL_COMMANDS = COMMANDS.map(c => c.value)

@@ -16,6 +16,7 @@ import type { DeviceCommands, HardwareFamily, HardwareProfileDTO, HardwareProfil
 const FAMILY_LABEL: Record<HardwareFamily, string> = { ESP_IDF: 'ESP-IDF', ESP8266: 'ESP8266', LINUX: 'Linux' }
 const COMMAND_LABEL: Record<DeviceCommands, string> = {
   UPDATE: 'Atualizar firmware', REBOOT: 'Reiniciar', DEEP_SLEEP: 'Hibernar', FIRMWARE_ROLLBACK: 'Voltar versão',
+  WIFI_SET: 'Definir Wi-Fi reserva', WIFI_SWITCH: 'Trocar para o Wi-Fi reserva',
 }
 
 const profiles = ref<HardwareProfileDTO[]>([])

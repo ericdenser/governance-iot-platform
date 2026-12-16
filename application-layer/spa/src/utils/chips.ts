@@ -43,7 +43,7 @@ const fromProfile = (p: HardwareProfileDTO): ChipInfo => ({
 
 // Used until the catalog arrives (and if it cannot be read): the three types the platform always had
 const FALLBACK: ChipInfo[] = [
-  { code: 'ESP32_S3', label: 'ESP32-S3', family: 'ESP_IDF', commands: ['UPDATE', 'REBOOT', 'DEEP_SLEEP', 'FIRMWARE_ROLLBACK'],
+  { code: 'ESP32_S3', label: 'ESP32-S3', family: 'ESP_IDF', commands: ['UPDATE', 'REBOOT', 'DEEP_SLEEP', 'FIRMWARE_ROLLBACK', 'WIFI_SET', 'WIFI_SWITCH'],
     active: true, ...ESP_FILE, wifiInPackage: true, profile: null },
   { code: 'ESP8266', label: 'ESP8266', family: 'ESP8266', commands: ['UPDATE'],
     active: true, ...ESP_FILE, wifiInPackage: true, profile: null },

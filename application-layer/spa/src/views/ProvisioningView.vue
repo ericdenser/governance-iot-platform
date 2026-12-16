@@ -42,6 +42,8 @@ const provisioningFirmware = computed(() =>
 )
 const firmwareDeprecated = computed(() => provisioningFirmware.value?.latestVersion?.status === 'DEPRECATED')
 const needsWifi = computed(() => chipInfo(chip.value).wifiInPackage)
+// Only ESP-IDF boards keep a backup network
+const allowsBackupWifi = computed(() => needsWifi.value && chipInfo(chip.value).family === 'ESP_IDF')
 const firmwareReady = computed(() => !!provisioningFirmware.value?.latestVersion && !firmwareDeprecated.value)
 
 // Backend already limits the list to the caller's MEMBER/OWNER groups
@@ -51,9 +53,10 @@ const loadPending = async () => {
 }
 
 // ── Form ─────────────────────────────────────────────────────────────────────
-const emptyForm = () => ({ deviceName: '', wifiSsid: '', wifiPass: '', groupId: '' })
+const emptyForm = () => ({ deviceName: '', wifiSsid: '', wifiPass: '', wifiSsid2: '', wifiPass2: '', groupId: '' })
 const form = ref(emptyForm())
 const showPass = ref(false)
+const showPass2 = ref(false)
 const generating = ref(false)
 const formError = ref('')
 
@@ -81,13 +84,22 @@ const pollCreated = async () => {
 }
 
 const generate = async () => {
-  const { deviceName, wifiSsid, wifiPass, groupId } = form.value
+  const { deviceName, wifiSsid, wifiPass, wifiSsid2, wifiPass2, groupId } = form.value
   if (!deviceName.trim()) {
     formError.value = 'Informe o nome do dispositivo.'
     return
   }
   if (needsWifi.value && (!wifiSsid.trim() || !wifiPass.trim())) {
     formError.value = 'Nome, rede e senha do WiFi são obrigatórios.'
+    return
+  }
+  const backup = allowsBackupWifi.value && wifiSsid2.trim() ? wifiSsid2.trim() : ''
+  if (backup && new TextEncoder().encode(backup).length > 32) {
+    formError.value = 'O nome da rede reserva pode ter no máximo 32 bytes.'
+    return
+  }
+  if (backup && wifiPass2.trim() && (wifiPass2.trim().length < 8 || wifiPass2.trim().length > 63)) {
+    formError.value = 'A senha da rede reserva precisa ter de 8 a 63 caracteres (ou ficar vazia, para rede aberta).'
     return
   }
   if (!authStore.isAdmin && !groupId) {
@@ -97,13 +109,17 @@ const generate = async () => {
   generating.value = true
   formError.value = ''
   try {
-    const payload: { deviceName: string; wifiSsid: string; wifiPass: string; groupId?: string; chip: TargetChip } = {
+    const payload: Parameters<typeof firmwareApi.generatePackage>[0] = {
       deviceName: deviceName.trim(),
       wifiSsid: wifiSsid.trim(),
       wifiPass: wifiPass.trim(),
       chip: chip.value,
     }
     if (groupId) payload.groupId = groupId
+    if (backup) {
+      payload.wifiSsid2 = backup
+      payload.wifiPass2 = wifiPass2.trim()
+    }
     const r = await firmwareApi.generatePackage(payload)
 
     const filename = `flash_package_${payload.deviceName.replace(/[^a-zA-Z0-9_-]/g, '_')}.zip`
@@ -278,6 +294,21 @@ onUnmounted(stopPolling)
                   </span>
                 </label>
               </div>
+              <div v-if="allowsBackupWifi" class="row">
+                <label class="field-label">Rede reserva <span class="text-muted">(opcional)</span>
+                  <input v-model="form.wifiSsid2" class="field" autocomplete="off" :disabled="!firmwareReady" />
+                </label>
+                <label class="field-label">Senha da reserva
+                  <span class="pass-row">
+                    <input v-model="form.wifiPass2" :type="showPass2 ? 'text' : 'password'" class="field"
+                           autocomplete="new-password" :disabled="!firmwareReady || !form.wifiSsid2.trim()" />
+                    <button type="button" class="pass-toggle" @click="showPass2 = !showPass2">{{ showPass2 ? 'Ocultar' : 'Mostrar' }}</button>
+                  </span>
+                </label>
+              </div>
+              <p v-if="allowsBackupWifi" class="text-muted text-sm">
+                Se a rede principal não conectar, o dispositivo usa a reserva e avisa a plataforma.
+              </p>
               <label class="field-label">Grupo <span v-if="authStore.isAdmin" class="text-muted">(opcional)</span>
                 <select v-model="form.groupId" class="field" :disabled="!firmwareReady">
                   <option value="">{{ authStore.isAdmin ? 'Nenhum' : 'Selecione' }}</option>

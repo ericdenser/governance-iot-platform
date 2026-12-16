@@ -75,6 +75,10 @@ const loadErrors = async () => {
   const r = await devicesApi.getErrors(deviceId, errPage.value)
   errors.value = r.data.content ?? []; errTotal.value = r.data.page?.totalPages ?? 1
 }
+// Open WIFI_ON_BACKUP: the primary failed and the device runs on the backup network
+const onBackupNetwork = computed(() =>
+  errors.value.some(e => e.error === 'WIFI_ON_BACKUP' && e.status === 'PENDING'))
+
 const changeCmdPage  = (p: number) => { cmdPage.value  = p; loadCommands() }
 const changeEvPage   = (p: number) => { evPage.value   = p; loadEvents()   }
 const changeErrPage  = (p: number) => { errPage.value  = p; loadErrors()   }
@@ -135,6 +139,8 @@ const sensorName = (code: string) => sensorNames.value[code] ?? code
 onMounted(async () => {
   try { await loadDevice() } catch { router.push('/devices') }
   finally { loading.value = false }
+  // first error page up front: it tells whether the device is on its backup network
+  loadErrors().catch(() => {})
   sensorsApi.list()
     .then(r => { sensorNames.value = Object.fromEntries((r.data ?? []).map(s => [s.code, s.name])) })
     .catch(() => {})
@@ -178,6 +184,14 @@ onMounted(async () => {
         <div class="info-grid">
           <div class="info-row"><span class="info-label">Hardware</span><span class="mono">{{ hardwareLabel(device.chip, device.hardwareModel) }}</span></div>
           <div class="info-row"><span class="info-label">MAC Address</span><span class="mono">{{ device.macAddress ?? '—' }}</span></div>
+          <div v-if="device.wifiSsid || device.backupSsid" class="info-row">
+            <span class="info-label">Wi-Fi</span>
+            <span class="wifi-info">
+              <span><span class="mono">{{ device.wifiSsid ?? '—' }}</span> <span class="text-muted text-sm">principal</span></span>
+              <span v-if="device.backupSsid"><span class="mono">{{ device.backupSsid }}</span> <span class="text-muted text-sm">reserva</span></span>
+              <span v-if="onBackupNetwork" class="wifi-warn text-sm">Rodando na rede reserva: a principal não conectou</span>
+            </span>
+          </div>
           <div class="info-row">
             <span class="info-label">Firmware</span>
             <span v-if="device.firmware && device.firmwareVersion">
@@ -266,6 +280,8 @@ onMounted(async () => {
 .info-row:last-child { border-bottom: none; }
 .info-label { width: 160px; min-width: 90px; font-size: var(--text-sm); color: var(--text-muted); flex-shrink: 0; }
 .info-row-sensors { align-items: flex-start; }
+.wifi-info { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: baseline; }
+.wifi-warn { color: var(--warning); }
 .battery-info { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .sensor-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .sensor-chip { display: flex; align-items: center; gap: var(--space-2); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px var(--space-2); font-size: var(--text-xs); }

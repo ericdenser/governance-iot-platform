@@ -9,6 +9,7 @@ import AppSkeleton from '@/components/AppSkeleton.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FirmwarePickerModal from '@/components/commands/FirmwarePickerModal.vue'
 import DeepSleepModal from '@/components/commands/DeepSleepModal.vue'
+import WifiSetModal from '@/components/commands/WifiSetModal.vue'
 import AppPagination from '@/components/AppPagination.vue'
 import { commandsApi } from '@/services/commands'
 import { devicesApi } from '@/services/devices'
@@ -54,6 +55,7 @@ interface CommandDef {
   destructive?: boolean
   needsFirmware?: boolean
   needsDuration?: boolean
+  needsNetwork?: boolean
 }
 
 const COMMANDS: CommandDef[] = [
@@ -61,6 +63,8 @@ const COMMANDS: CommandDef[] = [
   { value: 'REBOOT',            label: 'Reiniciar',           desc: 'Reinicia o ESP imediatamente' },
   { value: 'DEEP_SLEEP',        label: 'Deep Sleep',          desc: 'Modo de economia por N segundos', needsDuration: true },
   { value: 'FIRMWARE_ROLLBACK', label: 'Rollback Firmware',   desc: 'Reverte pra versão anterior no NVS', destructive: true },
+  { value: 'WIFI_SET',          label: 'Definir Wi-Fi reserva', desc: 'Grava uma segunda rede sem trocar a atual', needsNetwork: true },
+  { value: 'WIFI_SWITCH',       label: 'Trocar para o Wi-Fi reserva', desc: 'Reinicia na rede reserva; volta sozinho se ela falhar' },
 ]
 
 // ── Filtered devices (ACTIVE only — reachable) ─────────────────────────────
@@ -112,6 +116,7 @@ const clearSelection = () => {
 
 const showFirmwareModal = ref(false)
 const showDeepSleepModal = ref(false)
+const showWifiSetModal = ref(false)
 
 const selectedDevices = computed(() =>
   targetDevices.value.filter(d => selectedDeviceIds.value.has(d.deviceId)))
@@ -126,6 +131,11 @@ const onDurationPicked = async (seconds: number) => {
   await send('DEEP_SLEEP', { duration_s: seconds })
 }
 
+const onNetworkPicked = async (network: { ssid: string; password: string }) => {
+  showWifiSetModal.value = false
+  await send('WIFI_SET', network)
+}
+
 // ── Command dispatch ───────────────────────────────────────────────────────
 
 const onCommandClick = async (cmd: CommandDef) => {
@@ -137,8 +147,16 @@ const onCommandClick = async (cmd: CommandDef) => {
 
   if (cmd.needsFirmware) { showFirmwareModal.value = true; return }
   if (cmd.needsDuration) { showDeepSleepModal.value = true; return }
+  if (cmd.needsNetwork) { showWifiSetModal.value = true; return }
 
-  if (cmd.destructive) {
+  if (cmd.value === 'WIFI_SWITCH') {
+    const ok = await confirm({
+      title: 'Trocar para o Wi-Fi reserva',
+      message: `${selectedCount.value} device(s) vão reiniciar e entrar na rede reserva. Se ela estiver errada ou sem acesso à plataforma, o device fica alguns minutos fora e volta sozinho para a rede atual.`,
+      confirmText: 'Trocar de rede',
+    })
+    if (!ok) return
+  } else if (cmd.destructive) {
     const ok = await confirm({
       title: 'Rollback de firmware',
       message: `Reverte ${selectedCount.value} device(s) para a versão anterior no NVS. Ação irreversível.`,
@@ -351,6 +369,7 @@ onUnmounted(() => {
               <svg aria-hidden="true" v-if="cmd.value === 'UPDATE'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'REBOOT'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ spin: runningCommand === cmd.value }"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'DEEP_SLEEP'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <svg aria-hidden="true" v-else-if="cmd.value === 'WIFI_SET' || cmd.value === 'WIFI_SWITCH'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'FIRMWARE_ROLLBACK'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             </span>
             <div class="cmd-body">
@@ -417,6 +436,9 @@ onUnmounted(() => {
 
     <DeepSleepModal v-if="showDeepSleepModal" :target-count="selectedCount"
       @close="showDeepSleepModal = false" @confirm="onDurationPicked" />
+
+    <WifiSetModal v-if="showWifiSetModal" :target-count="selectedCount"
+      @close="showWifiSetModal = false" @confirm="onNetworkPicked" />
   </AppLayout>
 </template>
 

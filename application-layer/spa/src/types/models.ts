@@ -20,7 +20,7 @@ export type CommandStatus =
   | 'SKIPPED'
   | 'PUBLISH_FAILED'
 export type CommandAggregateStatus = 'IN_PROGRESS' | 'SUCCESS' | 'PARTIAL' | 'FAILED'
-export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK'
+export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK' | 'WIFI_SET' | 'WIFI_SWITCH'
 // Chip alvo de firmware/device (capacidades em utils/chips.ts)
 // Code of a hardware profile (ESP32_S3, LINUX_ARM64...); the catalog lives in the govApi
 export type TargetChip = string
@@ -214,6 +214,9 @@ export interface DeviceDetailDTO {
   issuedByUsername: string | null
   batteryMv: number | null
   batteryTs: string | null
+  // Wi-Fi network names kept by the device (never the passwords)
+  wifiSsid: string | null
+  backupSsid: string | null
 }
 
 export interface DeviceMapPositionDTO {

@@ -48,6 +48,6 @@ export const firmwareApi = {
     }),
 
   // ── Flash package ──────────────────────────────────────────────────────────
-  generatePackage: (payload: { deviceName: string; wifiSsid: string; wifiPass: string; groupId?: string; chip?: TargetChip }) =>
+  generatePackage: (payload: { deviceName: string; wifiSsid: string; wifiPass: string; wifiSsid2?: string; wifiPass2?: string; groupId?: string; chip?: TargetChip }) =>
     api.post<Blob>('/devices/generate-package', payload, { responseType: 'blob' }),
 }
