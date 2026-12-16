@@ -8,6 +8,8 @@ enum class CommandType {
     DEEP_SLEEP,
     REBOOT,
     FIRMWARE_ROLLBACK,
+    WIFI_SET,
+    WIFI_SWITCH,
     UNKNOWN
 };
 
@@ -15,6 +17,9 @@ class CommandProcessor {
 public:
 
     static bool manage(const std::string& payload);
+
+    // true once after a command that completes without a restart (cleared on read)
+    static bool takeCompletedNow();
 
 };
 

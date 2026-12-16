@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include "gov_port.h"
@@ -26,6 +27,9 @@ struct Sim {
 
     std::map<std::string, std::string> kv;          // "ns/key" -> value
     bool net_up = true;
+    std::set<std::string>    ssids_down;             // networks that never connect
+    std::vector<std::string> net_ssids_tried;        // every net_connect() SSID, in order
+    std::string              connected_ssid;         // network of the last successful net_connect()
     bool broker_up = true;
     int  token_ttl_s = 300;
     gov_reset_reason_t reset = GOV_RESET_POWERON;

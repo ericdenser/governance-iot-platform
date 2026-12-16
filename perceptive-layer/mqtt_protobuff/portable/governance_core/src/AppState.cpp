@@ -4,6 +4,7 @@
 static const char* TAG            = "AppState";
 static const char* NVS_ERR_NS     = "error_store";
 static const char* NVS_MASK_KEY   = "active_mask";
+static const char* NVS_MASK_HI    = "active_mask_hi";   // codes 32..63
 
 // ---- Variáveis estáticas ----
 
@@ -13,18 +14,19 @@ bool                  AppState::_ready            = false;
 static gov::Mutex     s_mutex;
 AppState::StateListener AppState::_listener       = nullptr;
 std::deque<AppError>  AppState::_errorQueue;
-uint32_t              AppState::_activeErrorMask  = 0;
+uint64_t              AppState::_activeErrorMask  = 0;
 
 // ---- Helpers de arquivo ----
 
-static uint32_t error_bit(ErrorCode code) {
+static uint64_t error_bit(ErrorCode code) {
     uint32_t idx = static_cast<uint32_t>(code);
-    if (idx == 0 || idx >= 32) return 0; // NONE ou fora do range
-    return (1u << idx);
+    if (idx == 0 || idx >= 64) return 0; // NONE ou fora do range
+    return (1ull << idx);
 }
 
-static void nvs_save_mask(uint32_t mask) {
-    gov::kv::set_int(NVS_ERR_NS, NVS_MASK_KEY, (int32_t)mask);
+static void nvs_save_mask(uint64_t mask) {
+    gov::kv::set_int(NVS_ERR_NS, NVS_MASK_KEY, (int32_t)(uint32_t)mask);
+    gov::kv::set_int(NVS_ERR_NS, NVS_MASK_HI, (int32_t)(uint32_t)(mask >> 32));
 }
 
 // ---- Inicialização ----
@@ -35,13 +37,15 @@ void AppState::init() {
 }
 
 void AppState::loadPersistedErrors() {
-    int32_t stored = 0;
-    if (!gov::port().kv_get_int(NVS_ERR_NS, NVS_MASK_KEY, &stored)) return;
-    uint32_t mask = (uint32_t)stored;
+    int32_t lo = 0, hi = 0;
+    bool hasLo = gov::port().kv_get_int(NVS_ERR_NS, NVS_MASK_KEY, &lo);
+    bool hasHi = gov::port().kv_get_int(NVS_ERR_NS, NVS_MASK_HI, &hi);
+    if (!hasLo && !hasHi) return;
+    uint64_t mask = ((uint64_t)(uint32_t)hi << 32) | (uint32_t)lo;
     s_mutex.lock();
     _activeErrorMask = mask;
     s_mutex.unlock();
-    GLOGI(TAG, "activeErrorMask restaurado do NVS: 0x%08lX", (unsigned long)mask);
+    GLOGI(TAG, "activeErrorMask restaurado do NVS: 0x%016llX", (unsigned long long)mask);
 }
 
 void AppState::setListener(StateListener listener) {
@@ -80,7 +84,7 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
     evt.details  = details;
     evt.resolved = false;
 
-    uint32_t maskToSave;
+    uint64_t maskToSave;
     size_t   droppedCount = 0;
     bool     duplicate    = false;
     s_mutex.lock();
@@ -99,7 +103,7 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
         }
         _errorQueue.push_back(evt);
     }
-    uint32_t bit = error_bit(code);
+    uint64_t bit = error_bit(code);
     if (bit) _activeErrorMask |= bit;
     _previous = _current;
     _current  = DeviceState::ERROR;
@@ -127,10 +131,10 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
 // ---- Resolução de erro ----
 
 void AppState::resolveError(ErrorCode code) {
-    uint32_t bit = error_bit(code);
+    uint64_t bit = error_bit(code);
     if (!bit) return;
 
-    uint32_t maskToSave;
+    uint64_t maskToSave;
     bool wasActive;
 
     s_mutex.lock();
@@ -154,7 +158,7 @@ void AppState::resolveError(ErrorCode code) {
 // ---- Consultas ----
 
 bool AppState::isErrorActive(ErrorCode code) {
-    uint32_t bit = error_bit(code);
+    uint64_t bit = error_bit(code);
     if (!bit) return false;
     s_mutex.lock();
     bool active = (_activeErrorMask & bit) != 0;
@@ -275,6 +279,8 @@ const char* AppState::toString(ErrorCode code) {
         case ErrorCode::WIFI_CREDENTIALS_MISSING:      return "WIFI_CREDENTIALS_MISSING";
         case ErrorCode::FIRMWARE_VERSION_MISSING:      return "FIRMWARE_VERSION_MISSING";
         case ErrorCode::FIRMWARE_ROLLBACK_FAILED:      return "FIRMWARE_ROLLBACK_FAILED";
+        case ErrorCode::WIFI_SWITCH_FAILED:            return "WIFI_SWITCH_FAILED";
+        case ErrorCode::WIFI_ON_BACKUP:                return "WIFI_ON_BACKUP";
         case ErrorCode::UNKNOWN:                       return "UNKNOWN";
         default:                                       return "UNKNOWN";
     }

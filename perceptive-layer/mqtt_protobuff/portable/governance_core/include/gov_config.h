@@ -35,6 +35,8 @@ typedef struct {
     uint32_t battery_hysteresis_mv;
     int      battery_critical_streak;
     uint32_t battery_wake_interval_s;
+
+    uint32_t wifi_switch_broker_timeout_s; // WIFI_SWITCH: new network must reach the broker within this
 } gov_config_t;
 
 void gov_config_defaults(gov_config_t* cfg);

@@ -177,21 +177,27 @@ static bool p_kv_erase(const char* ns, const char* key) {
     return true;
 }
 
-static bool p_net_connect(const gov_net_config_t*, void (*progress)(void)) {
+static bool p_net_connect(const gov_net_config_t* cfg, void (*progress)(void)) {
     if (progress) progress();
     std::lock_guard<std::recursive_mutex> g(s_lock);
-    return s_sim.net_up;
+    std::string ssid = cfg && cfg->ssid ? cfg->ssid : "";
+    s_sim.net_ssids_tried.push_back(ssid);
+    if (!s_sim.net_up || s_sim.ssids_down.count(ssid)) { s_sim.connected_ssid.clear(); return false; }
+    s_sim.connected_ssid = ssid;
+    return true;
 }
 
 static bool p_net_is_connected() {
     std::lock_guard<std::recursive_mutex> g(s_lock);
-    return s_sim.net_up;
+    return s_sim.net_up && !s_sim.connected_ssid.empty();
 }
 
 static void p_net_info(gov_net_info_t* out) {
     snprintf(out->ip,   sizeof(out->ip),   "10.0.0.2");
     snprintf(out->mac,  sizeof(out->mac),  "AA:BB:CC:DD:EE:FF");
-    snprintf(out->ssid, sizeof(out->ssid), "%s", kv_get("crypto_store", "wifi_ssid").c_str());
+    std::string ssid;
+    { std::lock_guard<std::recursive_mutex> g(s_lock); ssid = s_sim.connected_ssid; }
+    snprintf(out->ssid, sizeof(out->ssid), "%s", ssid.c_str());
     out->rssi = -55;
 }
 

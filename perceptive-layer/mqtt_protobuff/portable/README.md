@@ -205,4 +205,23 @@ um binário que não sobe, ninguém desfaria.
 
 O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
 `crypto_store/{device_id, wifi_ssid, wifi_pass, client_id, client_secret}` e
-`main_store/{fw_version, fw_sha}`.
+`main_store/{fw_version, fw_sha}`. A rede reserva (`wifi2_ssid`, `wifi2_pass`) é opcional.
+
+## Wi-Fi reserva e troca de rede
+
+- **Duas redes:** `crypto_store/wifi_ssid`/`wifi_pass` (principal) e `wifi2_ssid`/`wifi2_pass` (reserva, opcional,
+  gravada pelo pacote de instalação ou pelo comando `WIFI_SET`).
+- **Conexão:** o core tenta a principal (`max_net_retries`). Se falhar e houver reserva, conecta nela e abre o erro
+  `WIFI_ON_BACKUP` (detalhes `primary_ssid`, `reason`). A cada boot começa pela principal; conectou nela, o erro é
+  resolvido. O core não volta sozinho para a principal enquanto está conectado na reserva.
+- **`WIFI_SET`** `{"ssid","password"}`: SSID de 1 a 32 bytes, senha vazia (rede aberta) ou de 8 a 63 caracteres.
+  Grava a reserva sem trocar a conexão e publica `COMMAND_COMPLETE` na hora. O comando nunca vai para o log.
+- **`WIFI_SWITCH`** `{}`: exige reserva gravada. Grava `crypto_store/wifi_switch = 1` e reinicia em 5 s. No boot tenta
+  a reserva; só quando o MQTT conecta nela as redes trocam de lugar e sai o `COMMAND_COMPLETE`. Senão volta para a
+  rede anterior e abre `WIFI_SWITCH_FAILED` com `reason`:
+  - `wifi`: não conectou na rede nova;
+  - `broker`: conectou, mas o MQTT não subiu em `wifi_switch_broker_timeout_s` (60 s): reinicia e volta;
+  - `reboot`: o device reiniciou no meio da tentativa.
+- `wifi_switch`: 1 pedido, 2 tentando, 3 sem broker, 4 trocando as redes. A troca guarda a principal antiga em
+  `wifi_old_ssid`/`wifi_old_pass` antes de gravar; um boot com 4 termina a troca.
+- No ESP32 o port aplica as credenciais a cada `net_connect`. Linux não usa (o Wi-Fi é do sistema).

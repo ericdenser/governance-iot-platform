@@ -1,10 +1,12 @@
 #include "CommandProcessor.h"
 #include <string>
 #include "cJSON.h"
+#include <cstring>
 #include "AppState.h"
 #include <unordered_map>
 #include <algorithm>
 #include <cctype>
+#include <atomic>
 #include "OtaManager.h"
 #include "WatchdogManager.h"
 #include "gov_rt.h"
@@ -31,7 +33,9 @@ static CommandType getCommandType(std::string cmd) {
         {"update",             CommandType::UPDATE},
         {"deep_sleep",         CommandType::DEEP_SLEEP},
         {"reboot",             CommandType::REBOOT},
-        {"firmware_rollback",  CommandType::FIRMWARE_ROLLBACK}
+        {"firmware_rollback",  CommandType::FIRMWARE_ROLLBACK},
+        {"wifi_set",           CommandType::WIFI_SET},
+        {"wifi_switch",        CommandType::WIFI_SWITCH}
     };
 
     auto it = commandMap.find(cmd);
@@ -106,6 +110,25 @@ static void refuse_unsupported(const std::string& command) {
     AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, msg, {TAG, "manage"}, {{"command", command}});
 }
 
+static std::atomic<bool> s_completed_now{false};
+
+bool CommandProcessor::takeCompletedNow() { return s_completed_now.exchange(false); }
+
+// SSID 1-32 bytes; password empty (open network) or a WPA passphrase of 8-63 chars
+static bool valid_wifi(const cJSON* ssid, const cJSON* pass, std::string& why) {
+    if (!cJSON_IsString(ssid) || !cJSON_IsString(pass)) { why = "ssid e password precisam ser texto"; return false; }
+    size_t s = strlen(ssid->valuestring), p = strlen(pass->valuestring);
+    if (s < 1 || s > 32) { why = "ssid precisa ter de 1 a 32 bytes"; return false; }
+    if (p != 0 && (p < 8 || p > 63)) { why = "password precisa ser vazia ou ter de 8 a 63 caracteres"; return false; }
+    return true;
+}
+
+static void refuse_wifi(const std::string& command, const std::string& why) {
+    GLOGE(TAG, "%s recusado: %s", command.c_str(), why.c_str());
+    AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, command + " recusado: " + why, {TAG, "manage"},
+                       {{"command", command}});
+}
+
 static void remember_command(const std::string& command) {
     gov::kv::set_str("command_store", "lastCommand", command.c_str());
     gov::kv::set_int("command_store", "commandNotified", 0);   // notified on the next boot
@@ -127,12 +150,12 @@ bool CommandProcessor::manage(const std::string& payload) {
     // GLOGI(TAG, "Processing command: [%s]", subtopic.c_str());
 
     // Parse do JSON
-    GLOGI(TAG, "RAW PAYLOAD: %s", payload.c_str());
+    GLOGI(TAG, "Command received (%u bytes)", (unsigned)payload.size());
 
     cJSON* root = cJSON_Parse(payload.c_str());
     if (root == NULL) {
-        GLOGE(TAG, "The payload %s is not a valid JSON.", payload.c_str());
-        std::string msgOut = "The payload " + payload + " is not a valid JSON.";
+        GLOGE(TAG, "The payload (%u bytes) is not a valid JSON.", (unsigned)payload.size());
+        std::string msgOut = "The payload (" + std::to_string(payload.size()) + " bytes) is not a valid JSON.";
         AppState::setError(
             ErrorCode::COMMAND_RESPONSE_INVALID, 
             msgOut, 
@@ -357,6 +380,49 @@ bool CommandProcessor::manage(const std::string& payload) {
             success = true;
             break;
 
+        }
+
+        // ========  WIFI_SET: stores the backup network, no restart ===========
+        case CommandType::WIFI_SET: {
+            cJSON* ssid = cJSON_GetObjectItem(payloadJson, "ssid");
+            cJSON* pass = cJSON_GetObjectItem(payloadJson, "password");
+            std::string why;
+            if (!valid_wifi(ssid, pass, why)) {
+                refuse_wifi(finalCommand, why);
+                break;
+            }
+            if (!gov::kv::set_str("crypto_store", "wifi2_ssid", ssid->valuestring) ||
+                !gov::kv::set_str("crypto_store", "wifi2_pass", pass->valuestring)) {
+                AppState::setError(ErrorCode::NVS_WRITE_FAIL, "Falha gravando a rede reserva", {TAG, "manage"});
+                break;
+            }
+            GLOGI(TAG, "Rede reserva gravada: [%s]", ssid->valuestring);
+            remember_command(finalCommand);
+            s_completed_now = true;
+            success = true;
+            break;
+        }
+
+        // ========  WIFI_SWITCH: restart onto the backup network ===========
+        case CommandType::WIFI_SWITCH: {
+            if (gov::kv::get_str("crypto_store", "wifi2_ssid").empty()) {
+                refuse_wifi(finalCommand, "nenhuma rede reserva gravada");
+                break;
+            }
+            // the next boot tries the backup; it only becomes the primary once MQTT connects on it
+            gov::kv::set_int("crypto_store", "wifi_switch", 1);
+            remember_command(finalCommand);
+
+            RebootParams* p = new RebootParams { 5000 };
+            if (!gov::start_thread("reboot_delay", 3072, 5, reboot_task, p)) {
+                GLOGE(TAG, "FAILED creating reboot_task");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Failed to create reboot task", {TAG, "manage"});
+                gov::kv::erase("crypto_store", "wifi_switch");
+                delete p;
+                break;
+            }
+            success = true;
+            break;
         }
 
         // ========  UNKNOWN COMMAND ===========

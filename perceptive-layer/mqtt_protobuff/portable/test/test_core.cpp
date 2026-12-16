@@ -451,6 +451,242 @@ static void scenario_badport() {
     CHECK(governance_core_run(nullptr, nullptr, &hooks) == GOV_ERR_INVALID_ARG, "refuses a NULL port");
 }
 
+static void provision_backup() {
+    provision();
+    kv_set("crypto_store", "wifi2_ssid", "spare");
+    kv_set("crypto_store", "wifi2_pass", "12345678");
+}
+
+// Primary down, backup up: runs on the backup and says so
+static void scenario_backup_fallback() {
+    provision_backup();
+    sim().ssids_down = {"lab"};
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the backup network");
+    CHECK(sim().connected_ssid == "spare", "connected to the backup");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "primary_ssid"); }, 8000), "reports WIFI_ON_BACKUP");
+    CHECK(kv_get("crypto_store", "wifi_ssid") == "lab", "the primary stays the primary");
+}
+
+// Both up: always the primary, no warning
+static void scenario_backup_unused() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(sim().connected_ssid == "lab", "connected to the primary");
+    CHECK(!wait_for([] { return published_containing("error/dev-1", "primary_ssid"); }, 3000), "no backup warning");
+}
+
+// Last boot ran on the backup (WIFI_ON_BACKUP, code 32, still open): back on the primary it is resolved
+static void scenario_backup_resolved() {
+    provision_backup();
+    kv_set("error_store", "active_mask_hi", "1");
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the primary");
+    CHECK(wait_for([] { return logged("[WIFI_ON_BACKUP] marcado como resolvido"); }, 8000), "resolves WIFI_ON_BACKUP");
+    CHECK(wait_for([] { return kv_get("error_store", "active_mask_hi") == "0"; }, 3000), "the stored mask no longer has it");
+}
+
+static void send_wifi_set(const char* ssid_json, const char* pass_json) {
+    std::string cmd = std::string("{\"command\":\"WIFI_SET\",\"payload\":{\"ssid\":") + ssid_json +
+                      ",\"password\":" + pass_json + "}}";
+    broker_send("commands/dev-1", cmd);
+}
+
+static bool logged_anywhere(const char* text) {
+    if (logged(text)) return true;
+    for (const auto& p : sim().published) if (p.data.find(text) != std::string::npos) return true;
+    return false;
+}
+
+// WIFI_SET stores the backup network, keeps the current one and confirms without restarting
+static void scenario_wifi_set() {
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    send_wifi_set("\"novo\"", "\"abcdefgh\"");
+    CHECK(wait_for([] { return kv_get("crypto_store", "wifi2_ssid") == "novo"; }, 3000), "stores the backup SSID");
+    CHECK(kv_get("crypto_store", "wifi2_pass") == "abcdefgh", "stores the backup password");
+    CHECK(kv_get("crypto_store", "wifi_ssid") == "lab", "keeps the primary");
+    CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SET"); }, 3000), "confirms with COMMAND_COMPLETE");
+    CHECK(sim().restarts == 0, "does not restart");
+    CHECK(!logged_anywhere("abcdefgh"), "the password is never logged or published");
+}
+
+// Bad SSID or password: refused, nothing stored
+static void scenario_wifi_set_invalid() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    send_wifi_set("\"novo\"", "\"1234567\"");
+    send_wifi_set("\"\"", "\"abcdefgh\"");
+    send_wifi_set("\"123456789012345678901234567890123\"", "\"abcdefgh\"");
+    send_wifi_set("\"novo\"", "\"1234567890123456789012345678901234567890123456789012345678901234\"");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "WIFI_SET"); }, 8000), "reports the refused command");
+    CHECK(kv_get("crypto_store", "wifi2_ssid") == "spare", "the stored backup is untouched");
+    CHECK(!published_containing("status/dev-1", "WIFI_SET"), "never confirms");
+}
+
+// Open network (empty password) and an SSID with quotes, backslash and accents
+static void scenario_wifi_set_escaped() {
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    send_wifi_set("\"Casa \\\"2\\\" \\\\ ção\"", "\"\"");
+    CHECK(wait_for([] { return kv_get("crypto_store", "wifi2_ssid") == "Casa \"2\" \\ ção"; }, 3000), "stores the SSID byte for byte");
+    CHECK(kv_get("crypto_store", "wifi2_pass").empty(), "open network: empty password");
+}
+
+static const char* WIFI_SWITCH_CMD = "{\"command\":\"WIFI_SWITCH\",\"payload\":{}}";
+
+// State left in NVS by the WIFI_SWITCH command right before its restart
+static void seed_switch(int stage) {
+    provision_backup();
+    kv_set("crypto_store", "wifi_switch", std::to_string(stage));
+    kv_set("command_store", "lastCommand", "WIFI_SWITCH");
+    kv_set("command_store", "commandNotified", "0");
+}
+
+static bool networks_unchanged() {
+    return kv_get("crypto_store", "wifi_ssid") == "lab" && kv_get("crypto_store", "wifi_pass") == "secret" &&
+           kv_get("crypto_store", "wifi2_ssid") == "spare" && kv_get("crypto_store", "wifi2_pass") == "12345678";
+}
+
+static void start_core_switch_timeout(uint32_t timeout_s) {
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri             = "mqtt://broker:1883";
+    s_cfg.keycloak_url                = "http://kc:8080";
+    s_cfg.telemetry_interval_ms       = 200;
+    s_cfg.status_interval_ms          = 200;
+    s_cfg.boot_timeout_s              = 3600;
+    s_cfg.wifi_switch_broker_timeout_s = timeout_s;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+}
+
+// WIFI_SWITCH: remembers the request and restarts
+static void scenario_wifi_switch_request() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1", WIFI_SWITCH_CMD);
+    CHECK(wait_for([] { return sim().restarts == 1; }, 8000), "restarts");
+    CHECK(kv_get("crypto_store", "wifi_switch") == "1", "the switch is requested");
+    CHECK(kv_get("command_store", "lastCommand") == "WIFI_SWITCH", "remembers the command");
+}
+
+// Sent twice before the restart: still a plain request, never "attempt in progress"
+static void scenario_wifi_switch_twice() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1", WIFI_SWITCH_CMD);
+    broker_send("commands/dev-1", WIFI_SWITCH_CMD);
+    CHECK(wait_for([] { return sim().restarts >= 1; }, 8000), "restarts");
+    CHECK(kv_get("crypto_store", "wifi_switch") == "1", "the switch stays requested");
+}
+
+// No backup stored: refused, no restart
+static void scenario_wifi_switch_no_backup() {
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1", WIFI_SWITCH_CMD);
+    CHECK(wait_for([] { return published_containing("error/dev-1", "WIFI_SWITCH recusado"); }, 8000), "reports the refusal");
+    CHECK(sim().restarts == 0, "does not restart");
+    CHECK(kv_get("crypto_store", "wifi_switch").empty(), "nothing requested");
+}
+
+// Boot after the request, backup reaches the broker: networks swap and the command completes
+static void scenario_wifi_switch_success() {
+    seed_switch(1);
+    start_core();
+    CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SWITCH"); }, 8000), "confirms with COMMAND_COMPLETE");
+    CHECK(sim().connected_ssid == "spare", "runs on the new network");
+    CHECK(kv_get("crypto_store", "wifi_ssid") == "spare" && kv_get("crypto_store", "wifi_pass") == "12345678",
+          "the backup is now the primary");
+    CHECK(kv_get("crypto_store", "wifi2_ssid") == "lab" && kv_get("crypto_store", "wifi2_pass") == "secret",
+          "the old primary is now the backup");
+    CHECK(kv_get("crypto_store", "wifi_switch").empty() && kv_get("crypto_store", "wifi_old_ssid").empty(),
+          "nothing of the switch is left");
+    CHECK(!published_containing("error/dev-1", "primary_ssid"), "no backup warning: it was asked for");
+}
+
+// Wrong password on the new network: back on the old one, command failed
+static void scenario_wifi_switch_bad_wifi() {
+    seed_switch(1);
+    sim().ssids_down = {"spare"};
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the old network");
+    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"wifi\""); }, 8000),
+          "reports WIFI_SWITCH_FAILED (wifi)");
+    CHECK(networks_unchanged(), "both networks unchanged");
+    CHECK(kv_get("crypto_store", "wifi_switch").empty(), "the switch is over");
+    CHECK(!published_containing("status/dev-1", "WIFI_SWITCH"), "never says the command completed");
+}
+
+// New network has no way to the broker: gives up after the timeout and restarts
+static void scenario_wifi_switch_no_broker() {
+    seed_switch(1);
+    sim().broker_up = false;
+    start_core_switch_timeout(2);
+    CHECK(wait_for([] { return sim().restarts == 1; }, 12000), "restarts after the broker timeout");
+    CHECK(kv_get("crypto_store", "wifi_switch") == "3", "remembers why");
+    CHECK(networks_unchanged(), "both networks unchanged");
+}
+
+// Boot after that restart: back on the old network, reason broker
+static void scenario_wifi_switch_after_broker_timeout() {
+    seed_switch(3);
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"broker\""); }, 8000),
+          "reports WIFI_SWITCH_FAILED (broker)");
+    CHECK(networks_unchanged(), "both networks unchanged");
+    CHECK(sim().net_ssids_tried.front() == "lab", "does not try the new network again");
+}
+
+// Restarted in the middle of the attempt (power, watchdog): treated as a failure
+static void scenario_wifi_switch_after_reboot() {
+    seed_switch(2);
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"reboot\""); }, 8000),
+          "reports WIFI_SWITCH_FAILED (reboot)");
+    CHECK(networks_unchanged(), "both networks unchanged");
+}
+
+// Power lost while the networks were being swapped: the next boot finishes the swap
+static void scenario_wifi_switch_swap_interrupted() {
+    seed_switch(4);
+    kv_set("crypto_store", "wifi_old_ssid", "lab");
+    kv_set("crypto_store", "wifi_old_pass", "secret");
+    kv_set("crypto_store", "wifi_ssid", "spare");       // primary already written
+    kv_set("crypto_store", "wifi_pass", "12345678");    // backup still the new network
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(kv_get("crypto_store", "wifi_ssid") == "spare" && kv_get("crypto_store", "wifi2_ssid") == "lab" &&
+          kv_get("crypto_store", "wifi2_pass") == "secret", "the swap is finished");
+    CHECK(sim().connected_ssid == "spare", "runs on the new network");
+    CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SWITCH"); }, 8000), "confirms the command");
+}
+
+// No backup stored: same as before, never tries an empty network
+static void scenario_no_backup() {
+    provision();
+    sim().ssids_down = {"lab"};
+    start_core();
+    CHECK(wait_for([] { return sim().net_ssids_tried.size() >= 2; }, 15000), "keeps retrying the primary");
+    bool empty = false;
+    for (const auto& s : sim().net_ssids_tried) if (s.empty()) empty = true;
+    CHECK(!empty, "never tries an empty SSID");
+    CHECK(logged("Timeout ao conectar em [lab]"), "reports the primary timeout");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -470,6 +706,22 @@ int main(int argc, char** argv) {
     else if (name == "reading_time")             scenario_reading_time();
     else if (name == "no_clock")                 scenario_no_clock();
     else if (name == "no_clock_age")             scenario_no_clock_age();
+    else if (name == "backup_fallback")          scenario_backup_fallback();
+    else if (name == "backup_unused")            scenario_backup_unused();
+    else if (name == "backup_resolved")          scenario_backup_resolved();
+    else if (name == "wifi_set")                 scenario_wifi_set();
+    else if (name == "wifi_set_invalid")         scenario_wifi_set_invalid();
+    else if (name == "wifi_set_escaped")         scenario_wifi_set_escaped();
+    else if (name == "wifi_switch_request")      scenario_wifi_switch_request();
+    else if (name == "wifi_switch_twice")        scenario_wifi_switch_twice();
+    else if (name == "wifi_switch_no_backup")    scenario_wifi_switch_no_backup();
+    else if (name == "wifi_switch_success")      scenario_wifi_switch_success();
+    else if (name == "wifi_switch_bad_wifi")     scenario_wifi_switch_bad_wifi();
+    else if (name == "wifi_switch_no_broker")    scenario_wifi_switch_no_broker();
+    else if (name == "wifi_switch_after_broker_timeout") scenario_wifi_switch_after_broker_timeout();
+    else if (name == "wifi_switch_after_reboot") scenario_wifi_switch_after_reboot();
+    else if (name == "wifi_switch_swap_interrupted") scenario_wifi_switch_swap_interrupted();
+    else if (name == "no_backup")                scenario_no_backup();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

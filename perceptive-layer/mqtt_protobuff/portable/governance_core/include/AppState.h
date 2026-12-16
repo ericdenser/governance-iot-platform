@@ -65,6 +65,8 @@ enum class ErrorCode {
     WIFI_CREDENTIALS_MISSING,
     FIRMWARE_VERSION_MISSING,
     FIRMWARE_ROLLBACK_FAILED,
+    WIFI_SWITCH_FAILED,
+    WIFI_ON_BACKUP,
     UNKNOWN
 };
 
@@ -141,7 +143,7 @@ private:
     static std::deque<AppError> _errorQueue;
     // Bitmask de códigos de erro ativos (persistido no NVS para sobreviver reboots).
     // Bit i corresponde a (ErrorCode)i. NONE=0 não usa bit.
-    static uint32_t             _activeErrorMask;
+    static uint64_t             _activeErrorMask;
 };
 
 #endif

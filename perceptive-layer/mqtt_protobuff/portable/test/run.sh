@@ -25,7 +25,9 @@ g++ -std=c++17 -Wall -Wextra -Wno-missing-field-initializers $INC \
 fail=0
 for s in badport full minimal nohttp cycle platform platform_overlap platform_dedupe \
          boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage \
-         reading_time no_clock no_clock_age; do
+         reading_time no_clock no_clock_age backup_fallback backup_unused backup_resolved no_backup wifi_set wifi_set_invalid wifi_set_escaped \
+         wifi_switch_request wifi_switch_twice wifi_switch_no_backup wifi_switch_success wifi_switch_bad_wifi \
+         wifi_switch_no_broker wifi_switch_after_broker_timeout wifi_switch_after_reboot wifi_switch_swap_interrupted; do
     "$OUT/test_core" "$s" || fail=1
 done
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }

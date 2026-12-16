@@ -554,29 +554,20 @@ static void handle_nvs_init() {
     AppState::transition(DeviceState::WIFI_CONNECTING, {TAG, "handle_nvs_init"});
 }
 
-static void handle_wifi_connecting() {
-    std::string saved_ssid = gov::kv::get_str("crypto_store", "wifi_ssid");
-    std::string saved_pass = gov::kv::get_str("crypto_store", "wifi_pass");
+// One network attempt with the core's retry budget
+static bool connect_slot(const std::string& ssid, const std::string& pass) {
+    SLOG_I("Tentando conectar à rede: [%s] (máx %d tentativas)", ssid.c_str(), CFG.max_net_retries);
+    return NetManager::connect(ssid.c_str(), pass.c_str(), CFG.max_net_retries, WatchdogManager::reset);
+}
 
-    SLOG_I("Tentando conectar à rede: [%s] (máx %d tentativas)", saved_ssid.c_str(), CFG.max_net_retries);
-
-    if (!NetManager::connect(saved_ssid.c_str(), saved_pass.c_str(), CFG.max_net_retries, WatchdogManager::reset)) {
-        SLOG_E("Timeout ao conectar em [%s]", saved_ssid.c_str());
-        AppState::setError(ErrorCode::WIFI_TIMEOUT,
-                           "Não foi possível conectar em " + saved_ssid,
-                           {TAG, "handle_wifi_connecting"},
-                           {
-                               {"failed_ssid", saved_ssid},
-                               {"reason", NetManager::failReason()},
-                           });
-        return;
-    }
-
+// Network is up: on the primary (or a switch target) the backup warning is over
+static void after_wifi_connected(bool onPrimary) {
     gov_net_info_t net = NetManager::info();
     g_macAddress = net.mac;
     SLOG_I("Rede conectada. IP:%s | MAC:%s | SSID:%s | RSSI:%d dBm", net.ip, net.mac, net.ssid, net.rssi);
 
     AppState::resolveError(ErrorCode::WIFI_TIMEOUT);
+    if (onPrimary) AppState::resolveError(ErrorCode::WIFI_ON_BACKUP);
 
     // reconexao apos queda: cliente MQTT ja existe e reconecta sozinho, handle_error drena a fila
     if (mqtt_started) {
@@ -585,6 +576,109 @@ static void handle_wifi_connecting() {
     }
 
     AppState::transition(DeviceState::TIME_SYNC, {TAG, "handle_wifi_connecting"});
+}
+
+// crypto_store/wifi_switch: 1 requested, 2 trying the backup, 3 backup never reached the broker, 4 swapping
+enum : int32_t { SWITCH_NONE = 0, SWITCH_REQUESTED = 1, SWITCH_TRYING = 2, SWITCH_NO_BROKER = 3, SWITCH_SWAPPING = 4 };
+static int64_t s_switch_started_us = 0;
+
+static int32_t wifi_switch_stage() { return gov::kv::get_int("crypto_store", "wifi_switch", SWITCH_NONE); }
+
+// Backup becomes the primary; the old primary is staged first so a restart halfway can finish the swap
+static void finish_swap() {
+    std::string oldSsid = gov::kv::get_str("crypto_store", "wifi_old_ssid");
+    std::string oldPass = gov::kv::get_str("crypto_store", "wifi_old_pass");
+    if (gov::kv::get_str("crypto_store", "wifi_ssid") == oldSsid &&
+        gov::kv::get_str("crypto_store", "wifi_pass") == oldPass) {
+        gov::kv::set_str("crypto_store", "wifi_ssid", gov::kv::get_str("crypto_store", "wifi2_ssid").c_str());
+        gov::kv::set_str("crypto_store", "wifi_pass", gov::kv::get_str("crypto_store", "wifi2_pass").c_str());
+    }
+    gov::kv::set_str("crypto_store", "wifi2_ssid", oldSsid.c_str());
+    gov::kv::set_str("crypto_store", "wifi2_pass", oldPass.c_str());
+    gov::kv::erase("crypto_store", "wifi_old_ssid");
+    gov::kv::erase("crypto_store", "wifi_old_pass");
+    gov::kv::erase("crypto_store", "wifi_switch");
+}
+
+static void swap_networks() {
+    gov::kv::set_str("crypto_store", "wifi_old_ssid", gov::kv::get_str("crypto_store", "wifi_ssid").c_str());
+    gov::kv::set_str("crypto_store", "wifi_old_pass", gov::kv::get_str("crypto_store", "wifi_pass").c_str());
+    gov::kv::set_int("crypto_store", "wifi_switch", SWITCH_SWAPPING);
+    finish_swap();
+}
+
+// The switch failed: both networks stay as they were and the command is reported failed, not completed
+static void switch_failed(const std::string& backup, const char* reason) {
+    gov::kv::erase("crypto_store", "wifi_switch");
+    gov::kv::set_int("command_store", "commandNotified", 1);
+    SLOG_E("Troca para a rede [%s] falhou (%s), voltando para a anterior", backup.c_str(), reason);
+    AppState::setError(ErrorCode::WIFI_SWITCH_FAILED,
+                       "Troca para a rede " + backup + " falhou",
+                       {TAG, "handle_wifi_connecting"},
+                       {{"ssid", backup}, {"reason", reason}});
+}
+
+// Restarts when the new network never reaches the broker; the next boot goes back
+static void check_switch_timeout() {
+    if (s_switch_started_us == 0 || MqttManager::isConnected()) return;
+    // 0 (a config built without gov_config_defaults) would give up at once
+    uint32_t timeout_s = CFG.wifi_switch_broker_timeout_s ? CFG.wifi_switch_broker_timeout_s : 60;
+    if (gov::port().now_us() - s_switch_started_us < (int64_t)timeout_s * 1000000) return;
+    SLOG_E("Rede nova sem acesso ao broker em %us, reiniciando para voltar à anterior", (unsigned)timeout_s);
+    s_switch_started_us = 0;
+    gov::kv::set_int("crypto_store", "wifi_switch", SWITCH_NO_BROKER);
+    gov::port().restart();
+}
+
+static void handle_wifi_connecting() {
+    std::string primary = gov::kv::get_str("crypto_store", "wifi_ssid");
+    std::string backup  = gov::kv::get_str("crypto_store", "wifi2_ssid");
+
+    int32_t stage = wifi_switch_stage();
+    if (stage == SWITCH_SWAPPING) {
+        finish_swap();
+        primary = gov::kv::get_str("crypto_store", "wifi_ssid");
+        backup  = gov::kv::get_str("crypto_store", "wifi2_ssid");
+    } else if (stage == SWITCH_REQUESTED) {
+        gov::kv::set_int("crypto_store", "wifi_switch", SWITCH_TRYING);
+        if (connect_slot(backup, gov::kv::get_str("crypto_store", "wifi2_pass"))) {
+            s_switch_started_us = gov::port().now_us();
+            after_wifi_connected(true);
+            return;
+        }
+        switch_failed(backup, "wifi");
+    } else if (stage == SWITCH_TRYING) {
+        switch_failed(backup, "reboot");
+    } else if (stage == SWITCH_NO_BROKER) {
+        switch_failed(backup, "broker");
+    }
+
+    bool onPrimary = connect_slot(primary, gov::kv::get_str("crypto_store", "wifi_pass"));
+    if (!onPrimary) {
+        std::string reason = NetManager::failReason();
+        SLOG_E("Timeout ao conectar em [%s]", primary.c_str());
+        // the primary failed every retry: the backup network, if one is stored
+        if (backup.empty() || !connect_slot(backup, gov::kv::get_str("crypto_store", "wifi2_pass"))) {
+            AppState::setError(ErrorCode::WIFI_TIMEOUT,
+                               "Não foi possível conectar em " + primary,
+                               {TAG, "handle_wifi_connecting"},
+                               {
+                                   {"failed_ssid", primary},
+                                   {"reason", reason},
+                               });
+            return;
+        }
+        SLOG_W("Rodando na rede reserva [%s]", backup.c_str());
+        AppState::setError(ErrorCode::WIFI_ON_BACKUP,
+                           "Rodando na rede reserva " + backup,
+                           {TAG, "handle_wifi_connecting"},
+                           {
+                               {"primary_ssid", primary},
+                               {"reason", reason},
+                           });
+    }
+
+    after_wifi_connected(onPrimary);
 }
 
 static void log_utc(const char* what, time_t epoch) {
@@ -681,7 +775,7 @@ static void handle_sensor_discovery() {
 
 static void handle_mqtt_connecting() {
     MqttManager::setCallback([](const std::string& topic, const std::string& payload) {
-        GLOGI(TAG, "MQTT recv topic=%s payload=%s", topic.c_str(), payload.c_str());
+        GLOGI(TAG, "MQTT recv topic=%s (%u bytes)", topic.c_str(), (unsigned)payload.size());
         bool success = CommandProcessor::manage(payload);
         if (!success) SLOG_E("Command Processor falhou.");
     });
@@ -690,6 +784,24 @@ static void handle_mqtt_connecting() {
     AppState::transition(DeviceState::MQTT_WAITING_CONNECT, {TAG, "handle_mqtt_connecting"});
     MqttManager::init_mqtt();
     mqtt_started = true;
+}
+
+// COMMAND_COMPLETE for the remembered command (after its restart, or right away for one that needs none)
+static void publish_command_complete() {
+    std::string commandName = gov::kv::get_str("command_store", "lastCommand");
+    char topic[128];
+    snprintf(topic, sizeof(topic), "status/%s", g_deviceId.c_str());
+    std::string ssid = NetManager::getSSID();
+
+    char detail[96];
+    snprintf(detail, sizeof(detail), "{\"command\":\"%s\"}", commandName.c_str());
+    SLOG_I("Notificando comando concluído [%s].", commandName.c_str());
+    AppState::transition(DeviceState::COMMAND_COMPLETE, {TAG, "publish_command_complete"});
+
+    publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+                         ssid.c_str(), (uint32_t)AppState::get(), detail);
+
+    gov::kv::set_int("command_store", "commandNotified", 1);
 }
 
 static void handle_boot_audit() {
@@ -820,19 +932,14 @@ static void handle_boot_audit() {
         clear_ota_running();
     }
 
-    if (gov::kv::get_int("command_store", "commandNotified", 1) == 0) {
-        std::string commandName = gov::kv::get_str("command_store", "lastCommand");
-
-        char detail[64];
-        snprintf(detail, sizeof(detail), "{\"command\":\"%s\"}", commandName.c_str());
-        SLOG_I("Notificando comando concluído [%s].", commandName.c_str());
-        AppState::transition(DeviceState::COMMAND_COMPLETE, {TAG, "handle_boot_audit"});
-
-        publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
-                             ssid.c_str(), (uint32_t)AppState::get(), detail);
-
-        gov::kv::set_int("command_store", "commandNotified", 1);
+    // WIFI_SWITCH reached the broker on the new network: it becomes the primary
+    if (wifi_switch_stage() == SWITCH_TRYING) {
+        s_switch_started_us = 0;
+        swap_networks();
+        SLOG_I("Troca de rede concluída: [%s] é a principal", gov::kv::get_str("crypto_store", "wifi_ssid").c_str());
     }
+
+    if (gov::kv::get_int("command_store", "commandNotified", 1) == 0) publish_command_complete();
 
     AppState::resolveError(ErrorCode::MQTT_INIT_FAIL);
     AppState::resolveError(ErrorCode::MQTT_DISCONNECTED);
@@ -943,7 +1050,22 @@ static void handle_operational() {
                (unsigned)(CFG.telemetry_interval_ms / 1000), (unsigned)(CFG.status_interval_ms / 1000),
                g_activeSensors.empty() ? "(nenhum)" : g_activeSensors.c_str());
     }
+    if (CommandProcessor::takeCompletedNow()) {
+        publish_command_complete();
+        AppState::transition(DeviceState::OPERATIONAL, {TAG, "handle_operational"});
+    }
     gov::sleep_ms(500);
+}
+
+// Quotes, backslashes and control chars escaped for a JSON string (SSIDs can hold any of them)
+static std::string json_escape(const std::string& in) {
+    std::string out;
+    for (unsigned char c : in) {
+        if (c == '"' || c == '\\') { out += '\\'; out += (char)c; }
+        else if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); out += b; }
+        else out += (char)c;
+    }
+    return out;
 }
 
 static void handle_error() {
@@ -985,7 +1107,7 @@ static void handle_error() {
         if (!e.details.empty()) {
             details_str = "{";
             for (auto it = e.details.begin(); it != e.details.end(); ++it) {
-                details_str += "\"" + it->first + "\": \"" + it->second + "\"";
+                details_str += "\"" + json_escape(it->first) + "\": \"" + json_escape(it->second) + "\"";
                 if (std::next(it) != e.details.end()) details_str += ", ";
             }
             details_str += "}";
@@ -1062,6 +1184,7 @@ void gov_config_defaults(gov_config_t* cfg) {
     cfg->battery_hysteresis_mv      = 400;
     cfg->battery_critical_streak    = 5;
     cfg->battery_wake_interval_s    = 3600;
+    cfg->wifi_switch_broker_timeout_s = 60;
 }
 
 // Entries the core cannot work without
@@ -1126,6 +1249,7 @@ gov_err_t governance_core_run(const gov_port_t* port, const gov_config_t* cfg, c
         if (AppState::get() == DeviceState::OPERATIONAL && AppState::hasQueuedErrors()) {
             AppState::transition(DeviceState::ERROR, {TAG, "main_loop"});
         }
+        check_switch_timeout();
 
         switch (AppState::get()) {
             case DeviceState::NVS_INIT:              handle_nvs_init();               break;
