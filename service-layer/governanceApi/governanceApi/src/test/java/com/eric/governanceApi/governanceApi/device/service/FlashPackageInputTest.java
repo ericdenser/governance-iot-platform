@@ -22,7 +22,7 @@ class FlashPackageInputTest {
 
     private Set<String> invalidFields(String name, String ssid, String pass) {
         Set<ConstraintViolation<GenerateFlashPackageRequest>> v =
-            validator.validate(new GenerateFlashPackageRequest(name, ssid, pass, null, null));
+            validator.validate(new GenerateFlashPackageRequest(name, ssid, pass, null, null, null, null));
         return v.stream().map(c -> c.getPropertyPath().toString()).collect(java.util.stream.Collectors.toSet());
     }
 
@@ -43,11 +43,36 @@ class FlashPackageInputTest {
     @Test
     void commasAndQuotesAreValidAndStayInsideOneCsvField() {
         assertTrue(invalidFields("dev", "Casa, 2\"G", "a,b\"c").isEmpty());
-        String csv = FlashPackageService.nvsCsv("Casa, 2\"G", "a,b\"c", "tok", "id", "1.0");
+        String csv = FlashPackageService.nvsCsv("Casa, 2\"G", "a,b\"c", null, null, "tok", "id", "1.0");
         List<String> lines = csv.lines().toList();
         assertEquals(8, lines.size());
         assertTrue(lines.contains("wifi_ssid,data,string,\"Casa, 2\"\"G\""));
         assertTrue(lines.contains("wifi_pass,data,string,\"a,b\"\"c\""));
         assertFalse(csv.contains("mqtt_uri"));
+    }
+
+    @Test
+    void nvsCsvWithBackup() {
+        String csv = FlashPackageService.nvsCsv("lab", "secret12", "spare, 2", "12345678", "tok", "id", "1.0");
+        List<String> lines = csv.lines().toList();
+        assertEquals(10, lines.size());
+        assertTrue(lines.contains("wifi2_ssid,data,string,\"spare, 2\""));
+        assertTrue(lines.contains("wifi2_pass,data,string,\"12345678\""));
+    }
+
+    @Test
+    void nvsCsvWithoutBackup() {
+        String csv = FlashPackageService.nvsCsv("lab", "secret12", "", null, "tok", "id", "1.0");
+        assertFalse(csv.contains("wifi2_"));
+    }
+
+    @Test
+    void backupNetworkHasTheSameLimits() {
+        assertFalse(validator.validate(new GenerateFlashPackageRequest("dev", "lab", "p", null, null,
+            "s".repeat(33), null)).isEmpty());
+        assertFalse(validator.validate(new GenerateFlashPackageRequest("dev", "lab", "p", null, null,
+            "a\nb", null)).isEmpty());
+        assertTrue(validator.validate(new GenerateFlashPackageRequest("dev", "lab", "p", null, null,
+            "spare", "12345678")).isEmpty());
     }
 }

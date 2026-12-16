@@ -100,6 +100,13 @@ public class Device implements AccessFingerprinted {
     @Column(name = "hardware_model", length = 64)
     private String hardwareModel;
 
+    // Wi-Fi network names the device stores (passwords never reach the platform)
+    @Column(name = "wifi_ssid", length = 32)
+    private String wifiSsid;
+
+    @Column(name = "backup_ssid", length = 32)
+    private String backupSsid;
+
     // Sub UUID of the operator who generated the flash package that provisioned this device. 
     @Column(name = "issued_by_actor_id", length = 36)
     private String issuedByActorId;
@@ -173,6 +180,18 @@ public class Device implements AccessFingerprinted {
 
     public void commandFinished() {
         this.status = DeviceStatus.ACTIVE;
+    }
+
+    // WIFI_SET done: the device keeps this network as its backup
+    public void wifiBackupSet(String ssid) {
+        this.backupSsid = ssid;
+    }
+
+    // WIFI_SWITCH done: the backup became the primary and the old primary the backup
+    public void wifiSwitched() {
+        String previous = this.wifiSsid;
+        this.wifiSsid = this.backupSsid;
+        this.backupSsid = previous;
     }
 
     // The update did not happen: the device keeps running what it had

@@ -49,7 +49,7 @@ class LinuxInstallPackageTest {
         Build.hardwareProfiles());
 
     private final GenerateFlashPackageRequest request =
-        new GenerateFlashPackageRequest("gateway-1", null, null, null, "LINUX_ARM64");
+        new GenerateFlashPackageRequest("gateway-1", null, null, null, "LINUX_ARM64", null, null);
     private ProvisioningToken token;
 
     @BeforeEach
@@ -160,6 +160,15 @@ class LinuxInstallPackageTest {
             "LINUX_ARM64")).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> service.generatePackage(request));
+        verify(provisioning, never()).registerDevice(any());
+    }
+
+    @Test
+    void aBackupNetworkIsRefusedOutsideEspIdf() {
+        GenerateFlashPackageRequest withBackup =
+            new GenerateFlashPackageRequest("gateway-1", null, null, null, "LINUX_ARM64", "spare", "12345678");
+
+        assertThrows(IllegalArgumentException.class, () -> service.generatePackage(withBackup));
         verify(provisioning, never()).registerDevice(any());
     }
 }

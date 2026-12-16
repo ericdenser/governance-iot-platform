@@ -178,7 +178,8 @@ public class MqttAgent {
             msg.setQos(qos);
             msg.setRetained(retained);
             client.publish(topic, msg);
-            log.info("Publicado em [{}]: {}", topic, payload);
+            // never the payload: commands can carry a Wi-Fi password
+            log.info("Publicado em [{}] ({} bytes)", topic, payload.length());
         } catch (MqttException e) {
             log.error("Falha ao publicar em [{}]: {}", topic, e.getMessage());
             throw new RuntimeException("Falha MQTT publish", e);

@@ -32,6 +32,8 @@ public enum DeviceError {
     WIFI_CREDENTIALS_MISSING,
     FIRMWARE_VERSION_MISSING,
     FIRMWARE_ROLLBACK_FAILED,
+    WIFI_SWITCH_FAILED,
+    WIFI_ON_BACKUP,
     UNKNOWN;
 
     public static DeviceError fromCode(String code) {

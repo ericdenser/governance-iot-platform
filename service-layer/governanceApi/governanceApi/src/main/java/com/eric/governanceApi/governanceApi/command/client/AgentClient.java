@@ -52,7 +52,8 @@ public class AgentClient {
             "targetDevices", targetDevices
         );
 
-        log.info("Enviando payload {} para os devices {}", payload, targetDevices);
+        // never the payload: WIFI_SET carries a Wi-Fi password
+        log.info("Enviando {} para os devices {}", command, targetDevices);
 
         try {
             AgentBroadcastResultDTO response = restClient.post()

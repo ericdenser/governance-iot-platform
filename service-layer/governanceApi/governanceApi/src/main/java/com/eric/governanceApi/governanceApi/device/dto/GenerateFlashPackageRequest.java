@@ -27,7 +27,15 @@ public record GenerateFlashPackageRequest(
 
     // null = ESP32_S3
     @Nullable
-    String chip
+    String chip,
+
+    // Optional backup network, kept by ESP-IDF boards only
+    @Nullable @Size(max = 32)
+    @Pattern(regexp = NO_CONTROL_CHARS, message = "wifiSsid2 não pode ter quebra de linha nem caracteres de controle")
+    String wifiSsid2,
+    @Nullable @Size(max = 64)
+    @Pattern(regexp = NO_CONTROL_CHARS, message = "wifiPass2 não pode ter quebra de linha nem caracteres de controle")
+    String wifiPass2
 ) {
     static final String NO_CONTROL_CHARS = "^[^\\p{Cntrl}]*$";
 }

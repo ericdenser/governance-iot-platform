@@ -2,6 +2,10 @@ package com.eric.governanceApi.governanceApi.event.handler;
 
 import java.util.Optional;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.springframework.stereotype.Component;
 
 import com.eric.governanceApi.governanceApi.command.domain.DeviceCommands;
@@ -24,6 +28,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 public class DeviceCommandHandler implements DeviceEventHandler{
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final Devices devices;
     private final EventRegistryRepository eventRegistryRepository;
     private final FirmwareVersions firmwareVersions;
@@ -82,6 +88,12 @@ public class DeviceCommandHandler implements DeviceEventHandler{
         CommandRecord record = pendingCommand.get();
         record.complete(event.timestamp());
         device.commandFinished();
+
+        if (record.getCommandType() == DeviceCommands.WIFI_SET) {
+            device.wifiBackupSet(ssidOf(record.getPayload()));
+        } else if (record.getCommandType() == DeviceCommands.WIFI_SWITCH) {
+            device.wifiSwitched();
+        }
     
 
 
@@ -128,5 +140,17 @@ public class DeviceCommandHandler implements DeviceEventHandler{
 
         log.info("Device de ID {} executou o comando {} com sucesso.", event.deviceId(), record.getCommandType().toString());
 
+    }
+
+    // SSID kept in the masked WIFI_SET payload ({"ssid":...,"password":"***"})
+    private static String ssidOf(String payload) {
+        if (payload == null) return null;
+        try {
+            JsonNode ssid = JSON.readTree(payload).get("ssid");
+            return ssid != null && ssid.isTextual() ? ssid.asText() : null;
+        } catch (JsonProcessingException e) {
+            log.warn("Payload do WIFI_SET ilegível: {}", e.getMessage());
+            return null;
+        }
     }
 }

@@ -38,7 +38,9 @@ public record DeviceDetailDTO(
     Double rssi,
     Instant rssiTs,
     Double tempC,
-    Instant tempTs
+    Instant tempTs,
+    String wifiSsid,
+    String backupSsid
 ) {
     public static DeviceDetailDTO from(Device device, LiveState liveState) {
         FirmwareVersion v = device.getFirmwareVersion();
@@ -66,7 +68,9 @@ public record DeviceDetailDTO(
             liveState.rssi(),
             liveState.rssiTs(),
             liveState.tempC(),
-            liveState.tempTs()
+            liveState.tempTs(),
+            device.getWifiSsid(),
+            device.getBackupSsid()
         );
     }
 

@@ -226,4 +226,16 @@ class ProvisioningFlowTest extends FlowTest {
 
         assertThrows(ConflictException.class, () -> provisioning.discardPending(activated.getDevice().getDeviceId()));
     }
+
+    @Test
+    void thePackageNetworksAreKeptOnTheDevice() {
+        Device device = device("new", DeviceStatus.PENDING, "ESP32_S3", null);
+
+        provisioning.rememberNetworks(device.getDeviceId(), "lab", "spare");
+        sync();
+
+        Device stored = devices.findByDeviceId(device.getDeviceId()).orElseThrow();
+        assertEquals("lab", stored.getWifiSsid());
+        assertEquals("spare", stored.getBackupSsid());
+    }
 }

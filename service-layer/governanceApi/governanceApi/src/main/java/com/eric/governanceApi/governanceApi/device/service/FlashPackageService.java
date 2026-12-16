@@ -93,6 +93,11 @@ public class FlashPackageService {
                 throw new IllegalArgumentException("ESP8266 não tem captive portal: informe o WiFi.");
             }
 
+            boolean hasBackup = request.wifiSsid2() != null && !request.wifiSsid2().isBlank();
+            if (hasBackup && hardware.getFamily() != HardwareFamily.ESP_IDF) {
+                throw new IllegalArgumentException(hardware.getLabel() + " não guarda uma rede Wi-Fi reserva.");
+            }
+
             if (hardware.isLinux()) requireLinuxEndpoints();
 
             FirmwareVersion firmware = resolveProvisioningFirmware(chip);
@@ -103,6 +108,9 @@ public class FlashPackageService {
                     new RegisterDeviceRequest(request.deviceName(), request.groupId(), chip)
             );
             String deviceId = token.getDevice().getDeviceId();
+            if (request.wifiSsid() != null && !request.wifiSsid().isBlank()) {
+                provisioningService.rememberNetworks(deviceId, request.wifiSsid(), hasBackup ? request.wifiSsid2() : null);
+            }
 
             log.info("Generating {} flash package for device '{}', token={}", chip, request.deviceName(), token.getToken());
 
@@ -420,20 +428,29 @@ public class FlashPackageService {
 
 
     private void writeCsv(Path csvPath, GenerateFlashPackageRequest request, String token, String deviceId, String firmwareVersion) throws IOException {
-        Files.writeString(csvPath, nvsCsv(request.wifiSsid(), request.wifiPass(), token, deviceId, firmwareVersion));
+        Files.writeString(csvPath, nvsCsv(request.wifiSsid(), request.wifiPass(), request.wifiSsid2(), request.wifiPass2(), token, deviceId, firmwareVersion));
     }
 
-    static String nvsCsv(String wifiSsid, String wifiPass, String token, String deviceId, String firmwareVersion) {
+    static String nvsCsv(String wifiSsid, String wifiPass, String backupSsid, String backupPass,
+                         String token, String deviceId, String firmwareVersion) {
         return """
                 key,type,encoding,value
                 crypto_store,namespace,,
                 wifi_ssid,data,string,%s
                 wifi_pass,data,string,%s
-                prov_token,data,string,%s
+                %sprov_token,data,string,%s
                 device_id,data,string,%s
                 main_store,namespace,,
                 fw_version,data,string,%s
-                """.formatted(csvField(wifiSsid), csvField(wifiPass), token, deviceId, firmwareVersion);
+                """.formatted(csvField(wifiSsid), csvField(wifiPass), backupLines(backupSsid, backupPass),
+                              token, deviceId, firmwareVersion);
+    }
+
+    // Backup network lines, only when one was given
+    private static String backupLines(String backupSsid, String backupPass) {
+        if (backupSsid == null || backupSsid.isBlank()) return "";
+        return "wifi2_ssid,data,string," + csvField(backupSsid) + "\n"
+             + "wifi2_pass,data,string," + csvField(backupPass) + "\n";
     }
 
     // Quoted CSV field (nvs_partition_gen reads it with Python's csv): commas and quotes stay inside the value

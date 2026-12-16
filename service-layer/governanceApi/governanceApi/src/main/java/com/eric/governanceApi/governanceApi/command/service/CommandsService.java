@@ -30,12 +30,18 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 @Slf4j
 public class CommandsService {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
 
     private final Devices devices;
@@ -72,7 +78,7 @@ public class CommandsService {
             case UPDATE           -> updateDeployment.deploy(
                                         authorized.params().get("versionId").toString(),
                                         authorized.targetDevices());
-            case REBOOT, DEEP_SLEEP, FIRMWARE_ROLLBACK -> handleSimpleCommand(authorized);
+            case REBOOT, DEEP_SLEEP, FIRMWARE_ROLLBACK, WIFI_SET, WIFI_SWITCH -> handleSimpleCommand(authorized);
         };
     }
 
@@ -103,8 +109,9 @@ public class CommandsService {
         List<String> notFound   = new ArrayList<>();
         Map<String, CommandRecord> pendingByDeviceId = new HashMap<>();
 
-        String payloadStr = (request.params() != null && !request.params().isEmpty())
-                ? request.params().toString() : null;
+        // validated before anything is stored; only the masked form reaches the database
+        Map<String, Object> payload = buildPayload(request.command(), request.params());
+        String payloadStr = storedPayload(request.command(), request.params());
 
         CommandBatch batch = new CommandBatch();
         batch.setCommandType(request.command());
@@ -165,7 +172,6 @@ public class CommandsService {
             log.info("Nenhum device ativo");
             result = new CommandResultResponseDTO(request.command().name(), List.of(), List.of(), skipped);
         } else {
-            Map<String, Object> payload = buildPayload(request.command(), request.params());
             AgentBroadcastResultDTO agentResult = agentClient.broadcastCommands(request.command(), payload, activeDevs);
             for (String devId : agentResult.failed()) {
                 CommandRecord record = pendingByDeviceId.get(devId);
@@ -194,9 +200,7 @@ public class CommandsService {
     private void addSkippedRecord(Device device, CommandBatch batch, CommandRequest request, String reason) {
         CommandRecord record = new CommandRecord();
         record.setCommandType(request.command());
-        if (request.params() != null && !request.params().isEmpty()) {
-            record.setPayload(request.params().toString());
-        }
+        record.setPayload(storedPayload(request.command(), request.params()));
         record.setBatch(batch);
         record.setStatus(CommandStatus.SKIPPED);
         record.setCompletedAt(Instant.now());
@@ -254,6 +258,7 @@ public class CommandsService {
                 }
                 payload.put("delay_ms", delayMs);
             }
+            case WIFI_SWITCH -> { }
             case DEEP_SLEEP -> {
                 if (params == null || !params.containsKey("duration_s")) {
                     throw new IllegalArgumentException("DEEP_SLEEP exige 'duration_s' em params.");
@@ -264,8 +269,46 @@ public class CommandsService {
                 }
                 payload.put("duration_s", durationS);
             }
+            case WIFI_SET -> {
+                String ssid = wifiField(params, "ssid");
+                String password = wifiField(params, "password");
+                int ssidBytes = ssid.getBytes(StandardCharsets.UTF_8).length;
+                if (ssidBytes < 1 || ssidBytes > 32) {
+                    throw new IllegalArgumentException("ssid deve ter de 1 a 32 bytes.");
+                }
+                if (!password.isEmpty() && (password.length() < 8 || password.length() > 63)) {
+                    throw new IllegalArgumentException("password deve ser vazia (rede aberta) ou ter de 8 a 63 caracteres.");
+                }
+                payload.put("ssid", ssid);
+                payload.put("password", password);
+            }
             default -> {}
         }
         return payload;
+    }
+
+    private static String wifiField(Map<String, Object> params, String name) {
+        Object value = params == null ? null : params.get(name);
+        if (!(value instanceof String text)) {
+            throw new IllegalArgumentException("WIFI_SET exige '" + name + "' (texto) em params.");
+        }
+        if (text.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException(name + " não pode ter quebra de linha nem caracteres de controle.");
+        }
+        return text;
+    }
+
+    // What the batch and the records keep: the Wi-Fi password never leaves the request
+    static String storedPayload(DeviceCommands command, Map<String, Object> params) {
+        if (params == null || params.isEmpty()) return null;
+        if (command != DeviceCommands.WIFI_SET) return params.toString();
+        Map<String, Object> masked = new LinkedHashMap<>();
+        masked.put("ssid", params.get("ssid"));
+        masked.put("password", "***");
+        try {
+            return JSON.writeValueAsString(masked);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Payload do WIFI_SET não serializa", e);
+        }
     }
 }

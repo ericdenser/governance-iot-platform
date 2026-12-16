@@ -64,6 +64,15 @@ public class DeviceProvisioningService {
         this.hardwareProfiles = hardwareProfiles;
     }
 
+    // Network names written into the install package (passwords are not kept)
+    @Transactional
+    public void rememberNetworks(String deviceId, String wifiSsid, String backupSsid) {
+        deviceRepository.findByDeviceId(deviceId).ifPresent(device -> {
+            device.setWifiSsid(wifiSsid);
+            device.setBackupSsid(backupSsid);
+        });
+    }
+
     @Transactional
     public ProvisioningToken registerDevice(RegisterDeviceRequest request) {
         return registerDevice(request, tokenttl);
