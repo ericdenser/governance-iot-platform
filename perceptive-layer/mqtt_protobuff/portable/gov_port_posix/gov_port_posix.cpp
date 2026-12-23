@@ -368,6 +368,48 @@ static bool p_ntp(const char*, uint32_t, void (*)(void)) {
 }
 static bool p_read_temp(float* out) { *out = s_sim.temp_c; return true; }
 
+static std::vector<uint8_t>& tlm_region() {
+    if (s_sim.tlm.size() != s_sim.tlm_size) s_sim.tlm.assign(s_sim.tlm_size, 0xFF);
+    return s_sim.tlm;
+}
+static bool tlm_read(size_t off, void* out, size_t len) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto& r = tlm_region();
+    if (off + len > r.size()) return false;
+    memcpy(out, r.data() + off, len);
+    return true;
+}
+// Like NOR flash: a write only clears bits; after a power cut nothing more is written
+static bool tlm_write(size_t off, const void* data, size_t len) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto& r = tlm_region();
+    if (off + len > r.size()) return false;
+    const uint8_t* d = (const uint8_t*)data;
+    for (size_t i = 0; i < len; i++) {
+        if (s_sim.tlm_cut_after == 0) return false;
+        if (s_sim.tlm_cut_after > 0) s_sim.tlm_cut_after--;
+        r[off + i] &= d[i];
+    }
+    return true;
+}
+static bool tlm_erase(size_t off) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto& r = tlm_region();
+    if (s_sim.tlm_cut_after == 0 || off % 4096 != 0 || off + 4096 > r.size()) return false;
+    memset(r.data() + off, 0xFF, 4096);
+    return true;
+}
+
+const gov_flash_store_t* tlm_store() {
+    static gov_flash_store_t st;
+    st.size = s_sim.tlm_size;
+    st.sector_size = 4096;
+    st.read = tlm_read;
+    st.write = tlm_write;
+    st.erase_sector = tlm_erase;
+    return &st;
+}
+
 const gov_port_t* get() {
     static gov_port_t port;
     port = {};
@@ -392,6 +434,7 @@ const gov_port_t* get() {
     if (s.has_ntp)          port.ntp_sync = p_ntp;
     if (s.has_temp)         port.read_temp_c = p_read_temp;
     if (s.has_psram)        port.alloc_large = p_alloc_large;
+    if (s.has_tlm_store)    port.telemetry_store = tlm_store();
     return &port;
 }
 

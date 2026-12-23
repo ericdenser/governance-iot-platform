@@ -1,8 +1,9 @@
 # Core portátil
 
-Cópia do `governance_core` sem nenhuma dependência de hardware. É o core padrão do
-firmware operacional sempre que esta pasta existe; o original (`../governance_core`)
-continua disponível com `-DGOV_LEGACY_CORE=1` e ainda é o do firmware de provisionamento.
+O core do firmware, sem nenhuma dependência de hardware: o hardware entra pela porta (`gov_port.h`).
+É o core do firmware operacional e dos firmwares de produto (ex.: estação). O core antigo
+(`../governance_core`, só ESP-IDF) foi removido desta branch; a `main` (mTLS) ainda usa a cópia dela.
+O firmware de provisionamento ESP32 não usa core nenhum (código próprio em `main/src`).
 
 | Pasta | O que é |
 |---|---|
@@ -55,18 +56,13 @@ do menuconfig, com os mesmos nomes de opção de antes.
 
 ## Compilar o firmware ESP32 com este core
 
-Os firmwares e os plugins de sensor não mudam: `governance_core_init(&hooks)` e
-`gov_sensor.h` continuam iguais. O `CMakeLists.txt` do firmware operacional usa este
-core quando a pasta existe:
+Os firmwares e os plugins de sensor usam `governance_core_init(&hooks)` e `gov_sensor.h`.
+O `CMakeLists.txt` do firmware operacional inclui `governance_core/`, `gov_port_esp32/` e `../gov_plugins`:
 
 ```bash
 cd FIRM_OPERATIONAL_MQTT_PROTOBUFF
-idf.py build                          # core portátil
-idf.py -DGOV_LEGACY_CORE=1 build      # core legado
+idf.py build
 ```
-
-Ao trocar de core, apague a pasta de build (o CMake guarda os componentes da
-configuração anterior).
 
 ## Testar no PC
 
@@ -74,7 +70,8 @@ configuração anterior).
 IDF_PATH=~/.espressif/v5.5.4/esp-idf sh test/run.sh
 ```
 
-O `IDF_PATH` só é usado para achar o `cJSON.c`.
+O `IDF_PATH` só é usado para achar o `cJSON.c`. Roda o `test_units` (kernel de sensores e buffer na RAM, sem o core
+no ar) e o `test_core` (o core inteiro contra a placa simulada), um cenário por processo.
 
 ## Firmware Linux (Raspberry Pi, PC e similares)
 
@@ -235,7 +232,23 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
   `telemetry_buffer`, as leituras ficam guardadas). O Wi-Fi é tentado de novo a cada ~10 s e o token a cada
   `jwt_retry_s`; quando conecta, roda o `BOOT_AUDIT` (validação do OTA, comandos, troca de Wi-Fi) e envia o que foi
   guardado.
-- **Deep sleep:** uma tentativa por despertar; falhou, dorme até o próximo ciclo (`DEEP_SLEEP`). A leitura desse
-  ciclo ainda se perde: o buffer fica na RAM comum (buffer na flash: P-07).
-- **Boot timeout:** cancelado quando as tasks de operação sobem, exceto numa imagem de OTA ainda não confirmada no
-  broker: essa reinicia no timeout para o bootloader voltar à imagem anterior.
+- **Deep sleep:** uma tentativa de conexão por despertar. Falhou: faz a leitura do ciclo, guarda no buffer na flash
+  (se houver) e dorme até o próximo ciclo (`DEEP_SLEEP`). Sem buffer na flash a leitura se perde.
+- **Boot timeout:** cancelado quando as tasks de operação sobem, também no ciclo de deep sleep, exceto numa imagem de
+  OTA ainda não confirmada no broker: essa reinicia no timeout para o bootloader voltar à imagem anterior.
+
+## Buffer de telemetria
+
+- Ligado por `telemetry_buffer`. Fica na flash quando a porta entrega `telemetry_store` (no ESP32, a partição
+  `gov_tlm`, tipo 0x40, subtipo 0x01, com `GOV_TELEMETRY_BUFFER_FLASH`); senão na RAM (`telemetry_buffer_size`, PSRAM
+  quando há, 30 leituras sem ela).
+- **Flash (`FlashRing`):** slots de 512 B (mensagem até 484 B), 2 MB = 4096 leituras. Sobrevive a reinício, deep
+  sleep e falta de energia. O `magic` do slot é gravado por último: uma queda no meio da gravação perde só aquela
+  leitura. Cheio, apaga o setor mais antigo (8 leituras) e conta como descartadas. O PUBACK zera um byte do slot, sem
+  apagar. Cada setor é apagado uma vez por volta do anel.
+- **Hora:** leitura com relógio válido leva a própria hora. Sem relógio, a hora sai do uptime daquele boot; uma
+  leitura sem hora válida de um boot anterior é descartada no envio (log `sem hora valida`), porque não há como saber
+  quando foi feita.
+- **Ciclo de deep sleep com buffer:** dorme quando a leitura do ciclo e tudo o que estava guardado foram confirmados
+  pelo broker. Se nada for publicado nem confirmado por `deep_sleep_stall_s` (`GOV_DEEP_SLEEP_OPERATIONAL_TIMEOUT_S`,
+  60 s), dorme mesmo assim (`TIMEOUT_SLEEP`); o que sobrou sai no próximo despertar.

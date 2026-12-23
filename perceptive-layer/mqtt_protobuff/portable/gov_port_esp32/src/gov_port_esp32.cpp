@@ -22,6 +22,7 @@
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
 #include "esp_crt_bundle.h"
 #include "mqtt_client.h"
 #include "nvs_flash.h"
@@ -513,6 +514,30 @@ static void* p_retained_ram(size_t bytes) {
     return bytes <= sizeof(s_retained) ? s_retained : nullptr;
 }
 
+// ── telemetry buffer in flash (partition gov_tlm, type 0x40, subtype 0x01) ──
+
+static const esp_partition_t* s_tlm = nullptr;
+static gov_flash_store_t      s_tlm_store;
+
+static bool p_tlm_read(size_t off, void* out, size_t len)          { return esp_partition_read(s_tlm, off, out, len) == ESP_OK; }
+static bool p_tlm_write(size_t off, const void* data, size_t len)  { return esp_partition_write(s_tlm, off, data, len) == ESP_OK; }
+static bool p_tlm_erase(size_t off) { return esp_partition_erase_range(s_tlm, off, s_tlm->erase_size) == ESP_OK; }
+
+static const gov_flash_store_t* find_telemetry_store() {
+#if CONFIG_GOV_TELEMETRY_BUFFER_FLASH
+    s_tlm = esp_partition_find_first((esp_partition_type_t)0x40, (esp_partition_subtype_t)0x01, "gov_tlm");
+    if (s_tlm == nullptr) return nullptr;
+    s_tlm_store.size         = s_tlm->size;
+    s_tlm_store.sector_size  = s_tlm->erase_size;
+    s_tlm_store.read         = p_tlm_read;
+    s_tlm_store.write        = p_tlm_write;
+    s_tlm_store.erase_sector = p_tlm_erase;
+    return &s_tlm_store;
+#else
+    return nullptr;
+#endif
+}
+
 // ── table ───────────────────────────────────────────────────────────────────
 
 #if SOC_TEMP_SENSOR_SUPPORTED
@@ -582,6 +607,7 @@ const gov_port_t* gov_port_esp32(void) {
     port.free_heap = p_free_heap;
     port.largest_free_block = p_largest_free_block;
     port.retained_ram = p_retained_ram;
+    port.telemetry_store = find_telemetry_store();
 #if SOC_TEMP_SENSOR_SUPPORTED
     port.read_temp_c = p_read_temp_c;
 #endif
@@ -610,6 +636,7 @@ void gov_config_from_kconfig(gov_config_t* cfg) {
 #if CONFIG_GOV_FIRMWARE_DEEP_SLEEP
     cfg->deep_sleep_cycle           = true;
     cfg->deep_sleep_wake_interval_s = CONFIG_DEEP_SLEEP_WAKE_INTERVAL_S;
+    cfg->deep_sleep_stall_s         = CONFIG_GOV_DEEP_SLEEP_OPERATIONAL_TIMEOUT_S;
 #endif
 #if CONFIG_GOV_BATTERY_HIBERNATION
     cfg->battery_hibernation        = true;

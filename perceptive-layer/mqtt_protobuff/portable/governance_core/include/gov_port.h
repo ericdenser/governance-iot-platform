@@ -109,6 +109,15 @@ typedef struct {
     bool (*running_slot)(char* label, size_t len);
 } gov_ota_port_t;
 
+// ── Persistent region for the telemetry buffer (a flash partition) ──────────
+typedef struct {
+    size_t size;                  // bytes of the region, a multiple of sector_size
+    size_t sector_size;           // erase unit (4096 on ESP32)
+    bool (*read)(size_t offset, void* out, size_t len);
+    bool (*write)(size_t offset, const void* data, size_t len);   // only clears bits (1 -> 0)
+    bool (*erase_sector)(size_t offset);                           // sets the sector back to 0xFF
+} gov_flash_store_t;
+
 typedef struct gov_port {
     // ══ Required ════════════════════════════════════════════════════════════
 
@@ -180,6 +189,9 @@ typedef struct gov_port {
 
     // On-chip temperature in Celsius, false when unreadable right now. NULL = this hardware has no sensor
     bool   (*read_temp_c)(float* celsius);
+
+    // Telemetry kept here survives restarts, deep sleep and power loss. NULL = the buffer stays in RAM
+    const gov_flash_store_t* telemetry_store;
 } gov_port_t;
 
 #ifdef __cplusplus

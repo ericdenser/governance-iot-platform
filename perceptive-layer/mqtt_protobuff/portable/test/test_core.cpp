@@ -11,6 +11,7 @@
 
 #include "governance_core.h"
 #include "gov_port_posix.h"
+#include "FlashRing.h"
 
 using namespace posix_port;
 
@@ -801,6 +802,196 @@ static void scenario_no_wifi_cycle() {
     CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records a normal cycle sleep");
 }
 
+
+// ── Telemetry buffer in flash ───────────────────────────────────────────────
+
+static FlashRing::Meta timed() { return {0, 1, true}; }
+
+static bool ring_push(FlashRing& r, const std::string& text) {
+    return r.push((const uint8_t*)text.data(), text.size(), timed());
+}
+
+// Oldest unsent record as text, "" when empty; pops it when asked
+static std::string ring_take(FlashRing& r, bool pop = true) {
+    uint8_t buf[FlashRing::MAX_DATA];
+    size_t len = 0;
+    uint32_t seq = 0;
+    FlashRing::Meta m;
+    if (!r.peek(buf, &len, &seq, &m)) return "";
+    if (pop) r.pop(seq);
+    return std::string((const char*)buf, len);
+}
+
+static void scenario_flash_ring_order() {
+    FlashRing r;
+    CHECK(r.attach(tlm_store()), "attaches to a blank region");
+    CHECK(r.capacity() == 128, "64 KB hold 128 readings");
+    for (int i = 0; i < 10; i++) ring_push(r, "m" + std::to_string(i));
+    CHECK(r.count() == 10, "keeps 10");
+    bool order = true;
+    for (int i = 0; i < 10; i++) if (ring_take(r) != "m" + std::to_string(i)) order = false;
+    CHECK(order, "comes out oldest first");
+    CHECK(r.count() == 0 && ring_take(r).empty(), "empty after sending all");
+}
+
+// A reboot (new ring over the same flash) resumes with what was not sent yet
+static void scenario_flash_ring_reboot() {
+    {
+        FlashRing r;
+        r.attach(tlm_store());
+        for (int i = 0; i < 10; i++) ring_push(r, "m" + std::to_string(i));
+        for (int i = 0; i < 3; i++) ring_take(r);
+    }
+    FlashRing r;
+    CHECK(r.attach(tlm_store()), "attaches after the reboot");
+    CHECK(r.count() == 7, "the 7 not sent are still there");
+    CHECK(ring_take(r) == "m3", "resumes at the oldest not sent");
+    ring_push(r, "after");
+    std::string last;
+    for (std::string t = ring_take(r); !t.empty(); t = ring_take(r)) last = t;
+    CHECK(last == "after", "a new reading goes after the kept ones");
+}
+
+// Full: the oldest go, the newest stay, in order
+static void scenario_flash_ring_full() {
+    FlashRing r;
+    r.attach(tlm_store());
+    for (int i = 0; i < 200; i++) ring_push(r, "m" + std::to_string(i));
+    CHECK(r.count() >= 120 && r.count() <= 128, "holds about its capacity");
+    CHECK(r.dropped() + r.count() == 200, "every reading is either kept or counted as dropped");
+    std::string first = ring_take(r, false);
+    int at = atoi(first.c_str() + 1);
+    bool order = true;
+    for (int i = at; i < 200; i++) if (ring_take(r) != "m" + std::to_string(i)) order = false;
+    CHECK(at >= 72 && order, "the newest readings stay, in order");
+}
+
+// Power cut at any point of a write: that reading is lost, the others and the next ones are fine
+static void scenario_flash_ring_power_cut() {
+    bool all_ok = true;
+    for (long cut : {0L, 1L, 20L, 100L, 300L, 424L, 427L}) {
+        sim().tlm.clear();
+        sim().tlm_cut_after = -1;
+        {
+            FlashRing r;
+            r.attach(tlm_store());
+            for (int i = 0; i < 5; i++) ring_push(r, "m" + std::to_string(i));
+            sim().tlm_cut_after = cut;
+            ring_push(r, std::string(400, 'x'));
+        }
+        sim().tlm_cut_after = -1;
+        FlashRing r;
+        r.attach(tlm_store());
+        ring_push(r, "next");
+        std::vector<std::string> got;
+        for (std::string t = ring_take(r); !t.empty(); t = ring_take(r)) got.push_back(t);
+        bool ok = got.size() == 6 && got[0] == "m0" && got[4] == "m4" && got[5] == "next";
+        if (!ok) { printf("    cut after %ld bytes: %zu records\n", cut, got.size()); all_ok = false; }
+    }
+    CHECK(all_ok, "a cut anywhere in a write loses only that reading");
+}
+
+// A slot whose content no longer matches its checksum is skipped
+static void scenario_flash_ring_corrupt() {
+    {
+        FlashRing r;
+        r.attach(tlm_store());
+        for (int i = 0; i < 5; i++) ring_push(r, "m" + std::to_string(i));
+    }
+    sim().tlm[2 * FlashRing::SLOT + FlashRing::HEADER] ^= 0x01;   // flips a bit of m2
+    FlashRing r;
+    r.attach(tlm_store());
+    std::vector<std::string> got;
+    for (std::string t = ring_take(r); !t.empty(); t = ring_take(r)) got.push_back(t);
+    CHECK(got.size() == 4 && got[1] == "m1" && got[2] == "m3", "skips the corrupt reading, keeps the rest");
+    CHECK(r.dropped() == 1, "counts it as dropped");
+}
+
+// Several laps around the region with reboots in between
+static void scenario_flash_ring_laps() {
+    int next = 0, expect = 0;
+    bool order = true;
+    for (int boot = 0; boot < 6; boot++) {
+        FlashRing r;
+        r.attach(tlm_store());
+        for (int i = 0; i < 90; i++) ring_push(r, "m" + std::to_string(next++));
+        for (int i = 0; i < 90; i++) {
+            std::string t = ring_take(r);
+            if (t != "m" + std::to_string(expect++)) order = false;
+        }
+    }
+    CHECK(order, "540 readings over 4 laps and 6 reboots, none lost, in order");
+}
+
+// Readings a previous boot left in flash go out first; one without a valid time from another boot is discarded
+static void scenario_flash_previous_boot() {
+    sim().has_tlm_store = true;
+    {
+        FlashRing r;
+        r.attach(tlm_store());
+        for (int i = 0; i < 5; i++) ring_push(r, "PREV-" + std::to_string(i));
+        std::string untimed = "NOTIME";
+        r.push((const uint8_t*)untimed.data(), untimed.size(), {123, 999, false});
+    }
+    start_buffered();
+    CHECK(wait_for([] { return telemetry_published() >= 8; }, 15000), "publishes");
+    auto sent = telemetry_from(0);
+    bool order = sent.size() >= 5;
+    for (int i = 0; order && i < 5; i++) if (sent[i] != "PREV-" + std::to_string(i)) order = false;
+    CHECK(order, "the kept readings go first, in order");
+    bool untimed = false;
+    for (auto& m : sent) if (m.find("NOTIME") != std::string::npos) untimed = true;
+    CHECK(!untimed, "a reading without a valid time from another boot is not sent");
+    CHECK(logged("sem hora valida"), "and the discard is logged");
+}
+
+static void start_flash_cycle(bool net_up) {
+    provision();
+    sim().has_tlm_store = true;
+    sim().net_up = net_up;
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri            = "mqtt://broker:1883";
+    s_cfg.keycloak_url               = "http://kc:8080";
+    s_cfg.telemetry_interval_ms      = 200;
+    s_cfg.status_interval_ms         = 200;
+    s_cfg.boot_timeout_s             = 3600;
+    s_cfg.telemetry_buffer           = true;
+    s_cfg.deep_sleep_cycle           = true;
+    s_cfg.deep_sleep_wake_interval_s = 777;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+}
+
+static size_t flash_kept() {
+    FlashRing r;
+    r.attach(tlm_store());
+    return r.count();
+}
+
+// Deep sleep cycle with no Wi-Fi: reads once, keeps it in flash and sleeps
+static void scenario_flash_cycle_offline() {
+    start_flash_cycle(false);
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 20000), "sleeps for the configured interval");
+    CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records a normal cycle sleep");
+    CHECK(flash_kept() == 1, "the reading of this cycle is in flash");
+}
+
+// Deep sleep cycle with the platform up: sends the kept readings and this one, then sleeps
+static void scenario_flash_cycle_drain() {
+    sim().has_tlm_store = true;
+    {
+        FlashRing r;
+        r.attach(tlm_store());
+        for (int i = 0; i < 20; i++) ring_push(r, "PREV-" + std::to_string(i));
+    }
+    start_flash_cycle(true);
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 30000), "sleeps for the configured interval");
+    CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records a normal cycle sleep");
+    CHECK(telemetry_published() == 21, "the 20 kept and the reading of this cycle were sent");
+    CHECK(flash_kept() == 0, "nothing left in flash");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -842,6 +1033,15 @@ int main(int argc, char** argv) {
     else if (name == "kc_down_cached_token")     scenario_kc_down_cached_token();
     else if (name == "no_wifi_boot")             scenario_no_wifi_boot();
     else if (name == "no_wifi_cycle")            scenario_no_wifi_cycle();
+    else if (name == "flash_ring_order")         scenario_flash_ring_order();
+    else if (name == "flash_ring_reboot")        scenario_flash_ring_reboot();
+    else if (name == "flash_ring_full")          scenario_flash_ring_full();
+    else if (name == "flash_ring_power_cut")     scenario_flash_ring_power_cut();
+    else if (name == "flash_ring_corrupt")       scenario_flash_ring_corrupt();
+    else if (name == "flash_ring_laps")          scenario_flash_ring_laps();
+    else if (name == "flash_previous_boot")      scenario_flash_previous_boot();
+    else if (name == "flash_cycle_offline")      scenario_flash_cycle_offline();
+    else if (name == "flash_cycle_drain")        scenario_flash_cycle_drain();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

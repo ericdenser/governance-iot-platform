@@ -60,21 +60,29 @@ menu "Governance IoT"
     config GOV_TELEMETRY_BUFFER
         bool "Guardar telemetria quando a conexao cair (buffer circular)"
         default n
-        depends on !GOV_FIRMWARE_DEEP_SLEEP
         help
             As leituras continuam sendo coletadas durante quedas de rede/MQTT,
             com a hora da coleta, e sao enviadas em ordem quando a conexao volta
-            (QoS 1, sai do buffer so com a confirmacao do broker). Fica na PSRAM
-            quando ela existe e se perde se o ESP reiniciar.
+            (QoS 1, sai do buffer so com a confirmacao do broker). Na flash quando
+            a tabela tem a particao gov_tlm (sobrevive a reinicio, deep sleep e
+            falta de energia); senao na PSRAM, e se perde se o ESP reiniciar ou dormir.
+
+    config GOV_TELEMETRY_BUFFER_FLASH
+        bool "Usar a particao gov_tlm (tipo 0x40, subtipo 0x01) quando existir"
+        default y
+        depends on GOV_TELEMETRY_BUFFER
+        help
+            512 bytes por leitura: 2 MB guardam 4096. Cheio, a mais antiga e
+            descartada. Sem a particao o buffer fica na RAM.
 
     config GOV_TELEMETRY_BUFFER_SIZE
-        int "Leituras guardadas (com telemetria a cada 10 s, 360 = 1 hora)"
+        int "Leituras guardadas na RAM (com telemetria a cada 10 s, 360 = 1 hora)"
         default 360
         range 10 20000
         depends on GOV_TELEMETRY_BUFFER
         help
-            Cada leitura ocupa ~520 bytes. Cheio, a mais antiga e descartada.
-            Sem PSRAM o buffer cai para 30 leituras.
+            So vale para o buffer na RAM (sem gov_tlm). Cada leitura ocupa ~520 bytes.
+            Cheio, a mais antiga e descartada. Sem PSRAM o buffer cai para 30 leituras.
 
     config GOV_STATUS_INTERVAL_MS
         int "Status publish interval (ms)"
@@ -114,15 +122,14 @@ menu "Governance IoT"
             devices recebem o comando no mesmo instante. 0 desativa o jitter.
             
      config GOV_DEEP_SLEEP_OPERATIONAL_TIMEOUT_S
-            int "Timeout no OPERATIONAL antes de dormir sem publicar (s)"
+            int "Deep sleep: tempo acordado sem progresso antes de dormir (s)"
             range 15 600
             default 60
             help
-                Se em N segundos no OPERATIONAL nao conseguir publicar telemetria
-                E status (ex: MQTT desconectado, WiFi caindo), dorme mesmo assim
-                pra nao drenar bateria acordado infinitamente. Proximo wake tenta
-                de novo. 60s cobre reconnect WiFi + fetch JWT + connect MQTT +
-                buffer de retry.
+                No ciclo de deep sleep, depois que as tasks de operacao sobem: se em
+                N segundos nada for publicado nem confirmado pelo broker, dorme mesmo
+                assim pra nao drenar a bateria. Esvaziar o buffer conta como progresso,
+                entao nao e cortado. Antes das tasks subirem vale o GOV_BOOT_TIMEOUT_S.
                 
     menuconfig GOV_BATTERY_HIBERNATION
         bool "Hibernar em bateria critica"
@@ -167,14 +174,17 @@ menu "Governance IoT"
         range 60 1800
         default 120
         help
-            Se o firmware nao chegar em OPERATIONAL em N segundos apos boot,
-            forca esp_restart(). Recupera de estados intermediarios travados
-            (JWT sem resposta, MQTT em WAITING_CONNECT eterno, etc).
+            Se as tasks de operacao nao subirem em N segundos apos o boot,
+            forca esp_restart() (no ciclo de deep sleep, dorme). Sem Wi-Fi ou
+            com a plataforma fora o device segue offline e as tasks sobem, entao
+            isto pega so boots realmente travados.
             Independente do task watchdog do FreeRTOS — este pega loops
             logicos onde tasks yieldam mas nunca progridem.
-            Ao chegar em OPERATIONAL o timeout e cancelado (dali em diante o
-            task watchdog vigia todas as tasks do core). Com o ciclo de deep
-            sleep ligado ele continua valendo e limita o tempo acordado.
+            Com as tasks no ar o timeout e cancelado (dali em diante o task
+            watchdog vigia as tasks do core; no ciclo de deep sleep vale o
+            GOV_DEEP_SLEEP_OPERATIONAL_TIMEOUT_S). Excecao: uma imagem de OTA
+            ainda nao confirmada no broker reinicia no timeout, para o
+            bootloader voltar a imagem anterior.
 
     menuconfig GOV_FIRMWARE_DEEP_SLEEP
         bool "Enable deep sleep"

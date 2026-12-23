@@ -30,6 +30,7 @@ typedef struct {
 
     bool     deep_sleep_cycle;             // publish once, then sleep (needs port->deep_sleep)
     uint32_t deep_sleep_wake_interval_s;
+    uint32_t deep_sleep_stall_s;           // awake in the cycle this long with nothing sent: sleep anyway
 
     bool     battery_hibernation;          // needs hooks.get_battery_mv and port->deep_sleep
     uint32_t battery_critical_mv;

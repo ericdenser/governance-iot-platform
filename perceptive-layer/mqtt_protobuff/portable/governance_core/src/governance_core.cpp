@@ -60,6 +60,10 @@ static gov_config_t       s_config = {};
 static bool               telemetryPublished = false;
 static std::atomic<bool>  s_tasks_started{false};   // sensors discovered and operational tasks running
 static bool               s_net_failed = false;      // the last network attempt failed (primary and backup)
+// Deep sleep cycle
+static volatile bool      s_cycle_reading = false;   // this wake's reading went to the buffer
+static volatile bool      s_offline = false;         // no network or platform this wake
+static volatile int64_t   s_last_progress_us = 0;    // last publish or buffered reading confirmed
 static bool               statusPublished = false;
 
 // Deep sleep cycle and battery hibernation need the port to be able to sleep
@@ -343,7 +347,7 @@ static void telemetry_task(void* /*pvParameters*/) {
             continue;
         }
 
-        if (sleep_cycle() && telemetryPublished) { gov::sleep_ms(5000); continue; }
+        if (sleep_cycle() && (telemetryPublished || s_cycle_reading)) { gov::sleep_ms(5000); continue; }
 
         // big buffers stay off the stack (single instance task): a log on top of them overflowed 4 KB
         static sensor_reading_t readings[GOVERNANCE_MAX_READINGS];
@@ -416,6 +420,7 @@ static void telemetry_task(void* /*pvParameters*/) {
             msg.payload_len = os.bytes_written;
             if (CFG.telemetry_buffer) {
                 TelemetryBuffer::push(msg.payload, msg.payload_len, taken_us, taken_ms != 0);
+                if (sleep_cycle()) s_cycle_reading = true;
                 if (!MqttManager::isConnected()) {
                     SLOG_W("MQTT fora: leitura guardada (%u no buffer)", (unsigned)TelemetryBuffer::count());
                 }
@@ -480,25 +485,53 @@ static void status_task(void* /*pvParameters*/) {
     }
 }
 
+// Deep sleep cycle: sleeps once this wake's work is done, or kept (offline), or stuck
+static void end_cycle_if_done() {
+    // with the buffer, the reading goes through it: done when it is empty
+    bool sent_all = CFG.telemetry_buffer
+        ? s_cycle_reading && statusPublished && TelemetryBuffer::count() == 0
+        : telemetryPublished && statusPublished;
+    if (sent_all) {
+        SLOG_I("Ciclo completo (telemetria e status enviados) — dormindo por %us",
+               (unsigned)CFG.deep_sleep_wake_interval_s);
+        gov::sleep_ms(5000);
+        enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
+    }
+    // a reading kept only in RAM would not survive the sleep: no point waiting for it
+    if (s_offline && (s_cycle_reading || !TelemetryBuffer::persistent())) {
+        SLOG_W("Sem conexao: %s — dormindo por %us",
+               s_cycle_reading && TelemetryBuffer::persistent() ? "leitura guardada na flash" : "leitura perdida",
+               (unsigned)CFG.deep_sleep_wake_interval_s);
+        enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
+    }
+    if (gov::now_us() - s_last_progress_us > (int64_t)CFG.deep_sleep_stall_s * 1000000) {
+        SLOG_W("Ciclo sem progresso ha %us — dormindo", (unsigned)CFG.deep_sleep_stall_s);
+        enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_TIMEOUT);
+    }
+}
+
 static void mqtt_publisher_task(void* /*pvParameters*/) {
     static MqttMessage msg;
     WatchdogManager::addToCurrentTask();
+    s_last_progress_us = gov::now_us();
+    size_t kept = TelemetryBuffer::count();
     while (true) {
         WatchdogManager::reset();
         bool received = g_mqttQueue.receive(&msg, 1000);
 
         if (received && AppState::is(DeviceState::OPERATIONAL) && MqttManager::isConnected()) {
             MqttManager::publish(msg.payload, msg.payload_len, msg.topic);
+            s_last_progress_us = gov::now_us();
 
             if (strncmp(msg.topic, "telemetry/", 10) == 0) telemetryPublished = true;
             else if (strncmp(msg.topic, "status/", 7) == 0) statusPublished = true;
         }
 
-        if (sleep_cycle() && telemetryPublished && statusPublished) {
-            SLOG_I("Ciclo completo (tele+status publicados) — dormindo por %us",
-                   (unsigned)CFG.deep_sleep_wake_interval_s);
-            gov::sleep_ms(5000);
-            enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
+        if (sleep_cycle()) {
+            size_t now_kept = TelemetryBuffer::count();
+            if (now_kept < kept) s_last_progress_us = gov::now_us();
+            kept = now_kept;
+            end_cycle_if_done();
         }
     }
 }
@@ -967,13 +1000,13 @@ static bool update_unconfirmed() {
     return !valid_firmware && ota != nullptr && ota->pending_verify != nullptr && ota->pending_verify();
 }
 
-// Restarts (or sleeps, in a deep sleep cycle) a device still running after the boot timeout
-// Restarts a device stuck before OPERATIONAL. A plugged-in device that got there is left alone (the task
-// watchdog covers hangs from then on); in the deep sleep cycle it still bounds how long the device stays awake.
+// Restarts (or sleeps, in a deep sleep cycle) a device whose operational tasks never started
+// (or an unconfirmed update); from then on the task watchdog and, in the cycle, end_cycle_if_done take over.
 static void boot_timeout_task(void* /*pv*/) {
     for (uint32_t waited_s = 1; waited_s <= CFG.boot_timeout_s; waited_s++) {
         gov::sleep_ms(1000);
-        if (!sleep_cycle() && s_tasks_started && !update_unconfirmed()) {
+        // the deep sleep cycle bounds its OPERATIONAL time itself (end_cycle_if_done)
+        if (s_tasks_started && !update_unconfirmed()) {
             GLOGI(TAG, "OPERATIONAL em %us: boot timeout cancelado.", (unsigned)waited_s);
             return;
         }
@@ -1092,13 +1125,18 @@ static std::string json_escape(const std::string& in) {
 }
 
 // No network or platform: a sleep cycle sleeps until the next wake, otherwise the device runs without them
+// In a sleep cycle the publisher sleeps once this wake's reading is kept
 static void go_offline(const char* why) {
-    if (sleep_cycle()) {
-        SLOG_W("%s: dormindo ate o proximo ciclo", why);
-        enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
+    if (!s_offline) {
+        s_offline = true;
+        if (sleep_cycle()) SLOG_W("%s: lendo os sensores e dormindo ate o proximo ciclo", why);
+        else               SLOG_W("%s: seguindo sem conexao, com nova tentativa periodica", why);
     }
-    SLOG_W("%s: seguindo sem conexao, com nova tentativa periodica", why);
-    AppState::transition(DeviceState::SENSORS_INIT, {TAG, "go_offline"});
+    if (!s_tasks_started) {
+        AppState::transition(DeviceState::SENSORS_INIT, {TAG, "go_offline"});
+        return;
+    }
+    gov::sleep_ms(500);
 }
 
 // Waits for the first broker connection; gives up as soon as the platform is known to be away
@@ -1229,6 +1267,7 @@ void gov_config_defaults(gov_config_t* cfg) {
     cfg->ntp_server                 = "pool.ntp.org";
     cfg->deep_sleep_cycle           = false;
     cfg->deep_sleep_wake_interval_s = 300;
+    cfg->deep_sleep_stall_s         = 60;
     cfg->battery_hibernation        = false;
     cfg->battery_critical_mv        = 3200;
     cfg->battery_hysteresis_mv      = 400;

@@ -49,12 +49,21 @@ struct Sim {
     std::vector<std::string> sync_created_by;        // thread that created each mutex/semaphore
     bool clock_valid = true;                         // false: the wall clock reads 1970 + uptime, like a board never set
     bool ntp_ok = true;                              // NTP answers (and sets the clock)
+
+    // Flash region for the telemetry buffer; it outlives a simulated reboot (a new FlashRing over it)
+    bool has_tlm_store = false;
+    std::vector<uint8_t> tlm;                        // sized on first use, erased = 0xFF
+    size_t tlm_size = 64 * 1024;
+    long   tlm_cut_after = -1;                       // power cut: bytes still written before every write fails
 };
 
 // Monotonic clock the simulated watchdog uses
 int64_t now_us();
 
 Sim& sim();
+
+// The simulated flash region, as the core sees it
+const gov_flash_store_t* tlm_store();
 void reset_sim();
 const gov_port_t* get();
 
