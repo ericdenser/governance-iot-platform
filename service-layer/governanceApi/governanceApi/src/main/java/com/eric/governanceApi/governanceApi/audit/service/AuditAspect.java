@@ -5,6 +5,8 @@ import com.eric.governanceApi.governanceApi.audit.Auditable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -15,7 +17,10 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +32,8 @@ import lombok.extern.slf4j.Slf4j;
 public class AuditAspect {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final Pattern SECRET_FIELD = Pattern.compile("pass|secret|token", Pattern.CASE_INSENSITIVE);
 
     private final AuditService auditService;
 
@@ -93,10 +100,23 @@ public class AuditAspect {
                     serializable.add(arg);
                 }
             }
-            return MAPPER.writeValueAsString(serializable);
+            return MAPPER.writeValueAsString(masked(MAPPER.valueToTree(serializable)));
         } catch (Exception e) {
             log.warn("Nao foi possivel serializar args para audit: {}", e.getMessage());
             return null;
         }
+    }
+
+    // Passwords, secrets and tokens are never stored in the audit log
+    private static JsonNode masked(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            for (Map.Entry<String, JsonNode> field : object.properties()) {
+                if (!field.getValue().isNull() && SECRET_FIELD.matcher(field.getKey()).find()) field.setValue(TextNode.valueOf("***"));
+                else masked(field.getValue());
+            }
+        } else {
+            node.forEach(AuditAspect::masked);
+        }
+        return node;
     }
 }

@@ -29,7 +29,13 @@ class AuditAspectTest {
         }
     }
 
+    public record Package(String deviceName, String wifiPass, String wifiPass2) {}
+
     public static class Creator {
+        @Auditable(action = AuditAction.FLASH_PACKAGE_GENERATED, targetType = "DEVICE")
+        public void generate(Package request) {
+        }
+
         @Auditable(action = AuditAction.DATA_CLIENT_CREATED, targetType = "DATA_CLIENT", targetIdFromResult = true)
         public Created create(String name) {
             return new Created("data-" + name);
@@ -41,19 +47,32 @@ class AuditAspectTest {
         SecurityContextHolder.clearContext();
     }
 
-    @Test
-    void createdResourceIsTheTarget() {
+    private static Creator audited(AuditService audit) {
         Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject("admin-1").claim("preferred_username", "admin")
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(60)).build();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt, List.of()));
-        AuditService audit = mock(AuditService.class);
         AspectJProxyFactory factory = new AspectJProxyFactory(new Creator());
         factory.addAspect(new AuditAspect(audit));
-        Creator proxy = factory.getProxy();
+        return factory.getProxy();
+    }
 
-        proxy.create("x");
+    @Test
+    void createdResourceIsTheTarget() {
+        AuditService audit = mock(AuditService.class);
+
+        audited(audit).create("x");
 
         verify(audit).record(eq("admin-1"), eq("admin"), eq(AuditAction.DATA_CLIENT_CREATED), eq("DATA_CLIENT"),
                 eq("data-x"), any(), anyBoolean(), any());
+    }
+
+    @Test
+    void passwordsNeverReachTheAuditLog() {
+        AuditService audit = mock(AuditService.class);
+
+        audited(audit).generate(new Package("dev", "first-password", null));
+
+        verify(audit).record(any(), any(), eq(AuditAction.FLASH_PACKAGE_GENERATED), any(), any(),
+                eq("[{\"deviceName\":\"dev\",\"wifiPass\":\"***\",\"wifiPass2\":null}]"), anyBoolean(), any());
     }
 }
