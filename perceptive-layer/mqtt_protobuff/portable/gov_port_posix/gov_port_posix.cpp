@@ -316,8 +316,19 @@ static bool p_http(const gov_http_request_t* req, gov_http_body_cb_t on_body, vo
 }
 
 static bool ota_download(const char* url, const gov_ota_progress_t* progress, char* err, size_t err_len) {
+    int ms;
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        ms = s_sim.ota_download_ms;
+        if (++s_sim.ota_running > s_sim.ota_max_parallel) s_sim.ota_max_parallel = s_sim.ota_running;
+    }
     if (progress && progress->on_begin) progress->on_begin();
+    for (int waited = 0; waited < ms; waited += 100) {
+        usleep(100000);
+        if (progress && progress->on_progress) progress->on_progress();
+    }
     if (progress && progress->on_progress) progress->on_progress();
+    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.ota_running--; }
     if (strstr(url, "broken") != nullptr) { snprintf(err, err_len, "Error: Download incomplete"); return false; }
     std::lock_guard<std::recursive_mutex> g(s_lock);
     s_sim.ota_downloaded_url = url;

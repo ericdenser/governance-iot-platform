@@ -58,8 +58,8 @@ bool OtaManager::verify_and_update(const std::string& newVersion, std::string &u
 
     if (newVersion.empty() || newVersionSHA.empty()) {
         msgOut = "Firmware enviado nao possui versao ou nao possui sha reportado.";
-        GLOGI(TAG, "%s", msgOut.c_str());
-        return true;
+        GLOGE(TAG, "%s", msgOut.c_str());
+        return false;
     }
 
     msgOut = "Atualizacao encontrada! Baixando v" + newVersion;

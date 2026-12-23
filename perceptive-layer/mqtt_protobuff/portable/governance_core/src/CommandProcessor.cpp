@@ -48,6 +48,9 @@ static CommandType getCommandType(std::string cmd) {
 }
 
 
+// One update at a time; the device state is no guard (an error or a reconnect changes it mid-download)
+static std::atomic<bool> s_ota_running{false};
+
 static void ota_task_routine(void* pvParameters) {
 
     OtaTaskParams* params = (OtaTaskParams*)pvParameters;
@@ -82,6 +85,7 @@ static void ota_task_routine(void* pvParameters) {
     }
 
     delete params;
+    s_ota_running = false;
 }
 
 static void reboot_task(void* pv) {
@@ -237,12 +241,18 @@ bool CommandProcessor::manage(const std::string& payload) {
                 break;
             }
 
+            if (newVersion->valuestring[0] == '\0' || newVersionSHA->valuestring[0] == '\0') {
+                GLOGE(TAG, "'version' or 'versionSHA' is empty.");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Empty 'version' or 'versionSHA'", {TAG, "manage"});
+                break;
+            }
+
             if (!OtaManager::available()) {
                 refuse_unsupported(finalCommand);
                 break;
             }
 
-            if (AppState::is(DeviceState::OTA_FOUND) || AppState::is(DeviceState::OTA_DOWNLOADING)) {
+            if (s_ota_running.exchange(true)) {
                 GLOGW(TAG, "OTA already in progress, ignoring duplicate command.");
                 success = true;
                 break;
@@ -264,6 +274,7 @@ bool CommandProcessor::manage(const std::string& payload) {
                 GLOGE(TAG, "Falha ao criar Task de OTA. Memoria insuficiente?");
                 AppState::setError(ErrorCode::OTA_FAIL, "Failed to create OTA Task", {TAG, "manage"});
                 delete params;
+                s_ota_running = false;
                 success = false;
             }
 

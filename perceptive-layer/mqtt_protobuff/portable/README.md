@@ -227,7 +227,9 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
 
 - **Token:** pedido falhou (Keycloak fora, 503), o próximo só sai depois de `jwt_retry_s` (60 s). Um token que ainda
   não expirou, mesmo dentro da margem de renovação, continua sendo usado para conectar. O refresh preventivo só
-  derruba a conexão depois de ter o token novo; se o Keycloak não responde, a conexão fica como está.
+  derruba a conexão depois de ter o token novo e reconecta na hora (sem a espera de 5–10 s das quedas do broker,
+  que servem para espalhar a frota); se o Keycloak não responde, a conexão fica como está. Com o token de 300 s o
+  refresh acontece a cada 240 s, e a reconexão é necessária: o `mqtt-auth` confere a validade do token na ACL.
 - **Sem deep sleep:** sem Wi-Fi, sem token ou sem broker no boot, o device descobre os sensores e segue lendo (com
   `telemetry_buffer`, as leituras ficam guardadas). O Wi-Fi é tentado de novo a cada ~10 s e o token a cada
   `jwt_retry_s`; quando conecta, roda o `BOOT_AUDIT` (validação do OTA, comandos, troca de Wi-Fi) e envia o que foi
@@ -236,6 +238,15 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
   (se houver) e dorme até o próximo ciclo (`DEEP_SLEEP`). Sem buffer na flash a leitura se perde.
 - **Boot timeout:** cancelado quando as tasks de operação sobem, também no ciclo de deep sleep, exceto numa imagem de
   OTA ainda não confirmada no broker: essa reinicia no timeout para o bootloader voltar à imagem anterior.
+
+## Comando UPDATE
+
+- `version`, `url` e `versionSHA` obrigatórios e não vazios; faltou algum, o comando é recusado com erro
+  `COMMAND_RESPONSE_INVALID` e o device segue operando (antes, versão ou SHA vazio deixava o device parado em
+  `OTA_FOUND`, sem status nem telemetria, até reiniciar).
+- Um download por vez: a trava é uma flag do `CommandProcessor`, ligada ao criar a task de OTA e desligada quando
+  ela falha (no sucesso o device reinicia). Não depende do estado do device, que muda com qualquer erro ou
+  reconexão no meio do download; um `UPDATE` repetido durante o download é ignorado.
 
 ## Buffer de telemetria
 

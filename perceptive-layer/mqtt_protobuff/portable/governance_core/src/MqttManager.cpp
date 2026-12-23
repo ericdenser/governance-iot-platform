@@ -37,6 +37,7 @@ static bool          s_boot_audited    = false;
 static volatile bool s_jwt_pending     = false;
 static volatile bool s_connect_failed  = false;
 static volatile bool s_audit_pending   = false;
+static volatile bool s_planned_drop    = false;   // the refresh dropped the connection itself
 static int           s_low_mem_fails   = 0;
 static gov::Sem      s_ack_sem;
 static volatile int  s_last_acked_id   = -1;
@@ -75,7 +76,8 @@ static void do_refresh() {
         return;
     }
     GLOGI(TAG, "JWT renovado: reconectando com o novo token.");
-    // DISCONNECTED schedules the reconnect, which takes the new JWT from the cache
+    // DISCONNECTED reconnects at once with the new JWT from the cache (no outage jitter)
+    s_planned_drop = true;
     gov::port().mqtt_disconnect();
 }
 
@@ -178,6 +180,11 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
         case GOV_MQTT_DISCONNECTED:
             GLOGW(TAG, "Desconectado do Broker MQTT.");
             s_is_connected   = false;
+            if (s_planned_drop) {
+                s_planned_drop    = false;
+                s_reconnect_at_us = gov::now_us();
+                break;
+            }
             s_connect_failed = true;
             schedule_reconnect();
             break;

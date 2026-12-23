@@ -45,6 +45,9 @@ struct Sim {
     std::string ota_downloaded_url;
     bool ota_pending_verify = false;
     bool ota_marked_valid = false;
+    int  ota_download_ms = 0;                        // how long a download takes
+    int  ota_running = 0;                            // downloads in progress now
+    int  ota_max_parallel = 0;                       // most downloads ever in progress at once
     std::map<std::string, int64_t> wdt_fed_us;      // watched thread name -> last feed (monotonic us)
     std::vector<std::string> sync_created_by;        // thread that created each mutex/semaphore
     bool clock_valid = true;                         // false: the wall clock reads 1970 + uptime, like a board never set

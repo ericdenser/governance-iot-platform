@@ -37,7 +37,8 @@ for s in badport full minimal nohttp cycle platform platform_overlap platform_de
          platform_down_boot platform_down_cycle platform_down_new_image kc_down_cached_token \
          no_wifi_boot no_wifi_cycle \
          flash_ring_order flash_ring_reboot flash_ring_full flash_ring_power_cut flash_ring_corrupt flash_ring_laps \
-         flash_previous_boot flash_cycle_offline flash_cycle_drain; do
+         flash_previous_boot flash_cycle_offline flash_cycle_drain \
+         update_empty_version update_while_downloading jwt_refresh_gap; do
     "$OUT/test_core" "$s" || fail=1
 done
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }

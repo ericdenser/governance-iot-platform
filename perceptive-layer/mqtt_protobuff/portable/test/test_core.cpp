@@ -992,6 +992,74 @@ static void scenario_flash_cycle_drain() {
     CHECK(flash_kept() == 0, "nothing left in flash");
 }
 
+
+// ── Runtime faults ──────────────────────────────────────────────────────────
+
+// UPDATE with an empty version or SHA: refused, and the device keeps reporting
+static void scenario_update_empty_version() {
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1/update",
+                "{\"command\":\"UPDATE\",\"payload\":{\"version\":\"\",\"url\":\"http://files/fw.bin\",\"versionSHA\":\"sha-2.0\"}}");
+    usleep(1500000);
+    size_t tele = telemetry_published(), status = 0;
+    for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status++;
+    usleep(3000000);
+    size_t status_after = 0;
+    for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status_after++;
+    CHECK(telemetry_published() > tele + 5, "keeps publishing telemetry");
+    CHECK(status_after > status + 5, "keeps publishing status");
+    CHECK(published_on("error/dev-1"), "reports the refused update");
+}
+
+// A second UPDATE while the first is still downloading never starts a second download,
+// even after a broker reconnect in between
+static void scenario_update_while_downloading() {
+    sim().ota_download_ms = 25000;
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1/update", UPDATE_CMD);
+    CHECK(wait_for([] { return sim().ota_running == 1; }, 3000), "the download starts");
+    broker_drop();
+    usleep(500000);
+    sim().broker_up = true;
+    size_t before = sim().published.size();
+    CHECK(wait_for([before] { return sim().published.size() > before; }, 15000), "back on the broker mid-download");
+    usleep(1000000);
+    broker_send("commands/dev-1/update", UPDATE_CMD);
+    usleep(2000000);
+    printf("    downloads at once: %d\n", sim().ota_max_parallel);
+    CHECK(sim().ota_max_parallel == 1, "never two downloads at once");
+}
+
+// Preventive JWT refresh reconnects at once: no 5-10 s outage jitter (no buffer, 200 ms readings)
+static void scenario_jwt_refresh_gap() {
+    provision();
+    sim().token_ttl_s = 75;   // refresh after 60 s (the floor)
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri       = "mqtt://broker:1883";
+    s_cfg.keycloak_url          = "http://kc:8080";
+    s_cfg.telemetry_interval_ms = 200;
+    s_cfg.status_interval_ms    = 200;
+    s_cfg.boot_timeout_s        = 3600;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(wait_for([] { return logged("JWT renovado: reconectando"); }, 80000), "refreshes the token");
+    usleep(15000000);
+    auto msgs = telemetry_from(0);
+    uint64_t worst = 0;
+    for (size_t k = 1; k < msgs.size(); k++) {
+        uint64_t a = pb_field(msgs[k - 1], 4), b = pb_field(msgs[k], 4);
+        if (a && b > a && b - a > worst) worst = b - a;
+    }
+    printf("    longest telemetry gap: %llu ms (interval 200 ms)\n", (unsigned long long)worst);
+    CHECK(worst < 2000, "off the broker for under 2 s, shorter than a field telemetry interval (was ~11 s)");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -1042,6 +1110,9 @@ int main(int argc, char** argv) {
     else if (name == "flash_previous_boot")      scenario_flash_previous_boot();
     else if (name == "flash_cycle_offline")      scenario_flash_cycle_offline();
     else if (name == "flash_cycle_drain")        scenario_flash_cycle_drain();
+    else if (name == "update_empty_version")     scenario_update_empty_version();
+    else if (name == "update_while_downloading") scenario_update_while_downloading();
+    else if (name == "jwt_refresh_gap")          scenario_jwt_refresh_gap();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }
