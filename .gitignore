@@ -51,3 +51,11 @@ service-layer/governanceApi/governanceApi/data/
 
 # Keycloak realm renderizado 
 deploy/keycloak/iot-realm.json
+
+# Output of the CI scripts when they run locally
+zap.env
+zap-out/
+trivy.json
+trivy.sarif
+semgrep.json
+semgrep.sarif

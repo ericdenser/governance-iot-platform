@@ -1,0 +1,199 @@
+name: CI
+
+on:
+  push:
+    branches: [alt/oauth2-jwt]
+  pull_request:
+    branches: [alt/oauth2-jwt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Each job runs only when its files change; a change in .github/ or a manual run runs everything
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      java: ${{ steps.pick.outputs.java }}
+      go: ${{ steps.pick.outputs.go }}
+      spa: ${{ steps.pick.outputs.spa }}
+      firmware: ${{ steps.pick.outputs.firmware }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: .github/scripts/changed-services.sh
+
+  java:
+    needs: changes
+    if: needs.changes.outputs.java != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.changes.outputs.java) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: ${{ matrix.dir }}/pom.xml
+      - name: Tests (Postgres, Redis and InfluxDB come from Testcontainers)
+        run: mvn -B -ntp test
+      - name: SpotBugs + FindSecBugs
+        run: |
+          mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy \
+            -Dartifact=com.h3xstream.findsecbugs:findsecbugs-plugin:1.14.0 -DoutputDirectory="$RUNNER_TEMP"
+          mvn -B -ntp com.github.spotbugs:spotbugs-maven-plugin:4.10.5.0:check \
+            -Dspotbugs.effort=Max -Dspotbugs.threshold=Default \
+            -Dspotbugs.pluginList="$RUNNER_TEMP/findsecbugs-plugin-1.14.0.jar" \
+            -Dspotbugs.excludeFilterFile="$GITHUB_WORKSPACE/.github/spotbugs-exclude.xml"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: reports-${{ strategy.job-index }}
+          path: |
+            ${{ matrix.dir }}/target/surefire-reports
+            ${{ matrix.dir }}/target/spotbugsXml.xml
+
+  mqtt-auth:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: service-layer/mqtt-auth
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          cache-dependency-path: service-layer/mqtt-auth/go.sum
+      - run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - run: go test -race ./...
+      - name: Known vulnerabilities in what the code calls
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  spa:
+    needs: changes
+    if: needs.changes.outputs.spa == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: application-layer/spa
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: application-layer/spa/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: ESLint, type check and build
+        run: npm run build
+
+  firmware-core:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # thread: data races; reported but not blocking until the known ones in MqttManager are fixed
+        sanitizer: ["", "address,undefined", "thread"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DaveGamble/cJSON
+          ref: c859b25da02955fef659d658b8f324b5cde87be3 # v1.7.19, the one in ESP-IDF 5.5.4
+          path: .cjson
+          persist-credentials: false
+      - name: Core against the simulated board
+        env:
+          CJSON_DIR: ${{ github.workspace }}/.cjson
+          SAN: ${{ matrix.sanitizer }}
+          JOBS: "8"
+          TSAN_OPTIONS: exitcode=0
+        run: |
+          setarch -R sh perceptive-layer/mqtt_protobuff/portable/test/run.sh > run.log 2>&1 || rc=$?
+          grep -vE '^(I|W|E|D) \[' run.log | tail -400
+          races=$(grep 'SUMMARY: ThreadSanitizer' run.log | sed -E 's#[^ ]*/portable/##' | sort | uniq -c | sort -rn || true)
+          if [ -n "$races" ]; then
+            { echo '### Data races (ThreadSanitizer)'; echo '```'; echo "$races"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Data races in the core::see the job summary"
+          fi
+          exit "${rc:-0}"
+
+  firmware-build:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [FIRM_OPERATIONAL_MQTT_PROTOBUFF, FIRM_PROVISIONING_MQTT_PROTOBUFF]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build for the ESP32-S3
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          docker run --rm -v "$PWD:/work" -w "/work/perceptive-layer/mqtt_protobuff/$APP" \
+            -e IDF_TARGET=esp32s3 espressif/idf:v5.5.4 idf.py build
+
+  infra:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Workflows, shell scripts, Dockerfiles, compose files
+        run: .github/scripts/lint-infra.sh
+
+  # The one check to require on the branch: skipped jobs count as fine, failed ones do not
+  ci-ok:
+    if: always()
+    needs: [changes, java, mqtt-auth, spa, firmware-core, firmware-build, infra]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac

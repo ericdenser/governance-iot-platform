@@ -1,0 +1,10 @@
+# Misconfigurations accepted on purpose; vulnerabilities are not ignored here
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - service-layer/mqtt-auth/Dockerfile
+    statement: distroless :nonroot already runs as uid 65532
+  - id: DS-0002
+    paths:
+      - application-layer/spa/Dockerfile
+    statement: the nginx master needs root to bind port 80; the compose drops every other capability

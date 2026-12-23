@@ -1,0 +1,10 @@
+# Prototypes that are never deployed, third-party code and generated files stay out
+paths-ignore:
+  - perceptive-layer/json
+  - perceptive-layer/grpc
+  - "**/components/esp-idf-lib*"
+  - "**/managed_components"
+  - "**/node_modules"
+  - brokers/broker-grpc
+  - service-layer/agents/agent-json
+  - service-layer/agents/agent-grpc

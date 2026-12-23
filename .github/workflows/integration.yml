@@ -1,0 +1,101 @@
+name: Integration
+
+on:
+  push:
+    branches: [alt/oauth2-jwt]
+    paths: &paths
+      - application-layer/bff/**
+      - application-layer/spa/**
+      - service-layer/**
+      - "!service-layer/agents/agent-json/**"
+      - "!service-layer/agents/agent-grpc/**"
+      - brokers/mosquitto/**
+      - deploy/keycloak/**
+      - scripts/*.sh
+      - tests/**
+      - docker-compose.yml
+      - init-databases.sql
+      - Makefile
+      - .env.example
+      - .github/workflows/integration.yml
+  pull_request:
+    branches: [alt/oauth2-jwt]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: broker
+        name: Broker image name
+        run: |
+          echo "image=$(sed -n 's/^ *image: \(iot-mosquitto:.*\)/\1/p' docker-compose.yml)" >> "$GITHUB_OUTPUT"
+      # The broker is compiled from source (Mosquitto, libwebsockets, go-auth): kept between runs
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: broker-cache
+        with:
+          path: /tmp/broker.tar.zst
+          key: broker-${{ steps.broker.outputs.image }}
+      - name: Broker image
+        env:
+          IMAGE: ${{ steps.broker.outputs.image }}
+          HIT: ${{ steps.broker-cache.outputs.cache-hit }}
+        run: |
+          cp .env.example .env
+          sed -i "s|^HOST_IP=.*|HOST_IP=$(hostname -I | awk '{print $1}')|" .env
+          # minio/minio is no longer published: the fork suggested in .env.example
+          sed -i 's|^# MINIO_IMAGE=|MINIO_IMAGE=|; s|^# MC_IMAGE=|MC_IMAGE=|' .env
+          if [ "$HIT" = true ]; then
+            zstd -dc /tmp/broker.tar.zst | docker load
+          else
+            make init-secrets SETUP_FILLS_ADMIN=1
+            KEYCLOAK_ADMIN_PASSWORD=unused IOT_ADMIN_PASSWORD=unused docker compose build mosquitto
+            docker save "$IMAGE" | zstd -q -o /tmp/broker.tar.zst
+          fi
+
+      - name: Whole stack from scratch (make setup)
+        run: |
+          # The Keycloak container (uid 1000) writes the rendered realm here
+          chmod a+w deploy/keycloak
+          make setup
+
+      - name: End to end
+        run: |
+          pip install --quiet paho-mqtt==2.1.0
+          python3 tests/e2e/e2e.py --zap-session zap.env
+
+      - name: OWASP ZAP, logged in as a farm user (a High alert fails)
+        run: tests/zap/run.sh zap.env zap-out
+
+      - name: Vulnerabilities in the images (reported only)
+        if: always()
+        run: .github/scripts/trivy-images.sh
+
+      - name: Logs of the stack
+        if: failure()
+        run: |
+          mkdir -p logs
+          for c in $(docker ps -a --format '{{.Names}}'); do docker logs "$c" > "logs/$c.log" 2>&1; done
+          docker ps -a
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: integration
+          path: |
+            logs
+            zap-out
+          if-no-files-found: ignore
+          retention-days: 7

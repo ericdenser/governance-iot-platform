@@ -1,0 +1,123 @@
+name: Security
+
+on:
+  push:
+    branches: [alt/oauth2-jwt]
+  pull_request:
+    branches: [alt/oauth2-jwt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Findings show up in the Security tab, and on the pull request when it adds them
+  codeql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: java-kotlin, build-mode: none }
+          - { language: javascript-typescript, build-mode: none }
+          - { language: go, build-mode: autobuild }
+          - { language: c-cpp, build-mode: none }
+          - { language: actions, build-mode: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+          config-file: ./.github/codeql.yml
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+  semgrep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep (any ERROR fails)
+        # command-injection-process-builder: FlashPackageService passes an argument list, no shell, no user input
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.190.0 semgrep scan --metrics=off \
+            --config p/default --config p/owasp-top-ten --config p/java --config p/typescript \
+            --config p/golang --config p/dockerfile --config p/github-actions \
+            --exclude-rule java.lang.security.audit.command-injection-process-builder.command-injection-process-builder \
+            --exclude-rule dockerfile.security.missing-user.missing-user \
+            --exclude-rule dockerfile.security.missing-user-entrypoint.missing-user-entrypoint \
+            --severity ERROR --severity WARNING --sarif-output semgrep.sarif --json-output semgrep.json --text
+          errors=$(jq '[.results[] | select(.extra.severity == "ERROR")] | length' semgrep.json)
+          echo "ERROR findings: $errors"
+          [ "$errors" -eq 0 ]
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always() && hashFiles('semgrep.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gitleaks over the whole history
+        run: |
+          curl -fsSL --retry 3 -o /tmp/gitleaks.tgz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c --quiet
+          tar xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks git . --redact --no-banner --exit-code 1
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # Trivy resolves each pom.xml from ~/.m2; without it, it asks Maven Central file by file and gets blocked (429)
+      - name: Fill the Maven cache
+        run: |
+          for pom in $(git ls-files '*pom.xml' | grep -vE 'agent-(json|grpc)/'); do
+            mvn -B -ntp -q -f "$pom" dependency:resolve
+          done
+      - name: Trivy (libraries and Dockerfiles)
+        env:
+          # Set to 1 once the current CRITICAL ones are updated: from then on a new one fails the job
+          BLOCK_ON_CRITICAL: "0"
+        run: .github/scripts/trivy-deps.sh
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: always() && hashFiles('trivy.sarif') != '' && github.event.pull_request.head.repo.fork != true
+        with:
+          sarif_file: trivy.sarif
+          category: trivy

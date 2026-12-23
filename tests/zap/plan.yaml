@@ -1,0 +1,82 @@
+# OWASP ZAP against the running stack, logged in as a plain farm user (tests/e2e/e2e.py --zap-session writes the variables)
+env:
+  contexts:
+    - name: platform
+      urls:
+        - ${ZAP_FRONT}
+      includePaths:
+        - ${ZAP_FRONT}/.*
+      excludePaths:
+        - ${ZAP_FRONT}/logout.*
+        # Endless stream: a scan request would never finish
+        - ${ZAP_FRONT}/api/realtime/.*
+  parameters:
+    failOnError: true
+    progressToStdout: true
+
+jobs:
+  - type: replacer
+    rules:
+      - description: session of the logged-in user
+        matchType: req_header
+        matchString: Cookie
+        replacementString: SESSION=${ZAP_SESSION}
+      - description: ask the API for 401 instead of a login page
+        matchType: req_header
+        matchString: X-Requested-With
+        replacementString: XMLHttpRequest
+
+  # The screens are JavaScript, so the API routes are listed here. No spider: it finds nothing more and repeats every
+  # route as a POST that the CSRF check refuses, which hides the real scan and raises false SQL injection alerts
+  - type: requestor
+    requests:
+      - { url: "${ZAP_FRONT}/", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/me", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/check-role?roles=ROLE_ADMIN", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices?page=0&size=10&search=e2e", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices/map-positions", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices/${ZAP_DEVICE}", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices/${ZAP_DEVICE}/commands", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices/${ZAP_DEVICE}/events", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/devices/${ZAP_DEVICE}/errors", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/telemetry?devices=${ZAP_DEVICE}&minutes=15&resolution=1m", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/firmware?page=0&size=10", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/firmware/deployable", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/groups?all=true", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/groups/${ZAP_GROUP}/devices", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/groups/${ZAP_GROUP}/users", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/commands?page=0&size=10", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/events?page=0&size=10", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/errors?page=0&size=10", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/sensors", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/hardware-profiles", responseCode: 200 }
+      - { url: "${ZAP_FRONT}/api/users", responseCode: 200 }
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 2
+
+  - type: activeScan
+    parameters:
+      context: platform
+      maxScanDurationInMins: 12
+      maxRuleDurationInMins: 2
+      threadPerHost: 2
+      # The BFF allows 20 requests per second per user; above that everything is a 429 and nothing is tested
+      delayInMs: 110
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk/out
+      reportFile: zap.html
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/out
+      reportFile: zap.json
+
+  - type: exitStatus
+    parameters:
+      errorLevel: High
+      warnLevel: Medium

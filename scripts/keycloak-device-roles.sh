@@ -35,7 +35,8 @@ changed=0; total=0
 for client in $DEVICES; do
     total=$((total + 1))
     account="service-account-${client}"
-    if kcadm get-roles -r "$REALM" --uusername "$account" | grep -q "\"name\" : \"$DEFAULT_ROLE\""; then
+    roles="$(kcadm get-roles -r "$REALM" --uusername "$account" || true)"
+    if grep -q "\"name\" : \"$DEFAULT_ROLE\"" <<<"$roles"; then
         kcadm remove-roles -r "$REALM" --uusername "$account" --rolename "$DEFAULT_ROLE"
         changed=$((changed + 1))
     fi

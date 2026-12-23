@@ -38,7 +38,7 @@ for i in $(seq 1 60); do
     sleep 2
 done
 
-if kcadm get users -r "$REALM" -q username=admin -q exact=true --fields id --format csv --noquotes | grep -q .; then
+if [ -n "$(kcadm get users -r "$REALM" -q username=admin -q exact=true --fields id --format csv --noquotes)" ]; then
     kcadm set-password -r "$REALM" --username admin --new-password "$NEW_IOT"
     set_env IOT_ADMIN_PASSWORD "$NEW_IOT"
     echo "OK admin da plataforma ($REALM) trocado; nova senha em IOT_ADMIN_PASSWORD no .env"

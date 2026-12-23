@@ -11,8 +11,8 @@ echo "=== infra ==="
 docker compose --env-file "$REPO_ROOT/.env" -f "$REPO_ROOT/docker-compose.yml" up -d
 
 echo "Aguardando postgres healthy..."
-for i in {1..30}; do
-  if docker inspect --format '{{.State.Health.Status}}' iot-postgres 2>/dev/null | grep -q healthy; then
+for _ in {1..30}; do
+  if [ "$(docker inspect --format '{{.State.Health.Status}}' iot-postgres 2>/dev/null)" = healthy ]; then
     echo "postgres OK"
     break
   fi

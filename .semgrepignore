@@ -1,0 +1,10 @@
+# Prototypes and dev containers that are never deployed
+perceptive-layer/json/
+perceptive-layer/grpc/
+brokers/broker-grpc/
+service-layer/agents/agent-json/
+service-layer/agents/agent-grpc/
+**/.devcontainer/
+**/managed_components/
+**/node_modules/
+**/target/

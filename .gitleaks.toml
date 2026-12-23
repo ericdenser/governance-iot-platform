@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Image tag iegomez/mosquitto-go-auth:<version>, not a key"
+regexes = ['''mosquitto-go-auth:[0-9a-z.-]+''']
+regexTarget = "match"
