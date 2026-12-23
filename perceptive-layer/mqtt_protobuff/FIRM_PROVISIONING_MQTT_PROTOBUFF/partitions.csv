@@ -3,3 +3,4 @@ nvs,      data, nvs,     ,        0x5000
 otadata,  data, ota,     ,        0x2000
 app0,     app,  ota_0,   ,        4M
 app1,     app,  ota_1,   ,        4M
+gov_tlm,  0x40, 0x01,    0x850000, 2M
