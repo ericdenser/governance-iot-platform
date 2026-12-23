@@ -31,10 +31,14 @@ static int read_telemetry(sensor_reading_t* out, int max) {
 }
 
 static bool s_app_readings = true;
+static bool s_hang_boot = false;
+
+static void hang_display(int, int) { for (;;) usleep(100000); }
 
 static void* core_thread(void*) {
     governance_hooks_t hooks = {};
     if (s_app_readings) hooks.read_telemetry = read_telemetry;
+    if (s_hang_boot) hooks.display_lcd = hang_display;
     governance_core_run(posix_port::get(), &s_cfg, &hooks);
     return nullptr;
 }
@@ -197,9 +201,9 @@ static void scenario_boot_timeout_operational() {
     CHECK(logged("boot timeout cancelado"), "logs that the boot timeout was cancelled");
 }
 
-// Stuck before OPERATIONAL (no network): the boot timeout still restarts
+// Boot hung before the operational tasks start: the boot timeout still restarts
 static void scenario_boot_timeout_stuck() {
-    sim().net_up = false;
+    s_hang_boot = true;
     provision();
     start_core(2);
     CHECK(wait_for([] { return sim().restarts == 1; }, 5000), "restarts when OPERATIONAL is never reached");
@@ -765,6 +769,38 @@ static void scenario_kc_down_cached_token() {
           "reconnects with the token it still has");
 }
 
+
+// Plugged-in device booting with no Wi-Fi: reads and keeps, retries the network, sends all once it is back
+static void scenario_no_wifi_boot() {
+    start_platform_down(false, 8);
+    sim().kc_up = true;
+    sim().broker_up = true;
+    sim().net_up = false;
+    CHECK(wait_for([] { return logged("leitura guardada"); }, 10000), "reads the sensors and keeps the readings");
+    size_t tried = sim().net_ssids_tried.size();
+    usleep(12000000);   // the error handler waits 10 s between network attempts
+    CHECK(sim().restarts == 0, "no restart past the boot timeout");
+    CHECK(sim().net_ssids_tried.size() > tried, "keeps trying the network");
+
+    int kept = logged_count("leitura guardada");
+    sim().net_up = true;
+    CHECK(wait_for([] { for (auto& t : sim().subscriptions) if (t == "commands/dev-1/#") return true; return false; }, 20000),
+          "once the network is back it connects and runs the boot audit");
+    CHECK(wait_for([kept] { return (int)telemetry_published() >= kept; }, 20000), "every reading kept without Wi-Fi is sent");
+    CHECK(no_gap(telemetry_from(0), 450), "none lost, in order");
+    CHECK(sim().restarts == 0, "no restart");
+}
+
+// Deep sleep cycle with no Wi-Fi: one try, then sleeps
+static void scenario_no_wifi_cycle() {
+    start_platform_down(true, 3600);
+    sim().kc_up = true;
+    sim().broker_up = true;
+    sim().net_up = false;
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 20000), "sleeps for the configured interval");
+    CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records a normal cycle sleep");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -804,6 +840,8 @@ int main(int argc, char** argv) {
     else if (name == "platform_down_cycle")      scenario_platform_down_cycle();
     else if (name == "platform_down_new_image")  scenario_platform_down_new_image();
     else if (name == "kc_down_cached_token")     scenario_kc_down_cached_token();
+    else if (name == "no_wifi_boot")             scenario_no_wifi_boot();
+    else if (name == "no_wifi_cycle")            scenario_no_wifi_cycle();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

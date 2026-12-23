@@ -59,6 +59,7 @@ static gov_config_t       s_config = {};
 // set by the publisher after a real publish, used by the deep sleep cycle
 static bool               telemetryPublished = false;
 static std::atomic<bool>  s_tasks_started{false};   // sensors discovered and operational tasks running
+static bool               s_net_failed = false;      // the last network attempt failed (primary and backup)
 static bool               statusPublished = false;
 
 // Deep sleep cycle and battery hibernation need the port to be able to sleep
@@ -567,6 +568,7 @@ static void after_wifi_connected(bool onPrimary) {
     gov_net_info_t net = NetManager::info();
     g_macAddress = net.mac;
     SLOG_I("Rede conectada. IP:%s | MAC:%s | SSID:%s | RSSI:%d dBm", net.ip, net.mac, net.ssid, net.rssi);
+    s_net_failed = false;
 
     AppState::resolveError(ErrorCode::WIFI_TIMEOUT);
     if (onPrimary) AppState::resolveError(ErrorCode::WIFI_ON_BACKUP);
@@ -661,6 +663,7 @@ static void handle_wifi_connecting() {
         SLOG_E("Timeout ao conectar em [%s]", primary.c_str());
         // the primary failed every retry: the backup network, if one is stored
         if (backup.empty() || !connect_slot(backup, gov::kv::get_str("crypto_store", "wifi2_pass"))) {
+            s_net_failed = true;
             AppState::setError(ErrorCode::WIFI_TIMEOUT,
                                "Não foi possível conectar em " + primary,
                                {TAG, "handle_wifi_connecting"},
@@ -1088,13 +1091,13 @@ static std::string json_escape(const std::string& in) {
     return out;
 }
 
-// Platform out of reach: a sleep cycle sleeps until the next wake, otherwise the device runs without it
-static void go_offline() {
+// No network or platform: a sleep cycle sleeps until the next wake, otherwise the device runs without them
+static void go_offline(const char* why) {
     if (sleep_cycle()) {
-        SLOG_W("Plataforma fora: dormindo ate o proximo ciclo");
+        SLOG_W("%s: dormindo ate o proximo ciclo", why);
         enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
     }
-    SLOG_W("Plataforma fora: seguindo sem conexao (token pedido de novo a cada %us)", (unsigned)CFG.jwt_retry_s);
+    SLOG_W("%s: seguindo sem conexao, com nova tentativa periodica", why);
     AppState::transition(DeviceState::SENSORS_INIT, {TAG, "go_offline"});
 }
 
@@ -1102,7 +1105,7 @@ static void go_offline() {
 static void handle_mqtt_waiting() {
     for (int i = 0; i < 25 && !MqttManager::bootAuditPending(); i++) gov::sleep_ms(200);
     if (!MqttManager::bootAuditPending() && MqttManager::unreachable() && (sleep_cycle() || !s_tasks_started)) {
-        go_offline();
+        go_offline("Plataforma fora");
     }
 }
 
@@ -1117,6 +1120,10 @@ static void handle_error() {
     }
 
     if (!NetManager::isConnected()) {
+        if (s_net_failed && (sleep_cycle() || !s_tasks_started)) {
+            go_offline("Sem Wi-Fi");
+            return;
+        }
         SLOG_W("Sem conectividade. Aguardando 10s antes de reconectar WiFi...");
         gov::sleep_ms(10000);
         // pode ter reconectado sozinho durante a espera
@@ -1128,7 +1135,7 @@ static void handle_error() {
 
     if (!MqttManager::isConnected()) {
         if (MqttManager::unreachable() && (sleep_cycle() || !s_tasks_started)) {
-            go_offline();
+            go_offline("Plataforma fora");
             return;
         }
         SLOG_W("MQTT desconectado. Aguardando reconexão...");
