@@ -70,6 +70,14 @@ const gov_flash_store_t* tlm_store();
 void reset_sim();
 const gov_port_t* get();
 
+// Hold it while reading a list, map or string of sim(): the core threads keep writing them
+struct SimLock {
+    SimLock();
+    ~SimLock();
+    SimLock(const SimLock&) = delete;
+    SimLock& operator=(const SimLock&) = delete;
+};
+
 // Broker goes away: the client sees a disconnect and reconnects fail until broker_up is set again
 void broker_drop();
 

@@ -18,6 +18,8 @@ static bool                 s_mqtt_connected = false;
 static int                  s_msg_id = 0;
 
 Sim& sim() { return s_sim; }
+SimLock::SimLock()  { s_lock.lock(); }
+SimLock::~SimLock() { s_lock.unlock(); }
 
 void reset_sim() {
     std::lock_guard<std::recursive_mutex> g(s_lock);

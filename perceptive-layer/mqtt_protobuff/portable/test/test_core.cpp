@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 #include <unistd.h>
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/lsan_interface.h>
+#endif
 
 #include "governance_core.h"
 #include "gov_port_posix.h"
@@ -67,17 +70,25 @@ static void start_core(uint32_t boot_timeout_s = 3600) {
 }
 
 static bool published_on(const char* topic_prefix) {
+    SimLock lock;
     for (const auto& p : sim().published) if (p.topic.rfind(topic_prefix, 0) == 0) return true;
     return false;
 }
 
 static bool published_containing(const char* topic_prefix, const char* text) {
+    SimLock lock;
     for (const auto& p : sim().published)
         if (p.topic.rfind(topic_prefix, 0) == 0 && p.data.find(text) != std::string::npos) return true;
     return false;
 }
 
+static bool        connected_to(const char* ssid) { SimLock lock; return sim().connected_ssid == ssid; }
+static std::string first_ssid_tried()             { SimLock lock; return sim().net_ssids_tried.empty() ? "" : sim().net_ssids_tried.front(); }
+static size_t      ssids_tried()                  { SimLock lock; return sim().net_ssids_tried.size(); }
+static size_t      published_count()              { SimLock lock; return sim().published.size(); }
+
 static bool logged(const char* text) {
+    SimLock lock;
     for (const auto& l : sim().log) if (l.find(text) != std::string::npos) return true;
     return false;
 }
@@ -134,6 +145,7 @@ static void scenario_nohttp() {
 }
 
 static int telemetry_count(const char* text) {
+    SimLock lock;
     for (const auto& p : sim().published) {
         if (p.topic.rfind("telemetry/dev-1", 0) != 0) continue;
         int count = 0;
@@ -212,6 +224,7 @@ static void scenario_boot_timeout_stuck() {
 }
 
 static bool watched_and_fed(const char* name, int64_t within_us) {
+    SimLock lock;
     auto it = sim().wdt_fed_us.find(name);
     return it != sim().wdt_fed_us.end() && now_us() - it->second < within_us;
 }
@@ -238,6 +251,7 @@ static void scenario_watched() {
 }
 
 static size_t telemetry_published() {
+    SimLock lock;
     size_t n = 0;
     for (const auto& p : sim().published) if (p.topic.rfind("telemetry/", 0) == 0) n++;
     return n;
@@ -302,6 +316,7 @@ static int64_t host_ms() {
 }
 
 static std::vector<std::string> telemetry_from(size_t index) {
+    SimLock lock;
     std::vector<std::string> out;
     size_t n = 0;
     for (const auto& p : sim().published) {
@@ -376,10 +391,11 @@ static void scenario_no_clock() {
     usleep(1500000);
 
     bool status_without_time = false, telemetry_without_time = false;
+    { SimLock lock;
     for (const auto& p : sim().published) {
         if (p.topic.rfind("status/", 0) == 0 && pb_field(p.data, 6) == 0) status_without_time = true;
         if (p.topic.rfind("telemetry/", 0) == 0 && pb_field(p.data, 3) == 0 && pb_field(p.data, 4) == 0) telemetry_without_time = true;
-    }
+    } }
     CHECK(status_without_time, "status goes without a time");
     CHECK(telemetry_without_time, "telemetry goes without a time");
 
@@ -440,7 +456,7 @@ static void scenario_locks_at_start() {
     CHECK(wait_operational(), "reaches OPERATIONAL");
     usleep(2000000);
     std::vector<std::string> by;
-    by = sim().sync_created_by;
+    { SimLock lock; by = sim().sync_created_by; }
     CHECK(!by.empty(), "the core created its locks");
     for (const std::string& name : by) {
         std::string what = "lock created by the core thread, not by [" + name + "]";
@@ -468,7 +484,7 @@ static void scenario_backup_fallback() {
     sim().ssids_down = {"lab"};
     start_core();
     CHECK(wait_operational(), "reaches OPERATIONAL on the backup network");
-    CHECK(sim().connected_ssid == "spare", "connected to the backup");
+    CHECK(connected_to("spare"), "connected to the backup");
     CHECK(wait_for([] { return published_containing("error/dev-1", "primary_ssid"); }, 8000), "reports WIFI_ON_BACKUP");
     CHECK(kv_get("crypto_store", "wifi_ssid") == "lab", "the primary stays the primary");
 }
@@ -478,7 +494,7 @@ static void scenario_backup_unused() {
     provision_backup();
     start_core();
     CHECK(wait_operational(), "reaches OPERATIONAL");
-    CHECK(sim().connected_ssid == "lab", "connected to the primary");
+    CHECK(connected_to("lab"), "connected to the primary");
     CHECK(!wait_for([] { return published_containing("error/dev-1", "primary_ssid"); }, 3000), "no backup warning");
 }
 
@@ -499,6 +515,7 @@ static void send_wifi_set(const char* ssid_json, const char* pass_json) {
 }
 
 static bool logged_anywhere(const char* text) {
+    SimLock lock;
     if (logged(text)) return true;
     for (const auto& p : sim().published) if (p.data.find(text) != std::string::npos) return true;
     return false;
@@ -608,7 +625,7 @@ static void scenario_wifi_switch_success() {
     seed_switch(1);
     start_core();
     CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SWITCH"); }, 8000), "confirms with COMMAND_COMPLETE");
-    CHECK(sim().connected_ssid == "spare", "runs on the new network");
+    CHECK(connected_to("spare"), "runs on the new network");
     CHECK(kv_get("crypto_store", "wifi_ssid") == "spare" && kv_get("crypto_store", "wifi_pass") == "12345678",
           "the backup is now the primary");
     CHECK(kv_get("crypto_store", "wifi2_ssid") == "lab" && kv_get("crypto_store", "wifi2_pass") == "secret",
@@ -624,7 +641,7 @@ static void scenario_wifi_switch_bad_wifi() {
     sim().ssids_down = {"spare"};
     start_core();
     CHECK(wait_operational(), "reaches OPERATIONAL on the old network");
-    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(connected_to("lab"), "back on the old network");
     CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"wifi\""); }, 8000),
           "reports WIFI_SWITCH_FAILED (wifi)");
     CHECK(networks_unchanged(), "both networks unchanged");
@@ -647,11 +664,11 @@ static void scenario_wifi_switch_after_broker_timeout() {
     seed_switch(3);
     start_core();
     CHECK(wait_operational(), "reaches OPERATIONAL");
-    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(connected_to("lab"), "back on the old network");
     CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"broker\""); }, 8000),
           "reports WIFI_SWITCH_FAILED (broker)");
     CHECK(networks_unchanged(), "both networks unchanged");
-    CHECK(sim().net_ssids_tried.front() == "lab", "does not try the new network again");
+    CHECK(first_ssid_tried() == "lab", "does not try the new network again");
 }
 
 // Restarted in the middle of the attempt (power, watchdog): treated as a failure
@@ -659,7 +676,7 @@ static void scenario_wifi_switch_after_reboot() {
     seed_switch(2);
     start_core();
     CHECK(wait_operational(), "reaches OPERATIONAL");
-    CHECK(sim().connected_ssid == "lab", "back on the old network");
+    CHECK(connected_to("lab"), "back on the old network");
     CHECK(wait_for([] { return published_containing("error/dev-1", "\"reason\": \"reboot\""); }, 8000),
           "reports WIFI_SWITCH_FAILED (reboot)");
     CHECK(networks_unchanged(), "both networks unchanged");
@@ -676,7 +693,7 @@ static void scenario_wifi_switch_swap_interrupted() {
     CHECK(wait_operational(), "reaches OPERATIONAL");
     CHECK(kv_get("crypto_store", "wifi_ssid") == "spare" && kv_get("crypto_store", "wifi2_ssid") == "lab" &&
           kv_get("crypto_store", "wifi2_pass") == "secret", "the swap is finished");
-    CHECK(sim().connected_ssid == "spare", "runs on the new network");
+    CHECK(connected_to("spare"), "runs on the new network");
     CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SWITCH"); }, 8000), "confirms the command");
 }
 
@@ -687,13 +704,14 @@ static void scenario_no_backup() {
     start_core();
     CHECK(wait_for([] { return sim().net_ssids_tried.size() >= 2; }, 15000), "keeps retrying the primary");
     bool empty = false;
-    for (const auto& s : sim().net_ssids_tried) if (s.empty()) empty = true;
+    { SimLock lock; for (const auto& s : sim().net_ssids_tried) if (s.empty()) empty = true; }
     CHECK(!empty, "never tries an empty SSID");
     CHECK(logged("Timeout ao conectar em [lab]"), "reports the primary timeout");
 }
 
 
 static int logged_count(const char* text) {
+    SimLock lock;
     int n = 0;
     for (const auto& l : sim().log) if (l.find(text) != std::string::npos) n++;
     return n;
@@ -778,10 +796,10 @@ static void scenario_no_wifi_boot() {
     sim().broker_up = true;
     sim().net_up = false;
     CHECK(wait_for([] { return logged("leitura guardada"); }, 10000), "reads the sensors and keeps the readings");
-    size_t tried = sim().net_ssids_tried.size();
+    size_t tried = ssids_tried();
     usleep(12000000);   // the error handler waits 10 s between network attempts
     CHECK(sim().restarts == 0, "no restart past the boot timeout");
-    CHECK(sim().net_ssids_tried.size() > tried, "keeps trying the network");
+    CHECK(ssids_tried() > tried, "keeps trying the network");
 
     int kept = logged_count("leitura guardada");
     sim().net_up = true;
@@ -1004,10 +1022,10 @@ static void scenario_update_empty_version() {
                 "{\"command\":\"UPDATE\",\"payload\":{\"version\":\"\",\"url\":\"http://files/fw.bin\",\"versionSHA\":\"sha-2.0\"}}");
     usleep(1500000);
     size_t tele = telemetry_published(), status = 0;
-    for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status++;
+    { SimLock lock; for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status++; }
     usleep(3000000);
     size_t status_after = 0;
-    for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status_after++;
+    { SimLock lock; for (auto& p : sim().published) if (p.topic.rfind("status/", 0) == 0) status_after++; }
     CHECK(telemetry_published() > tele + 5, "keeps publishing telemetry");
     CHECK(status_after > status + 5, "keeps publishing status");
     CHECK(published_on("error/dev-1"), "reports the refused update");
@@ -1025,7 +1043,7 @@ static void scenario_update_while_downloading() {
     broker_drop();
     usleep(500000);
     sim().broker_up = true;
-    size_t before = sim().published.size();
+    size_t before = published_count();
     CHECK(wait_for([before] { return sim().published.size() > before; }, 15000), "back on the broker mid-download");
     usleep(1000000);
     broker_send("commands/dev-1/update", UPDATE_CMD);
@@ -1133,5 +1151,10 @@ int main(int argc, char** argv) {
     else if (name == "jwt_refresh_gap")          scenario_jwt_refresh_gap();
     else if (name == "token_reused_on_reconnect") scenario_token_reused_on_reconnect();
     else { printf("unknown scenario\n"); return 2; }
-    return s_failed ? 1 : 0;
+#if defined(__SANITIZE_ADDRESS__)
+    if (__lsan_do_recoverable_leak_check()) { printf("  FAIL memory leaked\n"); s_failed++; }
+#endif
+    // The core threads never end: leave without running destructors under them
+    fflush(stdout);
+    _exit(s_failed ? 1 : 0);
 }

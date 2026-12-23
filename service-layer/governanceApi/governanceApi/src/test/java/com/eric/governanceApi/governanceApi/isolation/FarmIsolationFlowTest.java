@@ -138,8 +138,9 @@ class FarmIsolationFlowTest extends FlowTest {
         when(hotState.getLive(any())).thenReturn(LiveState.empty());
         farm1 = group("farm1");
         farm2 = group("farm2");
-        d1 = device("d1", DeviceStatus.ACTIVE, "ESP32_S3", null);
-        d2 = device("d2", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        // Names a random UUID can never contain: the search matches name or id
+        d1 = device("well-1", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        d2 = device("well-2", DeviceStatus.ACTIVE, "ESP32_S3", null);
         pending1 = device("p1", DeviceStatus.PENDING, "ESP32_S3", null);
         join(d1, farm1);
         join(d2, farm2);
@@ -223,8 +224,8 @@ class FarmIsolationFlowTest extends FlowTest {
     void devicesOfAnotherFarmAreInvisible() {
         TestAuth.user("bob");
         String id = d1.getDeviceId();
-        assertEquals(List.of("d2"), deviceService.listAll(PAGE, null, null).map(DeviceSummaryDTO::name).getContent());
-        assertEquals(List.of(), deviceService.listAll(PAGE, "d1", null).getContent());
+        assertEquals(List.of("well-2"), deviceService.listAll(PAGE, null, null).map(DeviceSummaryDTO::name).getContent());
+        assertEquals(List.of(), deviceService.listAll(PAGE, "well-1", null).getContent());
         assertThrows(ResourceNotFoundException.class, () -> deviceService.getDevice(id));
         assertThrows(ResourceNotFoundException.class, () -> deviceService.getCommands(id, PAGE));
         assertThrows(ResourceNotFoundException.class, () -> deviceService.getErrors(id, PAGE));
@@ -251,7 +252,7 @@ class FarmIsolationFlowTest extends FlowTest {
         assertEquals(List.of(d2.getDeviceId()), deviceEvents.search(null, null, null, null, PAGE).map(e -> e.deviceId()).getContent());
         assertEquals(List.of(d2.getDeviceId()), deviceErrors.search(null, null, null, null, null, PAGE).map(e -> e.deviceId()).getContent());
         assertEquals(0, deviceEvents.search(d1.getDeviceId(), null, null, null, PAGE).getTotalElements());
-        assertEquals(0, deviceErrors.search("d1", null, null, null, null, PAGE).getTotalElements());
+        assertEquals(0, deviceErrors.search("well-1", null, null, null, null, PAGE).getTotalElements());
     }
 
     @Test
