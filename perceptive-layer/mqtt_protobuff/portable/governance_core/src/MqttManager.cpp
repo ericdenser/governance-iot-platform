@@ -276,8 +276,7 @@ void MqttManager::init_mqtt(void) {
 
     // Preventive JWT refresh. Effective margin = min(configured margin, 20% of the TTL)
     int remaining = AuthManager::getJwtRemainingSeconds();
-    int margin_eff = std::min(gov::config().token_margin_s, remaining / 5);
-    if (margin_eff < 30) margin_eff = 30;
+    int margin_eff = AuthManager::renewalMarginSeconds();
     int refresh_at = remaining - margin_eff;
     if (refresh_at < 60) refresh_at = 60;  // piso: nunca refresh sub-1min
 

@@ -1060,6 +1060,24 @@ static void scenario_jwt_refresh_gap() {
     CHECK(worst < 2000, "off the broker for under 2 s, shorter than a field telemetry interval (was ~11 s)");
 }
 
+
+// A token still well within its lifetime is reused on reconnect (Keycloak is not asked on every broker blip)
+static void scenario_token_reused_on_reconnect() {
+    provision();
+    start_core();   // token lifetime 300 s, default renewal margin
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    int asked = sim().token_requests;
+    for (int i = 0; i < 2; i++) {
+        size_t before = telemetry_published();
+        broker_drop();
+        usleep(300000);
+        sim().broker_up = true;
+        CHECK(wait_for([before] { return telemetry_published() > before + 2; }, 20000), "reconnects");
+    }
+    printf("    token requests for 2 reconnects: %d\n", sim().token_requests - asked);
+    CHECK(sim().token_requests == asked, "the token in hand is reused");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -1113,6 +1131,7 @@ int main(int argc, char** argv) {
     else if (name == "update_empty_version")     scenario_update_empty_version();
     else if (name == "update_while_downloading") scenario_update_while_downloading();
     else if (name == "jwt_refresh_gap")          scenario_jwt_refresh_gap();
+    else if (name == "token_reused_on_reconnect") scenario_token_reused_on_reconnect();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

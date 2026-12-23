@@ -15,6 +15,7 @@ struct JwtCache {
     char   jwt[JWT_CACHE_SIZE];
     size_t len;          // 0 = cache invalido
     time_t expires_at;   // epoch de expiracao
+    int32_t lifetime_s;  // expires_in of the token in the cache
 };
 
 // Survives deep sleep when the port has retained RAM, so a wake does not need a new token
@@ -143,8 +144,16 @@ bool AuthManager::fetchAndStore() {
     s_jwt[newJwt.length()] = '\0';
     s_jwt_len    = newJwt.length();
     s_expires_at = time(NULL) + expiresIn;
+    cache().lifetime_s = expiresIn;
     GLOGI(TAG, "JWT renovado (expires_in=%ds)", expiresIn);
     return true;
+}
+
+int AuthManager::renewalMarginSeconds() {
+    int margin = gov::config().token_margin_s;
+    int lifetime = cache().lifetime_s;
+    if (lifetime > 0 && lifetime / 5 < margin) margin = lifetime / 5;
+    return margin < 30 ? 30 : margin;
 }
 
 bool AuthManager::renew() {
@@ -163,8 +172,9 @@ std::string AuthManager::getJwt() {
         s_expires_at = 0;
     }
 
+    // same margin as the preventive refresh: a margin as long as the token would never reuse it
     if (s_jwt_len > 0 && s_expires_at > 0 &&
-        (s_expires_at - now) > gov::config().token_margin_s) {
+        (s_expires_at - now) > renewalMarginSeconds()) {
         return std::string(s_jwt, s_jwt_len);
     }
 

@@ -23,6 +23,9 @@ class AuthManager {
 
         static int getJwtRemainingSeconds();
 
+        // Renewal margin: min(token_margin_s, 1/5 of the token lifetime), at least 30 s
+        static int renewalMarginSeconds();
+
         static std::string getDeviceId();
 
         // Fetches a new token while keeping the current one if Keycloak does not answer

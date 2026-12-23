@@ -225,7 +225,9 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
 
 ## Sem Wi-Fi ou com a plataforma fora do ar
 
-- **Token:** pedido falhou (Keycloak fora, 503), o próximo só sai depois de `jwt_retry_s` (60 s). Um token que ainda
+- **Token:** é reaproveitado enquanto faltar mais que a margem de renovação para expirar: o menor entre
+  `token_margin_s` e 1/5 da validade, no mínimo 30 s (60 s com o token de 300 s). A mesma margem agenda o refresh
+  preventivo. Pedido falhou (Keycloak fora, 503), o próximo só sai depois de `jwt_retry_s` (60 s). Um token que ainda
   não expirou, mesmo dentro da margem de renovação, continua sendo usado para conectar. O refresh preventivo só
   derruba a conexão depois de ter o token novo e reconecta na hora (sem a espera de 5–10 s das quedas do broker,
   que servem para espalhar a frota); se o Keycloak não responde, a conexão fica como está. Com o token de 300 s o
