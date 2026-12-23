@@ -1,6 +1,6 @@
 module governance-iot/mqtt-auth
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
