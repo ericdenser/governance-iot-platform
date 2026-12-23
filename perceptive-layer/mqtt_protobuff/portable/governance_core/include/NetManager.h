@@ -8,6 +8,7 @@ namespace NetManager {
 
 bool connect(const char* ssid, const char* password, int max_retries, void (*progress)(void));
 bool isConnected();
+bool gaveUp();          // link lost and the driver stopped retrying it
 void stop();
 gov_net_info_t info();
 std::string getSSID();

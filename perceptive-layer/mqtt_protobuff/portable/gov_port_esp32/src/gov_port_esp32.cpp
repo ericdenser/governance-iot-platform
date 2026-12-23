@@ -192,6 +192,8 @@ static void p_net_info(gov_net_info_t* out) {
     out->rssi = (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.rssi : 0;
 }
 
+static bool p_net_gave_up()         { return WifiManager::hasFailed() && !WifiManager::isConnected(); }
+
 static const char* p_net_fail_reason() {
     return WifiManager::failReasonToString(WifiManager::getFailReason());
 }
@@ -597,6 +599,7 @@ const gov_port_t* gov_port_esp32(void) {
     port.woke_from_timer = p_woke_from_timer;
     port.net_stop = p_net_stop;
     port.net_fail_reason = p_net_fail_reason;
+    port.net_gave_up = p_net_gave_up;
     port.wdt_init = p_wdt_init;
     port.wdt_add = p_wdt_add;
     port.wdt_remove = p_wdt_remove;

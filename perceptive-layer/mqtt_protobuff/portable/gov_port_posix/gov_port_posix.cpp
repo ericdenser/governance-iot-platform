@@ -186,12 +186,18 @@ static bool p_net_connect(const gov_net_config_t* cfg, void (*progress)(void)) {
     s_sim.net_ssids_tried.push_back(ssid);
     if (!s_sim.net_up || s_sim.ssids_down.count(ssid)) { s_sim.connected_ssid.clear(); return false; }
     s_sim.connected_ssid = ssid;
+    s_sim.net_gave_up = false;
     return true;
 }
 
 static bool p_net_is_connected() {
     std::lock_guard<std::recursive_mutex> g(s_lock);
     return s_sim.net_up && !s_sim.connected_ssid.empty();
+}
+
+static bool p_net_gave_up() {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    return s_sim.net_gave_up;
 }
 
 static void p_net_info(gov_net_info_t* out) {
@@ -215,7 +221,7 @@ static void mqtt_emit(gov_mqtt_event_id_t id, int msg_id = 0) {
 static void* connect_thread(void*) {
     usleep(20000);
     bool up;
-    { std::lock_guard<std::recursive_mutex> g(s_lock); up = s_sim.broker_up && s_sim.net_up; }
+    { std::lock_guard<std::recursive_mutex> g(s_lock); up = s_sim.broker_up && p_net_is_connected(); }
     s_mqtt_connected = up;
     mqtt_emit(up ? GOV_MQTT_CONNECTED : GOV_MQTT_DISCONNECTED);
     return nullptr;
@@ -281,6 +287,17 @@ static void p_mqtt_stop() { s_mqtt_connected = false; }
 
 void broker_drop() {
     { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.broker_up = false; }
+    s_mqtt_connected = false;
+    mqtt_emit(GOV_MQTT_DISCONNECTED);
+}
+
+void net_drop() {
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        s_sim.ssids_down.insert(s_sim.connected_ssid);
+        s_sim.connected_ssid.clear();
+        s_sim.net_gave_up = true;
+    }
     s_mqtt_connected = false;
     mqtt_emit(GOV_MQTT_DISCONNECTED);
 }
@@ -434,6 +451,7 @@ const gov_port_t* get() {
     port.kv_init = p_kv_init;       port.kv_get_str = p_kv_get_str; port.kv_set_str = p_kv_set_str;
     port.kv_get_int = p_kv_get_int; port.kv_set_int = p_kv_set_int; port.kv_erase = p_kv_erase;
     port.net_connect = p_net_connect; port.net_is_connected = p_net_is_connected; port.net_info = p_net_info;
+    port.net_gave_up = p_net_gave_up;
     port.mqtt_start = p_mqtt_start; port.mqtt_reconnect = p_mqtt_reconnect; port.mqtt_disconnect = p_mqtt_disconnect;
     port.mqtt_publish = p_mqtt_publish; port.mqtt_subscribe = p_mqtt_subscribe; port.mqtt_stop = p_mqtt_stop;
 

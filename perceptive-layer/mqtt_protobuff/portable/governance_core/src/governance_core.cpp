@@ -60,6 +60,9 @@ static gov_config_t       s_config = {};
 static bool               telemetryPublished = false;
 static std::atomic<bool>  s_tasks_started{false};   // sensors discovered and operational tasks running
 static bool               s_net_failed = false;      // the last network attempt failed (primary and backup)
+enum class Link { NONE, PRIMARY, BACKUP };
+static Link               s_link = Link::NONE;       // network of the last connection, main loop only
+static bool               s_skip_primary = false;    // the driver just gave up on it: the backup goes first, once
 // Deep sleep cycle
 static volatile bool      s_cycle_reading = false;   // this wake's reading went to the buffer
 static volatile bool      s_offline = false;         // no network or platform this wake
@@ -602,6 +605,7 @@ static void after_wifi_connected(bool onPrimary) {
     g_macAddress = net.mac;
     SLOG_I("Rede conectada. IP:%s | MAC:%s | SSID:%s | RSSI:%d dBm", net.ip, net.mac, net.ssid, net.rssi);
     s_net_failed = false;
+    s_link       = onPrimary ? Link::PRIMARY : Link::BACKUP;
 
     AppState::resolveError(ErrorCode::WIFI_TIMEOUT);
     if (onPrimary) AppState::resolveError(ErrorCode::WIFI_ON_BACKUP);
@@ -667,7 +671,20 @@ static void check_switch_timeout() {
     gov::port().restart();
 }
 
+// Link lost while running: the other network at once, without waiting for the broker retries
+static void check_link_lost() {
+    if (s_link == Link::NONE || !s_tasks_started || sleep_cycle() || s_switch_started_us != 0) return;
+    if (!AppState::is(DeviceState::OPERATIONAL) && !AppState::is(DeviceState::ERROR)) return;
+    if (!NetManager::gaveUp() || gov::kv::get_str("crypto_store", "wifi2_ssid").empty()) return;
+    s_skip_primary = s_link == Link::PRIMARY;
+    SLOG_W("Rede perdida: indo para a %s", s_skip_primary ? "reserva" : "principal");
+    AppState::transition(DeviceState::WIFI_CONNECTING, {TAG, "check_link_lost"});
+}
+
 static void handle_wifi_connecting() {
+    bool skipPrimary = s_skip_primary;
+    s_skip_primary   = false;
+    s_link           = Link::NONE;
     std::string primary = gov::kv::get_str("crypto_store", "wifi_ssid");
     std::string backup  = gov::kv::get_str("crypto_store", "wifi2_ssid");
 
@@ -690,10 +707,10 @@ static void handle_wifi_connecting() {
         switch_failed(backup, "broker");
     }
 
-    bool onPrimary = connect_slot(primary, gov::kv::get_str("crypto_store", "wifi_pass"));
+    bool onPrimary = !skipPrimary && connect_slot(primary, gov::kv::get_str("crypto_store", "wifi_pass"));
     if (!onPrimary) {
         std::string reason = NetManager::failReason();
-        SLOG_E("Timeout ao conectar em [%s]", primary.c_str());
+        if (!skipPrimary) SLOG_E("Timeout ao conectar em [%s]", primary.c_str());
         // the primary failed every retry: the backup network, if one is stored
         if (backup.empty() || !connect_slot(backup, gov::kv::get_str("crypto_store", "wifi2_pass"))) {
             s_net_failed = true;
@@ -1339,6 +1356,7 @@ gov_err_t governance_core_run(const gov_port_t* port, const gov_config_t* cfg, c
             AppState::transition(DeviceState::ERROR, {TAG, "main_loop"});
         }
         check_switch_timeout();
+        check_link_lost();
         if (MqttManager::takeBootAudit()) {
             AppState::transition(DeviceState::BOOT_AUDIT, {TAG, "main_loop"});
         }

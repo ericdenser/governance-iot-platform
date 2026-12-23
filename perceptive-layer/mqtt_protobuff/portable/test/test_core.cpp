@@ -508,6 +508,88 @@ static void scenario_backup_resolved() {
     CHECK(wait_for([] { return kv_get("error_store", "active_mask_hi") == "0"; }, 3000), "the stored mask no longer has it");
 }
 
+static void start_sleep_cycle() {
+    gov_config_defaults(&s_cfg);
+    s_cfg.telemetry_interval_ms      = 200;
+    s_cfg.status_interval_ms         = 200;
+    s_cfg.boot_timeout_s             = 3600;
+    s_cfg.deep_sleep_cycle           = true;
+    s_cfg.deep_sleep_wake_interval_s = 777;
+    pthread_t t;
+    pthread_create(&t, nullptr, cycle_thread, nullptr);
+    pthread_detach(t);
+}
+
+static std::string networks_tried() {
+    SimLock lock;
+    std::string all;
+    for (const auto& s : sim().net_ssids_tried) all += (all.empty() ? "" : ",") + s;
+    return all;
+}
+
+// Primary lost while running: straight to the backup, without waiting for the broker retries or trying the primary again
+static void scenario_backup_runtime() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the primary");
+    net_drop();
+    CHECK(wait_for([] { return connected_to("spare"); }, 4000), "on the backup within seconds");
+    CHECK(networks_tried() == "lab,spare", "the primary the driver gave up on is not tried again");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "primary_ssid"); }, 20000), "reports WIFI_ON_BACKUP");
+    size_t before = telemetry_published();
+    CHECK(wait_for([before] { return telemetry_published() > before + 5; }, 8000), "telemetry flows on the backup");
+    CHECK(!logged("Não foi possível conectar"), "no WIFI_TIMEOUT");
+    CHECK(sim().restarts == 0, "does not restart");
+}
+
+// The backup is lost later and the primary is back: returns to it and closes the warning
+static void scenario_backup_runtime_return() {
+    provision_backup();
+    sim().ssids_down = {"lab"};
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the backup");
+    { SimLock lock; sim().ssids_down.clear(); }
+    net_drop();
+    CHECK(wait_for([] { return connected_to("lab"); }, 4000), "back on the primary within seconds");
+    CHECK(wait_for([] { return logged("[WIFI_ON_BACKUP] marcado como resolvido"); }, 3000), "resolves WIFI_ON_BACKUP");
+}
+
+// Both lost: one immediate try of the backup, then the usual 10 s pace, and it recovers
+static void scenario_backup_runtime_both_down() {
+    provision_backup();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL on the primary");
+    { SimLock lock; sim().ssids_down = {"spare"}; }
+    net_drop();
+    CHECK(wait_for([] { return networks_tried() == "lab,spare"; }, 4000), "tries the backup at once");
+    usleep(5000000);
+    CHECK(networks_tried() == "lab,spare", "waits before trying again");
+    CHECK(wait_for([] { return networks_tried() == "lab,spare,lab,spare"; }, 9000), "then tries both");
+    { SimLock lock; sim().ssids_down.clear(); }
+    CHECK(wait_for([] { return connected_to("lab"); }, 13000), "recovers on the primary");
+    CHECK(sim().restarts == 0, "does not restart");
+}
+
+// Deep sleep: every wake starts on the primary and only then goes to the backup
+static void scenario_backup_cycle() {
+    provision_backup();
+    sim().ssids_down = {"lab"};
+    start_sleep_cycle();
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 20000), "publishes and sleeps");
+    CHECK(networks_tried() == "lab,spare", "the primary first, then the backup, once each");
+    CHECK(telemetry_published() >= 1, "the reading was sent on the backup");
+    CHECK(kv_get("crypto_store", "wifi_ssid") == "lab", "the primary stays the primary");
+}
+
+// The wake after one spent on the backup: the primary first again
+static void scenario_backup_cycle_next_wake() {
+    provision_backup();
+    kv_set("error_store", "active_mask_hi", "1");
+    start_sleep_cycle();
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 20000), "publishes and sleeps");
+    CHECK(networks_tried() == "lab", "only the primary was needed");
+}
+
 static void send_wifi_set(const char* ssid_json, const char* pass_json) {
     std::string cmd = std::string("{\"command\":\"WIFI_SET\",\"payload\":{\"ssid\":") + ssid_json +
                       ",\"password\":" + pass_json + "}}";
@@ -1130,6 +1212,11 @@ int main(int argc, char** argv) {
     else if (name == "backup_fallback")          scenario_backup_fallback();
     else if (name == "backup_unused")            scenario_backup_unused();
     else if (name == "backup_resolved")          scenario_backup_resolved();
+    else if (name == "backup_cycle")             scenario_backup_cycle();
+    else if (name == "backup_cycle_next_wake")   scenario_backup_cycle_next_wake();
+    else if (name == "backup_runtime")           scenario_backup_runtime();
+    else if (name == "backup_runtime_return")    scenario_backup_runtime_return();
+    else if (name == "backup_runtime_both_down") scenario_backup_runtime_both_down();
     else if (name == "unknown_command")          scenario_unknown_command();
     else if (name == "wifi_set")                 scenario_wifi_set();
     else if (name == "wifi_set_invalid")         scenario_wifi_set_invalid();

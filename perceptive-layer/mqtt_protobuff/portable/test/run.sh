@@ -38,7 +38,8 @@ fail=0
 run_all "$OUT/test_units" sensor_kernel sensor_flags slot_ring
 run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_overlap platform_dedupe \
          boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage \
-         reading_time no_clock no_clock_age backup_fallback backup_unused backup_resolved no_backup wifi_set wifi_set_invalid wifi_set_escaped \
+         reading_time no_clock no_clock_age backup_fallback backup_unused backup_resolved no_backup \
+         backup_cycle backup_cycle_next_wake backup_runtime backup_runtime_return backup_runtime_both_down wifi_set wifi_set_invalid wifi_set_escaped \
          wifi_switch_request wifi_switch_twice wifi_switch_no_backup wifi_switch_success wifi_switch_bad_wifi \
          wifi_switch_no_broker wifi_switch_after_broker_timeout wifi_switch_after_reboot wifi_switch_swap_interrupted \
          platform_down_boot platform_down_cycle platform_down_new_image kc_down_cached_token \

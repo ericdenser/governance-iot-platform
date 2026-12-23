@@ -13,6 +13,8 @@ bool connect(const char* ssid, const char* password, int max_retries, void (*pro
 
 bool isConnected() { return gov::port().net_is_connected(); }
 
+bool gaveUp() { return gov::port().net_gave_up && gov::port().net_gave_up(); }
+
 void stop() { if (gov::port().net_stop) gov::port().net_stop(); }
 
 gov_net_info_t info() {

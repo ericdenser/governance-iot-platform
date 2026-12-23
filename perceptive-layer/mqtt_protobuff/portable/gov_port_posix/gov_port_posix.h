@@ -30,6 +30,7 @@ struct Sim {
     std::set<std::string>    ssids_down;             // networks that never connect
     std::vector<std::string> net_ssids_tried;        // every net_connect() SSID, in order
     std::string              connected_ssid;         // network of the last successful net_connect()
+    bool                     net_gave_up = false;    // link lost and the driver stopped retrying
     bool broker_up = true;
     bool kc_up = true;                               // Keycloak answers the token request (503 otherwise)
     int  token_requests = 0;                         // token requests that reached Keycloak
@@ -80,6 +81,9 @@ struct SimLock {
 
 // Broker goes away: the client sees a disconnect and reconnects fail until broker_up is set again
 void broker_drop();
+
+// The network in use disappears and the driver gives up on it
+void net_drop();
 
 // Delivers a message as if the broker had sent it
 void broker_send(const std::string& topic, const std::string& payload);

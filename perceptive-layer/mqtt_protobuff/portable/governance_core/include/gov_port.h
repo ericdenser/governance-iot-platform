@@ -171,6 +171,7 @@ typedef struct gov_port {
 
     void (*net_stop)(void);                         // turn the radio off before sleeping
     const char* (*net_fail_reason)(void);           // text for the last net_connect() failure
+    bool (*net_gave_up)(void);                      // link lost and the driver stopped retrying it. NULL = never
 
     void (*wdt_init)(uint32_t timeout_ms);
     void (*wdt_add)(void);                          // watch the calling thread

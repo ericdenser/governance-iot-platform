@@ -211,6 +211,10 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
 - **Conexão:** o core tenta a principal (`max_net_retries`). Se falhar e houver reserva, conecta nela e abre o erro
   `WIFI_ON_BACKUP` (detalhes `primary_ssid`, `reason`). A cada boot começa pela principal; conectou nela, o erro é
   resolvido. O core não volta sozinho para a principal enquanto está conectado na reserva.
+- **Queda em funcionamento:** quando o rádio esgota as tentativas na rede em uso (`net_gave_up` da porta), o core vai
+  direto para a outra: da principal para a reserva, ou da reserva para a principal. As duas fora: tenta de novo a cada
+  ~10 s. Na reserva, só volta à principal num reinício ou se a reserva cair. Sem reserva gravada nada muda.
+- **Deep sleep:** cada despertar tenta a principal (todas as tentativas) e só depois a reserva.
 - **`WIFI_SET`** `{"ssid","password"}`: SSID de 1 a 32 bytes, senha vazia (rede aberta) ou de 8 a 63 caracteres.
   Grava a reserva sem trocar a conexão e publica `COMMAND_COMPLETE` na hora. O comando nunca vai para o log.
 - **`WIFI_SWITCH`** `{}`: exige reserva gravada. Grava `crypto_store/wifi_switch = 1` e reinicia em 5 s. No boot tenta
