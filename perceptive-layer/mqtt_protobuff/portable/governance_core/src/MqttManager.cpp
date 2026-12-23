@@ -34,7 +34,9 @@ static int64_t          s_refresh_period_us = 0;
 static bool          s_is_connected    = false;
 static bool          s_error_reported  = false;
 static bool          s_boot_audited    = false;
-static bool          s_jwt_pending     = false;
+static volatile bool s_jwt_pending     = false;
+static volatile bool s_connect_failed  = false;
+static volatile bool s_audit_pending   = false;
 static int           s_low_mem_fails   = 0;
 static gov::Sem      s_ack_sem;
 static volatile int  s_last_acked_id   = -1;
@@ -66,9 +68,14 @@ static void schedule_reconnect();
 
 static void do_refresh() {
     if (!s_started) return;
-    GLOGI(TAG, "Safe JWT refresh — invalidating cache + reconnecting.");
-    AuthManager::invalidateCache();
-    // DISCONNECTED schedules the reconnect, which fetches the new JWT
+    // the connection stays up until a new token is in hand
+    if (!AuthManager::renew()) {
+        s_refresh_at_us = gov::now_us() + (int64_t)gov::config().jwt_retry_s * 1000000LL;
+        GLOGW(TAG, "Refresh do JWT falhou: conexao mantida, nova tentativa em %us", (unsigned)gov::config().jwt_retry_s);
+        return;
+    }
+    GLOGI(TAG, "JWT renovado: reconectando com o novo token.");
+    // DISCONNECTED schedules the reconnect, which takes the new JWT from the cache
     gov::port().mqtt_disconnect();
 }
 
@@ -104,6 +111,11 @@ static void mqtt_worker_task(void*) {
     for (;;) {
         WatchdogManager::reset();
         gov::sleep_ms(WORKER_TICK_MS);
+        // no client yet: the token failed at init, asked again every jwt_retry_s
+        if (s_jwt_pending && !s_started && AuthManager::retryAllowed()) {
+            MqttManager::init_mqtt();
+            continue;
+        }
         int64_t now = gov::now_us();
         if (s_refresh_at_us != 0 && now >= s_refresh_at_us) {
             s_refresh_at_us = now + s_refresh_period_us;
@@ -145,15 +157,17 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
         case GOV_MQTT_CONNECTED:
             GLOGI(TAG, "Conectado ao Broker MQTT com sucesso!");
             s_is_connected    = true;
+            s_connect_failed  = false;
             s_reconnect_count = 0;
             s_low_mem_fails   = 0;
             s_error_reported  = false;
             s_reconnect_at_us = 0;
             // primeira conexao do boot sempre passa pelo BOOT_AUDIT (subscribe + validacao do fw),
             // mesmo que o broker tenha caido antes e o estado ja esteja em ERROR
+            // the main loop runs it: a transition from here could be overwritten by the state it is in
             if (!s_boot_audited) {
-                s_boot_audited = true;
-                AppState::transition(DeviceState::BOOT_AUDIT, {TAG, "mqtt_event_handler"});
+                s_boot_audited  = true;
+                s_audit_pending = true;
             } else {
                 resubscribe_all();
                 AppState::resolveError(ErrorCode::MQTT_DISCONNECTED);
@@ -163,7 +177,8 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
 
         case GOV_MQTT_DISCONNECTED:
             GLOGW(TAG, "Desconectado do Broker MQTT.");
-            s_is_connected = false;
+            s_is_connected   = false;
+            s_connect_failed = true;
             schedule_reconnect();
             break;
 
@@ -194,7 +209,8 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
                 AuthManager::invalidateCache();
             }
 
-            s_is_connected = false;
+            s_is_connected   = false;
+            s_connect_failed = true;
             schedule_reconnect();
             break;
         }
@@ -221,10 +237,14 @@ void MqttManager::init_mqtt(void) {
         return;
     }
 
+    // started before the token: it also retries the token when Keycloak is away
+    if (!s_worker_started) {
+        s_worker_started = gov::start_thread("mqtt_worker", WORKER_STACK_SIZE, 5, mqtt_worker_task, nullptr);
+    }
+
     s_current_jwt = AuthManager::getJwt();
     if (s_current_jwt.empty()) {
-        // Keycloak fora: o tryReconnect chama o init_mqtt de novo
-        GLOGE(TAG, "Falha ao obter JWT do Keycloak - nova tentativa no tryReconnect");
+        if (!s_jwt_pending) GLOGE(TAG, "Sem JWT: o worker tenta de novo a cada %us", (unsigned)gov::config().jwt_retry_s);
         s_jwt_pending = true;
         return;
     }
@@ -238,10 +258,6 @@ void MqttManager::init_mqtt(void) {
 
     GLOGI(TAG, "JWT obtido (%u chars) + deviceId=%s. Preparando conexao MQTT...",
              (unsigned)s_current_jwt.size(), s_device_id.c_str());
-
-    if (!s_worker_started) {
-        s_worker_started = gov::start_thread("mqtt_worker", WORKER_STACK_SIZE, 5, mqtt_worker_task, nullptr);
-    }
 
     gov_mqtt_config_t cfg = make_config();
     if (!gov::port().mqtt_start(&cfg, mqtt_event_handler)) {
@@ -331,13 +347,22 @@ bool MqttManager::isConnected() {
 }
 
 void MqttManager::tryReconnect() {
-    if (!s_started) {
-        // client nao foi criado por falta de JWT no init
-        if (s_jwt_pending) init_mqtt();
-        return;
-    }
+    // no client yet (token failed at init): the worker retries it
+    if (!s_started) return;
     s_reconnect_count = 0;
     schedule_reconnect();
+}
+
+bool MqttManager::unreachable() {
+    return !s_is_connected && (s_jwt_pending || s_connect_failed);
+}
+
+bool MqttManager::bootAuditPending() { return s_audit_pending; }
+
+bool MqttManager::takeBootAudit() {
+    if (!s_audit_pending) return false;
+    s_audit_pending = false;
+    return true;
 }
 
 void MqttManager::setCallback(MessageCallback cb) {
@@ -347,6 +372,7 @@ void MqttManager::setCallback(MessageCallback cb) {
 
 void MqttManager::destroy() {
 
+    s_jwt_pending = false;   // about to sleep: no more token requests
     if (!s_started) { return; }
 
     s_reconnect_at_us = 0;

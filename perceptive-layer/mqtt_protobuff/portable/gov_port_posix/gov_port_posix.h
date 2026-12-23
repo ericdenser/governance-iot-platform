@@ -31,6 +31,8 @@ struct Sim {
     std::vector<std::string> net_ssids_tried;        // every net_connect() SSID, in order
     std::string              connected_ssid;         // network of the last successful net_connect()
     bool broker_up = true;
+    bool kc_up = true;                               // Keycloak answers the token request (503 otherwise)
+    int  token_requests = 0;                         // token requests that reached Keycloak
     int  token_ttl_s = 300;
     gov_reset_reason_t reset = GOV_RESET_POWERON;
 

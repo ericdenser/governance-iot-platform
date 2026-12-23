@@ -303,6 +303,11 @@ static bool p_http(const gov_http_request_t* req, gov_http_body_cb_t on_body, vo
         ttl = s_sim.token_ttl_s;
     }
     if (strstr(req->url, "/protocol/openid-connect/token") == nullptr) { *status_out = 404; return true; }
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        s_sim.token_requests++;
+        if (!s_sim.kc_up) { *status_out = 503; return true; }
+    }
     char body[160];
     int n = snprintf(body, sizeof(body), "{\"access_token\":\"jwt-%d\",\"expires_in\":%d}", s_sim.http_requests, ttl);
     on_body(body, (size_t)n, ctx);

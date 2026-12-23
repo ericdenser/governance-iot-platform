@@ -225,3 +225,16 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
 - `wifi_switch`: 1 pedido, 2 tentando, 3 sem broker, 4 trocando as redes. A troca guarda a principal antiga em
   `wifi_old_ssid`/`wifi_old_pass` antes de gravar; um boot com 4 termina a troca.
 - No ESP32 o port aplica as credenciais a cada `net_connect`. Linux não usa (o Wi-Fi é do sistema).
+
+## Plataforma fora do ar
+
+- **Token:** pedido falhou (Keycloak fora, 503), o próximo só sai depois de `jwt_retry_s` (60 s). Um token que ainda
+  não expirou, mesmo dentro da margem de renovação, continua sendo usado para conectar. O refresh preventivo só
+  derruba a conexão depois de ter o token novo; se o Keycloak não responde, a conexão fica como está.
+- **Sem deep sleep:** sem token ou sem broker no boot, o device descobre os sensores e segue lendo (com
+  `telemetry_buffer`, as leituras ficam guardadas). O worker do MQTT pede o token de novo a cada `jwt_retry_s`; quando
+  conecta, roda o `BOOT_AUDIT` (validação do OTA, comandos, troca de Wi-Fi) e envia o que foi guardado.
+- **Deep sleep:** uma tentativa por despertar; falhou, dorme até o próximo ciclo (`DEEP_SLEEP`). A leitura desse
+  ciclo ainda se perde: o buffer fica na RAM comum.
+- **Boot timeout:** cancelado quando as tasks de operação sobem, exceto numa imagem de OTA ainda não confirmada no
+  broker: essa reinicia no timeout para o bootloader voltar à imagem anterior.

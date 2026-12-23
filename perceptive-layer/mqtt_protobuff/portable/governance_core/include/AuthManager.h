@@ -25,6 +25,12 @@ class AuthManager {
 
         static std::string getDeviceId();
 
+        // Fetches a new token while keeping the current one if Keycloak does not answer
+        static bool renew();
+
+        // false during the jwt_retry_s wait after a failed token request
+        static bool retryAllowed();
+
 
     private:
 
@@ -36,6 +42,7 @@ class AuthManager {
 
 
         static bool fetchJwt(std::string& jwtOut, int& expiresInOut, std::string& errOut);
+        static bool fetchAndStore();
 
 
 };

@@ -687,6 +687,84 @@ static void scenario_no_backup() {
     CHECK(logged("Timeout ao conectar em [lab]"), "reports the primary timeout");
 }
 
+
+static int logged_count(const char* text) {
+    int n = 0;
+    for (const auto& l : sim().log) if (l.find(text) != std::string::npos) n++;
+    return n;
+}
+
+// Keycloak and broker both away from boot (platform down)
+static void start_platform_down(bool cycle, uint32_t boot_timeout_s) {
+    provision();
+    sim().kc_up = false;
+    sim().broker_up = false;
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri            = "mqtt://broker:1883";
+    s_cfg.keycloak_url               = "http://kc:8080";
+    s_cfg.telemetry_interval_ms      = 200;
+    s_cfg.status_interval_ms         = 200;
+    s_cfg.boot_timeout_s             = boot_timeout_s;
+    s_cfg.telemetry_buffer           = true;
+    s_cfg.jwt_retry_s                = 2;
+    s_cfg.deep_sleep_cycle           = cycle;
+    s_cfg.deep_sleep_wake_interval_s = 777;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+}
+
+// Plugged-in device, platform down at boot: reads and keeps, asks for the token every jwt_retry_s, sends all once back
+static void scenario_platform_down_boot() {
+    start_platform_down(false, 8);   // the simulated boot takes ~5 s
+    CHECK(wait_for([] { return logged("leitura guardada"); }, 10000), "reads the sensors and keeps the readings");
+    int asked_before = sim().token_requests;
+    usleep(8000000);
+    CHECK(sim().restarts == 0, "no restart past the boot timeout");
+    int asked = sim().token_requests - asked_before;
+    printf("    token requests in 8 s: %d\n", asked);
+    CHECK(asked >= 3 && asked <= 5, "asks Keycloak about every jwt_retry_s (2 s), not in a loop");
+
+    int kept = logged_count("leitura guardada");
+    sim().kc_up = true;
+    sim().broker_up = true;
+    CHECK(wait_for([] { for (auto& t : sim().subscriptions) if (t == "commands/dev-1/#") return true; return false; }, 8000),
+          "once the platform is back the boot audit runs (subscribes to its commands)");
+    CHECK(wait_for([] { return published_on("status/dev-1"); }, 5000), "publishes status");
+    CHECK(wait_for([kept] { return (int)telemetry_published() >= kept; }, 20000), "every reading kept while offline is sent");
+    CHECK(no_gap(telemetry_from(0), 450), "none lost, in order");
+    CHECK(sim().restarts == 0, "no restart");
+}
+
+// Deep sleep cycle, platform down: one try, then sleeps instead of staying awake until the boot timeout
+static void scenario_platform_down_cycle() {
+    start_platform_down(true, 3600);
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 10000), "sleeps for the configured interval");
+    CHECK(sim().token_requests == 1, "asked for the token once");
+    CHECK(kv_get("main_store", "hib_reason") == "DEEP_SLEEP", "records a normal cycle sleep");
+}
+
+// A new image not confirmed yet still restarts at the boot timeout, so the bootloader rolls it back
+static void scenario_platform_down_new_image() {
+    sim().ota_pending_verify = true;
+    start_platform_down(false, 3);
+    CHECK(wait_for([] { return sim().restarts == 1; }, 8000), "restarts when the update was never confirmed");
+}
+
+// Keycloak down while the broker comes back: the token still valid is used to reconnect
+static void scenario_kc_down_cached_token() {
+    start_buffered();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    usleep(1000000);
+    sim().kc_up = false;
+    broker_drop();
+    usleep(2000000);
+    size_t before = telemetry_published();
+    sim().broker_up = true;
+    CHECK(wait_for([before] { return telemetry_published() > before + 3; }, 20000),
+          "reconnects with the token it still has");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -722,6 +800,10 @@ int main(int argc, char** argv) {
     else if (name == "wifi_switch_after_reboot") scenario_wifi_switch_after_reboot();
     else if (name == "wifi_switch_swap_interrupted") scenario_wifi_switch_swap_interrupted();
     else if (name == "no_backup")                scenario_no_backup();
+    else if (name == "platform_down_boot")       scenario_platform_down_boot();
+    else if (name == "platform_down_cycle")      scenario_platform_down_cycle();
+    else if (name == "platform_down_new_image")  scenario_platform_down_new_image();
+    else if (name == "kc_down_cached_token")     scenario_kc_down_cached_token();
     else { printf("unknown scenario\n"); return 2; }
     return s_failed ? 1 : 0;
 }

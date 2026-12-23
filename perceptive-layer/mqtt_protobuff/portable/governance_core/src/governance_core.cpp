@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <atomic>
 #include <string>
 #include <time.h>
 #include <sys/time.h>
@@ -57,6 +58,7 @@ static gov_config_t       s_config = {};
 
 // set by the publisher after a real publish, used by the deep sleep cycle
 static bool               telemetryPublished = false;
+static std::atomic<bool>  s_tasks_started{false};   // sensors discovered and operational tasks running
 static bool               statusPublished = false;
 
 // Deep sleep cycle and battery hibernation need the port to be able to sleep
@@ -757,7 +759,14 @@ static void handle_time_sync() {
     AppState::transition(DeviceState::MQTT_INIT, {TAG, "handle_time_sync"});
 }
 
+static void start_operational_tasks();
+
 static void handle_sensor_discovery() {
+    // already found while offline: hot-plug keeps the list current
+    if (s_tasks_started) {
+        AppState::transition(DeviceState::OPERATIONAL, {TAG, "handle_sensor_discovery"});
+        return;
+    }
     SLOG_I("Iniciando descoberta de sensores...");
 
     if (gov_sensor_count() > 0) {
@@ -770,6 +779,7 @@ static void handle_sensor_discovery() {
     }
 
     SLOG_I("Sensores ativos: [%s]", g_activeSensors.empty() ? "(nenhum)" : g_activeSensors.c_str());
+    start_operational_tasks();
     AppState::transition(DeviceState::OPERATIONAL, {TAG, "handle_sensor_discovery"});
 }
 
@@ -948,13 +958,19 @@ static void handle_boot_audit() {
     AppState::transition(DeviceState::SENSORS_INIT, {TAG, "handle_boot_audit"});
 }
 
+// Running an update that has not reached the broker yet: only a restart lets the bootloader roll it back
+static bool update_unconfirmed() {
+    const gov_ota_port_t* ota = gov::port().ota;
+    return !valid_firmware && ota != nullptr && ota->pending_verify != nullptr && ota->pending_verify();
+}
+
 // Restarts (or sleeps, in a deep sleep cycle) a device still running after the boot timeout
 // Restarts a device stuck before OPERATIONAL. A plugged-in device that got there is left alone (the task
 // watchdog covers hangs from then on); in the deep sleep cycle it still bounds how long the device stays awake.
 static void boot_timeout_task(void* /*pv*/) {
     for (uint32_t waited_s = 1; waited_s <= CFG.boot_timeout_s; waited_s++) {
         gov::sleep_ms(1000);
-        if (!sleep_cycle() && AppState::is(DeviceState::OPERATIONAL)) {
+        if (!sleep_cycle() && s_tasks_started && !update_unconfirmed()) {
             GLOGI(TAG, "OPERATIONAL em %us: boot timeout cancelado.", (unsigned)waited_s);
             return;
         }
@@ -1036,20 +1052,24 @@ static void telemetry_sender_task(void* /*pvParameters*/) {
     }
 }
 
-static void handle_operational() {
-    static bool started = false;
-    if (!started) {
+// Once per boot; offline the device never stays in OPERATIONAL long enough for handle_operational to do it
+static void start_operational_tasks() {
+    if (!s_tasks_started) {
         if (CFG.telemetry_buffer && TelemetryBuffer::init(CFG.telemetry_buffer_size)) {
             gov::start_thread("tele_send", TASK_STACK_PUBLISH, 5, telemetry_sender_task, nullptr);
         }
         gov::start_thread("telemetry", TASK_STACK_TELEMETRY, 4, telemetry_task,      nullptr);
         gov::start_thread("status",    4096,                 4, status_task,         nullptr);
         gov::start_thread("mqtt_pub",  TASK_STACK_PUBLISH,   5, mqtt_publisher_task, nullptr);
-        started = true;
+        s_tasks_started = true;
         SLOG_I("Tasks operacionais iniciadas (telemetria %us / status %us) | Sensores: %s",
                (unsigned)(CFG.telemetry_interval_ms / 1000), (unsigned)(CFG.status_interval_ms / 1000),
                g_activeSensors.empty() ? "(nenhum)" : g_activeSensors.c_str());
     }
+}
+
+static void handle_operational() {
+    start_operational_tasks();
     if (CommandProcessor::takeCompletedNow()) {
         publish_command_complete();
         AppState::transition(DeviceState::OPERATIONAL, {TAG, "handle_operational"});
@@ -1066,6 +1086,24 @@ static std::string json_escape(const std::string& in) {
         else out += (char)c;
     }
     return out;
+}
+
+// Platform out of reach: a sleep cycle sleeps until the next wake, otherwise the device runs without it
+static void go_offline() {
+    if (sleep_cycle()) {
+        SLOG_W("Plataforma fora: dormindo ate o proximo ciclo");
+        enter_deep_sleep(CFG.deep_sleep_wake_interval_s, HIBERNATION_REASON_DEEP_SLEEP);
+    }
+    SLOG_W("Plataforma fora: seguindo sem conexao (token pedido de novo a cada %us)", (unsigned)CFG.jwt_retry_s);
+    AppState::transition(DeviceState::SENSORS_INIT, {TAG, "go_offline"});
+}
+
+// Waits for the first broker connection; gives up as soon as the platform is known to be away
+static void handle_mqtt_waiting() {
+    for (int i = 0; i < 25 && !MqttManager::bootAuditPending(); i++) gov::sleep_ms(200);
+    if (!MqttManager::bootAuditPending() && MqttManager::unreachable() && (sleep_cycle() || !s_tasks_started)) {
+        go_offline();
+    }
 }
 
 static void handle_error() {
@@ -1089,9 +1127,13 @@ static void handle_error() {
     }
 
     if (!MqttManager::isConnected()) {
+        if (MqttManager::unreachable() && (sleep_cycle() || !s_tasks_started)) {
+            go_offline();
+            return;
+        }
         SLOG_W("MQTT desconectado. Aguardando reconexão...");
         MqttManager::tryReconnect();
-        gov::sleep_ms(15000);
+        for (int i = 0; i < 30 && !MqttManager::isConnected(); i++) gov::sleep_ms(500);
         return;
     }
 
@@ -1167,6 +1209,7 @@ void gov_config_defaults(gov_config_t* cfg) {
     cfg->keycloak_url               = "http://REPLACE_ME:8080";
     cfg->keycloak_realm             = "IOT-REALM";
     cfg->token_margin_s             = 300;
+    cfg->jwt_retry_s                = 60;
     cfg->telemetry_interval_ms      = 5000;
     cfg->status_interval_ms         = 30000;
     cfg->telemetry_buffer           = false;
@@ -1250,13 +1293,16 @@ gov_err_t governance_core_run(const gov_port_t* port, const gov_config_t* cfg, c
             AppState::transition(DeviceState::ERROR, {TAG, "main_loop"});
         }
         check_switch_timeout();
+        if (MqttManager::takeBootAudit()) {
+            AppState::transition(DeviceState::BOOT_AUDIT, {TAG, "main_loop"});
+        }
 
         switch (AppState::get()) {
             case DeviceState::NVS_INIT:              handle_nvs_init();               break;
             case DeviceState::WIFI_CONNECTING:       handle_wifi_connecting();        break;
             case DeviceState::TIME_SYNC:             handle_time_sync();              break;
             case DeviceState::MQTT_INIT:             handle_mqtt_connecting();        break;
-            case DeviceState::MQTT_WAITING_CONNECT:  gov::sleep_ms(5000); break;
+            case DeviceState::MQTT_WAITING_CONNECT:  handle_mqtt_waiting();           break;
             case DeviceState::ERROR:                 handle_error();                  break;
             case DeviceState::BOOT_AUDIT:            handle_boot_audit();             break;
             case DeviceState::SENSORS_INIT:          handle_sensor_discovery();       break;

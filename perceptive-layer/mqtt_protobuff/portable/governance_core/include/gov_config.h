@@ -13,6 +13,7 @@ typedef struct {
     const char* keycloak_url;
     const char* keycloak_realm;
     int         token_margin_s;            // renew the JWT this long before it expires
+    uint32_t    jwt_retry_s;               // wait this long after a failed token request before the next one
 
     uint32_t telemetry_interval_ms;
     uint32_t status_interval_ms;

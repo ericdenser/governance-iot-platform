@@ -110,6 +110,47 @@ std::string AuthManager::getDeviceId() {
     return loadFromNVS("client_id");
 }
 
+static int64_t s_last_fail_us = 0;   // monotonic time of the last failed token request, 0 = none
+
+bool AuthManager::retryAllowed() {
+    return s_last_fail_us == 0 ||
+           gov::now_us() - s_last_fail_us >= (int64_t)gov::config().jwt_retry_s * 1000000LL;
+}
+
+// One token request; on failure the next one waits jwt_retry_s
+bool AuthManager::fetchAndStore() {
+    std::string newJwt;
+    int expiresIn = 0;
+    std::string err;
+    if (!fetchJwt(newJwt, expiresIn, err)) {
+        s_last_fail_us = gov::now_us() | 1;
+        AppState::setError(ErrorCode::HTTP_REQUEST_FAIL, err, {TAG, "getJwt"});
+        GLOGW(TAG, "Token nao obtido: nova tentativa em %us", (unsigned)gov::config().jwt_retry_s);
+        return false;
+    }
+    s_last_fail_us = 0;
+
+    // Copia pro cache. Recusa se exceder.
+    if (newJwt.length() >= JWT_CACHE_SIZE) {
+        GLOGE(TAG, "JWT (%zu bytes) exceeds buffer (%d bytes)",
+                 newJwt.length(), JWT_CACHE_SIZE);
+        AppState::setError(ErrorCode::MEMORY_ALOCATION_FAIL,
+                           "JWT too large for RTC cache",
+                           {TAG, "getJwt"});
+        return false;
+    }
+    memcpy(s_jwt, newJwt.data(), newJwt.length());
+    s_jwt[newJwt.length()] = '\0';
+    s_jwt_len    = newJwt.length();
+    s_expires_at = time(NULL) + expiresIn;
+    GLOGI(TAG, "JWT renovado (expires_in=%ds)", expiresIn);
+    return true;
+}
+
+bool AuthManager::renew() {
+    return retryAllowed() && fetchAndStore();
+}
+
 std::string AuthManager::getJwt() {
     time_t now = time(NULL);
 
@@ -127,29 +168,14 @@ std::string AuthManager::getJwt() {
         return std::string(s_jwt, s_jwt_len);
     }
 
-    std::string newJwt;
-    int expiresIn = 0;
-    std::string err;
-    if (!fetchJwt(newJwt, expiresIn, err)) {
-        AppState::setError(ErrorCode::HTTP_REQUEST_FAIL, err, {TAG, "getJwt"});
-        return "";
-    }
+    if (retryAllowed() && fetchAndStore()) return std::string(s_jwt, s_jwt_len);
 
-    // Copia pro cache. Recusa se exceder.
-    if (newJwt.length() >= JWT_CACHE_SIZE) {
-        GLOGE(TAG, "JWT (%zu bytes) exceeds buffer (%d bytes)",
-                 newJwt.length(), JWT_CACHE_SIZE);
-        AppState::setError(ErrorCode::MEMORY_ALOCATION_FAIL,
-                           "JWT too large for RTC cache",
-                           {TAG, "getJwt"});
-        return "";
+    // Keycloak away: a token inside the renewal margin still connects
+    if (s_jwt_len > 0 && s_expires_at > time(NULL)) {
+        GLOGW(TAG, "Usando o token atual (%llds restantes)", (long long)(s_expires_at - time(NULL)));
+        return std::string(s_jwt, s_jwt_len);
     }
-    memcpy(s_jwt, newJwt.data(), newJwt.length());
-    s_jwt[newJwt.length()] = '\0';
-    s_jwt_len    = newJwt.length();
-    s_expires_at = time(NULL) + expiresIn;
-    GLOGI(TAG, "JWT renovado (expires_in=%ds)", expiresIn);
-    return std::string(s_jwt, s_jwt_len);
+    return "";
 }
 
 bool AuthManager::saveCredentials(const std::string& clientId, const std::string& clientSecret) {
