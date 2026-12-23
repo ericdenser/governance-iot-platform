@@ -8,6 +8,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,6 +28,8 @@ public class AdminOnlyFilter extends OncePerRequestFilter {
     private static final Logger logger = LoggerFactory.getLogger(AdminOnlyFilter.class);
 
     private final UserService userService;
+
+    private static final RequestMatcher USERS = PathPatternRequestMatcher.withDefaults().matcher("/users/**");
 
     public AdminOnlyFilter(UserService userService) {
         this.userService = userService;
@@ -54,9 +58,9 @@ public class AdminOnlyFilter extends OncePerRequestFilter {
     }
 
     private boolean isProtected(HttpServletRequest req) {
-        String path = req.getRequestURI();
+        // Same decoded path the controllers are routed by; the raw URI can spell /users in other ways
+        if (!USERS.matches(req)) return false;
         String method = req.getMethod();
-        if (!path.startsWith("/users")) return false;
         return method.equals("POST") || method.equals("PUT") || method.equals("DELETE");
     }
 
