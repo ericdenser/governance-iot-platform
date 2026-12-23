@@ -429,7 +429,10 @@ bool CommandProcessor::manage(const std::string& payload) {
         // ========  UNKNOWN COMMAND ===========
         case CommandType::UNKNOWN:
         default: {
-            ESP_LOGW(TAG, "Comando ignorado ou desconhecido: %s", finalCommand.c_str());
+            // Reported, so the platform does not wait for the timeout
+            std::string msgOut = "Comando " + finalCommand + " desconhecido pelo firmware de provisionamento";
+            ESP_LOGW(TAG, "%s", msgOut.c_str());
+            AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, msgOut, {TAG, "manage"}, {{"command", finalCommand}});
             break;
         }
     }

@@ -114,6 +114,13 @@ static void refuse_unsupported(const std::string& command) {
     AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, msg, {TAG, "manage"}, {{"command", command}});
 }
 
+// This firmware has no such command: reported, so the platform does not wait for the timeout
+static void refuse_unknown(const std::string& command) {
+    std::string msg = "Comando " + command + " desconhecido por este firmware";
+    GLOGW(TAG, "%s", msg.c_str());
+    AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, msg, {TAG, "manage"}, {{"command", command}});
+}
+
 static std::atomic<bool> s_completed_now{false};
 
 bool CommandProcessor::takeCompletedNow() { return s_completed_now.exchange(false); }
@@ -439,7 +446,7 @@ bool CommandProcessor::manage(const std::string& payload) {
         // ========  UNKNOWN COMMAND ===========
         case CommandType::UNKNOWN:
         default: {
-            GLOGW(TAG, "Comando ignorado ou desconhecido: %s", finalCommand.c_str());
+            refuse_unknown(finalCommand);
             break;
         }
     }

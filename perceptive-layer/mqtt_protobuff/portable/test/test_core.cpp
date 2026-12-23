@@ -1031,6 +1031,18 @@ static void scenario_update_empty_version() {
     CHECK(published_on("error/dev-1"), "reports the refused update");
 }
 
+// A command this firmware does not know: refused out loud, so the platform does not wait for the timeout
+static void scenario_unknown_command() {
+    provision();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1", "{\"command\":\"MAKE_COFFEE\",\"payload\":{}}");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "\"command\": \"MAKE_COFFEE\""); }, 8000), "reports the refused command");
+    CHECK(!published_containing("status/dev-1", "MAKE_COFFEE"), "never confirms");
+    CHECK(wait_operational(), "stays operational");
+    CHECK(sim().restarts == 0, "does not restart");
+}
+
 // A second UPDATE while the first is still downloading never starts a second download,
 // even after a broker reconnect in between
 static void scenario_update_while_downloading() {
@@ -1118,6 +1130,7 @@ int main(int argc, char** argv) {
     else if (name == "backup_fallback")          scenario_backup_fallback();
     else if (name == "backup_unused")            scenario_backup_unused();
     else if (name == "backup_resolved")          scenario_backup_resolved();
+    else if (name == "unknown_command")          scenario_unknown_command();
     else if (name == "wifi_set")                 scenario_wifi_set();
     else if (name == "wifi_set_invalid")         scenario_wifi_set_invalid();
     else if (name == "wifi_set_escaped")         scenario_wifi_set_escaped();

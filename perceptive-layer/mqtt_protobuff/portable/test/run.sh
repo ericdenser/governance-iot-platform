@@ -45,5 +45,5 @@ run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_ove
          no_wifi_boot no_wifi_cycle \
          flash_ring_order flash_ring_reboot flash_ring_full flash_ring_power_cut flash_ring_corrupt flash_ring_laps \
          flash_previous_boot flash_cycle_offline flash_cycle_drain \
-         update_empty_version update_while_downloading jwt_refresh_gap token_reused_on_reconnect
+         unknown_command update_empty_version update_while_downloading jwt_refresh_gap token_reused_on_reconnect
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }
