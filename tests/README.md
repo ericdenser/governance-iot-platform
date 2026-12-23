@@ -30,7 +30,7 @@ tests/zap/run.sh zap.env zap-out    # relatório em zap-out/zap.html
 | Workflow | O que roda | O que reprova |
 |---|---|---|
 | `ci.yml` | Testes e SpotBugs + FindSecBugs dos 6 serviços Java; `mqtt-auth` (gofmt, vet, staticcheck, testes com `-race`, govulncheck); SPA (ESLint, tipos, build); core do firmware normal, com ASan + UBSan e com TSan; build dos dois firmwares; actionlint, zizmor, shellcheck, hadolint e `docker compose config` | Qualquer falha. As corridas do TSan só aparecem no resumo |
-| `security.yml` | CodeQL, Semgrep, Gitleaks no histórico inteiro, Trivy nas bibliotecas e nos Dockerfiles | Semgrep com ERROR, segredo no histórico, Dockerfile com HIGH. CodeQL e bibliotecas vão para a aba Security |
+| `security.yml` | CodeQL, Semgrep, Gitleaks no histórico inteiro, Trivy nas bibliotecas e nos Dockerfiles | Semgrep com ERROR, segredo no histórico, Dockerfile com HIGH, biblioteca com CVE crítica que já tem correção. CodeQL e o resto das bibliotecas vão para a aba Security |
 | `integration.yml` | `make setup` do zero, ponta a ponta, ZAP, Trivy nas imagens | Falha no ponta a ponta ou alerta High do ZAP |
 
 - No `ci.yml`, cada serviço só roda quando os arquivos dele mudam; mudança em `.github/` roda tudo. Para exigir o CI num
