@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.error.repository;
 
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -23,6 +24,8 @@ public interface ErrorRecordRepository extends JpaRepository<ErrorRecord, Long>,
         @Param("error") DeviceError error,
         @Param("status") ErrorStatus status
     );
+
+    List<ErrorRecord> findByDevice_DeviceIdAndErrorAndStatus(String deviceId, DeviceError error, ErrorStatus status);
 
     Optional<ErrorRecord> findFirstByDevice_DeviceIdAndErrorOrderByReportedAtDesc(
         String deviceId,

@@ -130,6 +130,7 @@ bool AuthManager::fetchAndStore() {
         return false;
     }
     s_last_fail_us = 0;
+    AppState::resolveError(ErrorCode::HTTP_REQUEST_FAIL);
 
     // Copia pro cache. Recusa se exceder.
     if (newJwt.length() >= JWT_CACHE_SIZE) {

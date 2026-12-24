@@ -42,6 +42,7 @@ class DeviceErrorHandlingTest {
     private static final String OTA_FAIL = String.valueOf(DeviceError.OTA_FAIL.ordinal());
     private static final String ROLLBACK_FAILED = String.valueOf(DeviceError.FIRMWARE_ROLLBACK_FAILED.ordinal());
     private static final String WIFI_TIMEOUT = String.valueOf(DeviceError.WIFI_TIMEOUT.ordinal());
+    private static final String HTTP_REQUEST_FAIL = String.valueOf(DeviceError.HTTP_REQUEST_FAIL.ordinal());
 
     private final DeviceRepository devices = mock(DeviceRepository.class);
     private final ErrorRecordRepository errors = mock(ErrorRecordRepository.class);
@@ -151,7 +152,26 @@ class DeviceErrorHandlingTest {
     }
 
     @Test
-    void aResolvedErrorWithoutSpecificHandlerIsRecordedAsFixed() {
+    void aResolvedErrorWithoutSpecificHandlerClosesEveryOpenOneInsteadOfCreatingAnother() {
+        Device device = stored(DeviceStatus.ACTIVE);
+        ErrorRecord first = new ErrorRecord();
+        ErrorRecord second = new ErrorRecord();
+        when(errors.findByDevice_DeviceIdAndErrorAndStatus("dev-1", DeviceError.HTTP_REQUEST_FAIL, ErrorStatus.PENDING))
+            .thenReturn(List.of(first, second));
+
+        dispatcher.dispatch(error(HTTP_REQUEST_FAIL, true));
+
+        for (ErrorRecord record : List.of(first, second)) {
+            assertEquals(ErrorStatus.FIXED, record.getStatus());
+            assertEquals(AT, record.getFixedAt());
+        }
+        verify(errors).saveAll(List.of(first, second));
+        verify(errors, never()).save(any());
+        assertEquals(AT, device.getLastSeen());
+    }
+
+    @Test
+    void aResolvedErrorWithNothingOpenIsRecordedAsFixed() {
         stored(DeviceStatus.ACTIVE);
 
         dispatcher.dispatch(error(WIFI_TIMEOUT, true));

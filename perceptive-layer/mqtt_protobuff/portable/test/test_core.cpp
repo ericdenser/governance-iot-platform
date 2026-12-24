@@ -1438,6 +1438,52 @@ static void scenario_token_reused_on_reconnect() {
     CHECK(sim().token_requests == asked, "the token in hand is reused");
 }
 
+// error/{id} messages of one code (field 6), only the resolutions (field 10) or only the reports
+static size_t errors_of(uint32_t code, bool resolved) {
+    SimLock lock;
+    size_t n = 0;
+    for (const auto& p : sim().published)
+        if (p.topic == "error/dev-1" && pb_field(p.data, 6) == code && (pb_field(p.data, 10) != 0) == resolved) n++;
+    return n;
+}
+
+static const uint32_t HTTP_FAIL = 14;   // ErrorCode::HTTP_REQUEST_FAIL, bit 0x4000 of the stored mask
+
+// Keycloak away at boot: the error is closed by the first token that arrives, not before
+static void scenario_http_error_resolved() {
+    start_platform_down(false, 3600);
+    sim().broker_up = true;
+    CHECK(wait_for([] { return kv_get("error_store", "active_mask") == "16384"; }, 10000), "HTTP_REQUEST_FAIL is open");
+    usleep(5000000);   // two more failed requests
+    CHECK(kv_get("error_store", "active_mask") == "16384", "stays open while Keycloak is away");
+    sim().kc_up = true;
+    CHECK(wait_for([] { return errors_of(HTTP_FAIL, true) == 1; }, 15000), "tells the platform it is over");
+    CHECK(errors_of(HTTP_FAIL, false) >= 1, "after having reported it");
+    CHECK(kv_get("error_store", "active_mask") == "0", "the stored mask no longer has it");
+    usleep(3000000);
+    CHECK(errors_of(HTTP_FAIL, true) == 1, "told once");
+}
+
+// Error left open by an earlier boot: the token of this boot closes it
+static void scenario_http_error_from_earlier_boot() {
+    provision();
+    kv_set("error_store", "active_mask", "16384");
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(wait_for([] { return errors_of(HTTP_FAIL, true) == 1; }, 8000), "tells the platform it is over");
+    CHECK(kv_get("error_store", "active_mask") == "0", "the stored mask no longer has it");
+}
+
+// Same in a deep sleep cycle: told before going back to sleep
+static void scenario_http_error_cycle() {
+    provision();
+    kv_set("error_store", "active_mask", "16384");
+    start_sleep_cycle();
+    CHECK(wait_for([] { return sim().deep_sleep_s == 777; }, 20000), "publishes and sleeps");
+    CHECK(errors_of(HTTP_FAIL, true) == 1, "the resolution went out before sleeping");
+    CHECK(telemetry_published() >= 1, "and so did the reading");
+}
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -1519,6 +1565,9 @@ int main(int argc, char** argv) {
     else if (name == "update_while_downloading") scenario_update_while_downloading();
     else if (name == "jwt_refresh_gap")          scenario_jwt_refresh_gap();
     else if (name == "token_reused_on_reconnect") scenario_token_reused_on_reconnect();
+    else if (name == "http_error_resolved")       scenario_http_error_resolved();
+    else if (name == "http_error_from_earlier_boot") scenario_http_error_from_earlier_boot();
+    else if (name == "http_error_cycle")          scenario_http_error_cycle();
     else { printf("unknown scenario\n"); return 2; }
 #if defined(__SANITIZE_ADDRESS__)
     if (__lsan_do_recoverable_leak_check()) { printf("  FAIL memory leaked\n"); s_failed++; }

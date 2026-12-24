@@ -135,6 +135,7 @@ std::string AuthManager::getJwt() {
         AppState::setError(ErrorCode::HTTP_REQUEST_FAIL, err, {TAG, "getJwt"});
         return "";
     }
+    AppState::resolveError(ErrorCode::HTTP_REQUEST_FAIL);
 
     // Copia pro buffer estatico (RTC RAM). Trunca se exceder.
     if (newJwt.length() >= JWT_CACHE_SIZE) {

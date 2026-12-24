@@ -49,5 +49,6 @@ run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_ove
          platform_stored platform_incomplete platform_request platform_invalid platform_busy platform_busy_wifi platform_busy_unconfirmed platform_success platform_no_keycloak platform_secret_refused \
          platform_no_broker platform_after_no_token platform_after_no_broker platform_after_reboot platform_commit_interrupted platform_no_wifi platform_cycle platform_cycle_no_wifi \
          identity_restored identity_unreadable identity_follows_wifi_set \
-         unknown_command update_empty_version update_while_downloading jwt_refresh_gap token_reused_on_reconnect
+         unknown_command update_empty_version update_while_downloading jwt_refresh_gap token_reused_on_reconnect \
+         http_error_resolved http_error_from_earlier_boot http_error_cycle
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }

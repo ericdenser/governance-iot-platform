@@ -57,9 +57,25 @@ public class ErrorDispatcherService {
                 return;
             }
 
-            log.warn("Saving error record...");
-
             Instant ts = errorDTO.deviceTimestamp() != null ? errorDTO.deviceTimestamp() : Instant.now();
+
+            // The device reports each failure but tells only once that it is over: closes all of them
+            if (errorDTO.resolved()) {
+                List<ErrorRecord> open = errorRecordRepository
+                    .findByDevice_DeviceIdAndErrorAndStatus(errorDTO.deviceId(), error, ErrorStatus.PENDING);
+                if (!open.isEmpty()) {
+                    for (ErrorRecord pending : open) {
+                        pending.setFixedAt(ts);
+                        pending.setStatus(ErrorStatus.FIXED);
+                    }
+                    errorRecordRepository.saveAll(open);
+                    device.setLastSeen(ts);
+                    devices.save(device);
+                    return;
+                }
+            }
+
+            log.warn("Saving error record...");
 
             ErrorRecord errorRecord = new ErrorRecord();
             errorRecord.setError(DeviceError.fromCode(errorDTO.errorCode()));
