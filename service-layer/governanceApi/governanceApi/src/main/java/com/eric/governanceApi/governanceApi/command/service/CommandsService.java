@@ -78,12 +78,16 @@ public class CommandsService {
             case UPDATE           -> updateDeployment.deploy(
                                         authorized.params().get("versionId").toString(),
                                         authorized.targetDevices());
-            case REBOOT, DEEP_SLEEP, FIRMWARE_ROLLBACK, WIFI_SET, WIFI_SWITCH -> handleSimpleCommand(authorized);
+            case REBOOT, DEEP_SLEEP, FIRMWARE_ROLLBACK, WIFI_SET, WIFI_SWITCH, PLATFORM_SET -> handleSimpleCommand(authorized);
         };
     }
 
     private CommandRequest filterAuthorizedDevices(CommandRequest request) {
         if (CurrentUser.isAdmin()) return request;
+        // a wrong address takes the device away from this platform
+        if (request.command() == DeviceCommands.PLATFORM_SET) {
+            throw new SecurityException("Só um administrador pode trocar o endereço da plataforma.");
+        }
         String actorId = CurrentUser.id();
         if (actorId == null) throw new SecurityException("Não autenticado.");
 
@@ -282,9 +286,33 @@ public class CommandsService {
                 payload.put("ssid", ssid);
                 payload.put("password", password);
             }
+            case PLATFORM_SET -> {
+                payload.put("mqtt_uri", platformUrl(params, "mqtt_uri", "mqtt|mqtts|ws|wss"));
+                payload.put("keycloak_url", platformUrl(params, "keycloak_url", "http|https"));
+                payload.put("realm", platformRealm(params));
+            }
             default -> {}
         }
         return payload;
+    }
+
+    // Same limits the firmware checks
+    private static String platformUrl(Map<String, Object> params, String name, String schemes) {
+        Object value = params == null ? null : params.get(name);
+        String url = value instanceof String text ? text.strip().replaceAll("/+$", "") : "";
+        if (url.length() > 200 || !url.matches("(" + schemes + ")://[!-~&&[^\"\\\\:/]][!-~&&[^\"\\\\]]*")) {
+            throw new IllegalArgumentException("PLATFORM_SET exige '" + name + "' começando com "
+                + schemes.replace("|", ", ") + " (://), sem espaços e com até 200 caracteres.");
+        }
+        return url;
+    }
+
+    private static String platformRealm(Map<String, Object> params) {
+        Object value = params == null ? null : params.get("realm");
+        if (!(value instanceof String realm) || !realm.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw new IllegalArgumentException("PLATFORM_SET exige 'realm' com letras, números, ponto, hífen ou sublinhado.");
+        }
+        return realm;
     }
 
     private static String wifiField(Map<String, Object> params, String name) {
@@ -301,14 +329,21 @@ public class CommandsService {
     // What the batch and the records keep: the Wi-Fi password never leaves the request
     static String storedPayload(DeviceCommands command, Map<String, Object> params) {
         if (params == null || params.isEmpty()) return null;
-        if (command != DeviceCommands.WIFI_SET) return params.toString();
-        Map<String, Object> masked = new LinkedHashMap<>();
-        masked.put("ssid", params.get("ssid"));
-        masked.put("password", "***");
+        Map<String, Object> stored = new LinkedHashMap<>();
+        switch (command) {
+            case WIFI_SET -> {
+                stored.put("ssid", params.get("ssid"));
+                stored.put("password", "***");
+            }
+            case PLATFORM_SET -> {
+                for (String key : List.of("mqtt_uri", "keycloak_url", "realm")) stored.put(key, params.get(key));
+            }
+            default -> { return params.toString(); }
+        }
         try {
-            return JSON.writeValueAsString(masked);
+            return JSON.writeValueAsString(stored);
         } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Payload do WIFI_SET não serializa", e);
+            throw new IllegalStateException("Payload do " + command + " não serializa", e);
         }
     }
 }

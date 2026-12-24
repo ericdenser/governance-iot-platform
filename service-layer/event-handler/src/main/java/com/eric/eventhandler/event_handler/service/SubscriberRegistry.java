@@ -112,7 +112,7 @@ public class SubscriberRegistry {
 
                 subscriber.getEventsSubscribed().add(sub);
                 
-                log.info("New signature: {} → {} in {}", subscriberName, event, webhookUrl);
+                log.info("New signature: {} -> {} in {}", subscriberName, event, webhookUrl);
                 eventSubRepository.save(sub);
 
                 result.add(new SubscriptionResultDTO(event.toString(), true, "Subscription successfully registered."));

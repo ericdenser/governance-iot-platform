@@ -14,6 +14,7 @@ import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceIdNameProjection;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceSummaryProjection;
 import com.eric.governanceApi.governanceApi.command.dto.CommandRecordResponseDTO;
+import com.eric.governanceApi.governanceApi.command.dto.PendingCommandDTO;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceDetailDTO;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceMapPositionDTO;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceSummaryDTO;
@@ -81,6 +82,7 @@ public class DeviceService {
         @SuppressWarnings("null")
         List<String> pageIds = rows.map(DeviceSummaryProjection::deviceId).getContent();
         Map<String, LiveState> live = hotStateService.getLiveBulk(pageIds);
+        Map<String, PendingCommandDTO> pending = commandHistory.pendingOf(pageIds);
 
         return rows.map(row -> {
             LiveState lv = live.getOrDefault(row.deviceId(), LiveState.empty());
@@ -106,7 +108,8 @@ public class DeviceService {
                 lv.rssi(),
                 lv.rssiTs(),
                 lv.tempC(),
-                lv.tempTs()
+                lv.tempTs(),
+                pending.get(row.deviceId())
             );
         });
     }

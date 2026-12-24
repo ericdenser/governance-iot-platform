@@ -33,12 +33,12 @@ public class DeviceSnapshot {
     private Instant lastSeen;
     private String activeSensors;
 
-    public void updateFrom(StatusDTO dto) {
+    public void updateFrom(StatusDTO dto, String knownSensors) {
         this.mac = dto.mac();
         this.status = dto.status();
         this.firmwareVersion = dto.firmwareVersion();
         this.ssid = dto.ssid();
         this.lastSeen = dto.deviceTimestamp() != null ? dto.deviceTimestamp() : Instant.now();
-        this.activeSensors = dto.activeSensors();
+        this.activeSensors = knownSensors;
     }
 }

@@ -2,6 +2,7 @@ package com.eric.governanceApi.governanceApi.device.dto;
 
 import java.time.Instant;
 
+import com.eric.governanceApi.governanceApi.command.dto.PendingCommandDTO;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceHealth;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 
@@ -30,7 +31,8 @@ public record DeviceSummaryDTO(
     Double rssi,
     Instant rssiTs,
     Double tempC,
-    Instant tempTs
+    Instant tempTs,
+    PendingCommandDTO pendingCommand   // null when nothing is being executed
 ) {
 
 }

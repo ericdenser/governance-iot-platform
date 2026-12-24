@@ -91,7 +91,9 @@ class DeviceUpdatedHandlerTest {
         assertNull(device.getAttemptedFirmwareVersion());
         assertEquals(CommandStatus.COMPLETED_SUCCESS, record.getStatus());
         assertEquals(Events.AT, record.getCompletedAt());
-        assertTrue(savedEvent().isCompleted());
+        EventRegistry event = savedEvent();
+        assertTrue(event.isCompleted());
+        assertEquals("Firmware atualizado para a versão 2.0.", event.getResultMessage());
     }
 
     @Test

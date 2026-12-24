@@ -50,7 +50,7 @@ public class FlashPackageService {
     @Value("${provisioning.nvs-partition-size:0x5000}")
     private String nvsPartitionSize;
 
-    // Addresses a Linux device uses to reach the platform, written into its config file
+    // Addresses a device uses to reach the platform: Linux config file and ESP32 NVS
     @Value("${provisioning.linux.mqtt-uri:}")
     private String linuxMqttUri;
 
@@ -428,11 +428,12 @@ public class FlashPackageService {
 
 
     private void writeCsv(Path csvPath, GenerateFlashPackageRequest request, String token, String deviceId, String firmwareVersion) throws IOException {
-        Files.writeString(csvPath, nvsCsv(request.wifiSsid(), request.wifiPass(), request.wifiSsid2(), request.wifiPass2(), token, deviceId, firmwareVersion));
+        Files.writeString(csvPath, nvsCsv(request.wifiSsid(), request.wifiPass(), request.wifiSsid2(), request.wifiPass2(), token, deviceId, firmwareVersion,
+            platformLines(linuxMqttUri, linuxKeycloakUrl, linuxKeycloakRealm, linuxApiUrl)));
     }
 
     static String nvsCsv(String wifiSsid, String wifiPass, String backupSsid, String backupPass,
-                         String token, String deviceId, String firmwareVersion) {
+                         String token, String deviceId, String firmwareVersion, String platformLines) {
         return """
                 key,type,encoding,value
                 crypto_store,namespace,,
@@ -440,10 +441,23 @@ public class FlashPackageService {
                 wifi_pass,data,string,%s
                 %sprov_token,data,string,%s
                 device_id,data,string,%s
-                main_store,namespace,,
+                %smain_store,namespace,,
                 fw_version,data,string,%s
                 """.formatted(csvField(wifiSsid), csvField(wifiPass), backupLines(backupSsid, backupPass),
-                              token, deviceId, firmwareVersion);
+                              token, deviceId, platformLines, firmwareVersion);
+    }
+
+    // Platform address of the device. Not all of it configured: none goes, and the one compiled in the firmware is used
+    static String platformLines(String mqttUri, String keycloakUrl, String realm, String apiUrl) {
+        if (mqttUri.isBlank() || keycloakUrl.isBlank() || realm.isBlank() || apiUrl.isBlank()) return "";
+        return "plat_mqtt,data,string," + csvField(withoutSlash(mqttUri)) + "\n"
+             + "plat_kc,data,string," + csvField(withoutSlash(keycloakUrl)) + "\n"
+             + "plat_realm,data,string," + csvField(realm.strip()) + "\n"
+             + "plat_api,data,string," + csvField(withoutSlash(apiUrl)) + "\n";
+    }
+
+    private static String withoutSlash(String url) {
+        return url.strip().replaceAll("/+$", "");
     }
 
     // Backup network lines, only when one was given

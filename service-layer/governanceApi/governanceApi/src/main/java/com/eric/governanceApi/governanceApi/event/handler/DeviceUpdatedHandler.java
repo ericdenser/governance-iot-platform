@@ -88,7 +88,7 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
         if (!newVersion.isPresent()) {
             log.warn("Device de ID {} atualizou para uma versão não registrada [v{}].", event.deviceId(), current_firmware_version);
-            eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + "atualizou para uma versão não registrada [v" + current_firmware_version + "]");
+            eventRegistry.setResultMessage("Atualizou para uma versão que a plataforma não conhece: " + current_firmware_version + ".");
             device.runsUnknownVersion();
             eventRegistryRepository.save(eventRegistry);
             return;
@@ -101,7 +101,7 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
         current_firmware.installed();
         
         log.info("Device de ID {} atualizou para a versão [v{}] com sucesso!.", event.deviceId(), current_firmware_version);
-        eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + "atualizou para a versão [v" + current_firmware_version + "] com sucesso!!");
+        eventRegistry.setResultMessage("Firmware atualizado para a versão " + current_firmware_version + ".");
         eventRegistry.setCompleted(true);
 
         eventRegistryRepository.save(eventRegistry);

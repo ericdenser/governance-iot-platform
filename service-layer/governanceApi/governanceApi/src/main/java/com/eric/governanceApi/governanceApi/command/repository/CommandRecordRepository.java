@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.command.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,14 @@ public interface CommandRecordRepository extends JpaRepository<CommandRecord, Lo
     Optional<CommandRecord> findFirstByTargetDevice_DeviceIdAndStatus(String deviceId, CommandStatus status);
 
     Optional<CommandRecord> findFirstByTargetDevice_DeviceIdAndStatusAndCommandType(String deviceId, CommandStatus status, DeviceCommands commandType);
+
+    // with the firmware, which decides the timeout
+    @Query("""
+        SELECT c FROM CommandRecord c JOIN FETCH c.targetDevice d LEFT JOIN FETCH d.firmwareVersion
+        WHERE c.status = :status AND d.deviceId IN :deviceIds
+        """)
+    List<CommandRecord> findByDevicesAndStatus(@Param("deviceIds") Collection<String> deviceIds,
+                                               @Param("status") CommandStatus status);
 
     List<CommandRecord> findByBatch_BatchIdOrderByIdAsc(String batchId);
 

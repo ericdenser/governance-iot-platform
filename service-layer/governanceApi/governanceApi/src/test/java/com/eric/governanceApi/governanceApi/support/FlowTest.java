@@ -7,6 +7,7 @@ import com.eric.governanceApi.governanceApi.dataclient.service.DataClients;
 import com.eric.governanceApi.governanceApi.access.service.AccessSnapshots;
 import com.eric.governanceApi.governanceApi.dataclient.service.DataClientService;
 import com.eric.governanceApi.governanceApi.dataclient.client.DataClientKeycloak;
+import com.eric.governanceApi.governanceApi.command.service.CommandTimeouts;
 import com.eric.governanceApi.governanceApi.command.service.PendingCommands;
 import com.eric.governanceApi.governanceApi.firmware.service.FirmwareVersions;
 import com.eric.governanceApi.governanceApi.error.service.DeviceErrors;
@@ -60,7 +61,7 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({ FirmwareService.class, SensorService.class, CommandsService.class, UpdateDeployment.class,
-          Devices.class, PendingCommands.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
+          Devices.class, PendingCommands.class, CommandTimeouts.class, FirmwareVersions.class, DeviceErrors.class, Groups.class, Sensors.class, DeviceProvisioningService.class,
           GroupService.class, DeviceUpdatedHandler.class, DeviceCommandHandler.class,
           DeviceRollbackHandler.class, DeviceProvisionedHandler.class, HardwareProfiles.class,
           HardwareProfileService.class, DataClients.class, DataClientService.class, AccessSnapshots.class })

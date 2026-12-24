@@ -6,6 +6,7 @@ public enum DeviceCommands {
     DEEP_SLEEP,
     FIRMWARE_ROLLBACK,
     WIFI_SET,
-    WIFI_SWITCH
+    WIFI_SWITCH,
+    PLATFORM_SET
 
 }

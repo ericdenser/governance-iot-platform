@@ -100,6 +100,29 @@ class SensorCatalogTest {
 
         ArgumentCaptor<EventRegistry> saved = ArgumentCaptor.forClass(EventRegistry.class);
         verify(events).save(saved.capture());
-        assertEquals("Conectado: GPS · Desconectado: AHT25", saved.getValue().getResultMessage());
+        assertEquals("Ficou inativo: AHT25. Ficou ativo: GPS.", saved.getValue().getResultMessage());
+    }
+
+    @Test
+    void sameSensorsAfterAnUpdateAreListedAsActive() {
+        Device device = new Device();
+        device.setSensorStatus(new HashMap<>(Map.of("gps", false)));
+        DeviceRepository devices = mock(DeviceRepository.class);
+        when(devices.findByDeviceId("dev-1")).thenReturn(Optional.of(device));
+        EventRegistryRepository events = mock(EventRegistryRepository.class);
+        SensorService sensors = mock(SensorService.class);
+        Map<String, Sensor> catalog = Map.of("gps", sensor("gps", "GPS"));
+        when(sensors.ensureRegistered(anyCollection())).thenReturn(catalog);
+        when(sensors.findByCodes(anyCollection())).thenReturn(catalog);
+
+        new DeviceSensorStatusHandler(new Devices(devices), events, sensors).process(
+            new DeviceEventWebhookDTO("DEVICE_SENSOR_STATUS_CHANGED", "dev-1", "OPERATIONAL", "OPERATIONAL",
+                new DeviceInfoDTO("mac", "2.0", "ssid", "OPERATIONAL", null, "gps"), Instant.now(),
+                Map.of("added", List.of(), "removed", List.of())));
+
+        assertTrue(device.getSensorStatus().get("gps"));
+        ArgumentCaptor<EventRegistry> saved = ArgumentCaptor.forClass(EventRegistry.class);
+        verify(events).save(saved.capture());
+        assertEquals("Sem mudança. Ativos: GPS.", saved.getValue().getResultMessage());
     }
 }

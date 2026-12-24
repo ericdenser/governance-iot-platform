@@ -27,6 +27,7 @@ import com.eric.governanceApi.governanceApi.error.domain.DeviceError;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorRecord;
 import com.eric.governanceApi.governanceApi.error.domain.ErrorStatus;
 import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
+import com.eric.governanceApi.governanceApi.error.handler.ErrorPlatformSetFailedHandler;
 import com.eric.governanceApi.governanceApi.error.handler.ErrorWifiSwitchFailedHandler;
 import com.eric.governanceApi.governanceApi.error.repository.ErrorRecordRepository;
 import com.eric.governanceApi.governanceApi.error.service.ErrorDispatcherService;
@@ -50,7 +51,8 @@ class WifiCommandCompletionTest {
         mock(EventRegistryRepository.class), new FirmwareVersions(mock(FirmwareVersionRepository.class)),
         new PendingCommands(commands));
     private final ErrorDispatcherService errorDispatcher = new ErrorDispatcherService(
-        List.of(new ErrorWifiSwitchFailedHandler(new Devices(devices), errors, new PendingCommands(commands))),
+        List.of(new ErrorWifiSwitchFailedHandler(new Devices(devices), errors, new PendingCommands(commands)),
+            new ErrorPlatformSetFailedHandler(new Devices(devices), errors, new PendingCommands(commands))),
         new Devices(devices), errors);
 
     private Device waiting(String wifi, String backup) {
@@ -151,5 +153,19 @@ class WifiCommandCompletionTest {
 
         assertEquals(ErrorStatus.FIXED, open.getStatus());
         assertNull(open.getMessage());
+    }
+
+    @Test
+    void platformSetFailedFailsTheCommandWithTheReason() {
+        Device device = waiting("lab", null);
+        CommandRecord record = pending(device, DeviceCommands.PLATFORM_SET, null);
+
+        errorDispatcher.dispatch(new DeviceErrorDTO("dev-1", "AA:BB", "1.0", "lab",
+            String.valueOf(DeviceError.PLATFORM_SET_FAILED.ordinal()), "Troca para a plataforma mqtt://new:1883 falhou",
+            "CORE::load_platform", "{\"mqtt_uri\": \"mqtt://new:1883\", \"reason\": \"token\"}", false, AT));
+
+        assertEquals(CommandStatus.FAILED, record.getStatus());
+        assertEquals("Troca para a plataforma mqtt://new:1883 falhou (token)", record.getErrorMessage());
+        assertEquals(DeviceStatus.ACTIVE, device.getStatus());
     }
 }

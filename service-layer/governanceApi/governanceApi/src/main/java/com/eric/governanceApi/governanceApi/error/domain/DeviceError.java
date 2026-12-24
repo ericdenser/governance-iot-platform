@@ -34,6 +34,8 @@ public enum DeviceError {
     FIRMWARE_ROLLBACK_FAILED,
     WIFI_SWITCH_FAILED,
     WIFI_ON_BACKUP,
+    PLATFORM_SET_FAILED,
+    IDENTITY_RESTORED,
     UNKNOWN;
 
     public static DeviceError fromCode(String code) {

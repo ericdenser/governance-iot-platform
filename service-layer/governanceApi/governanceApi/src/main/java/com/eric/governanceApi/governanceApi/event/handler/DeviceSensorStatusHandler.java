@@ -37,7 +37,7 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
 
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID-> {}", this.handles().toString(), event.deviceId());
+        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID {}", this.handles().toString(), event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -74,27 +74,28 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
         status.replaceAll((code, v) -> active.contains(code));
         active.stream().filter(catalog::containsKey).forEach(code -> status.put(code, true));
 
-        eventRegistry.setResultMessage(describe(event.details()));
+        eventRegistry.setResultMessage(describe(event.details(), active));
         eventRegistry.setCompleted(true);
         eventRegistryRepository.save(eventRegistry);
     }
 
-    // e.g. "Conectado: GPS · Desconectado: AHT25"
-    private String describe(Map<String, Object> details) {
+    // e.g. "Ficou inativo: AHT25. Ficou ativo: GPS."
+    private String describe(Map<String, Object> details, List<String> active) {
         if (details == null) return null;
         List<String> added = codes(details.get("added"));
         List<String> removed = codes(details.get("removed"));
 
-        List<String> all = new ArrayList<>(added);
+        List<String> all = new ArrayList<>(active);
+        all.addAll(added);
         all.addAll(removed);
         Map<String, Sensor> names = sensorService.findByCodes(all);
 
         List<String> parts = new ArrayList<>();
-        if (!added.isEmpty()) parts.add("Conectado: " + join(added, names));
-        if (!removed.isEmpty()) parts.add("Desconectado: " + join(removed, names));
-        if (parts.isEmpty()) return null;
+        if (!removed.isEmpty()) parts.add("Ficou inativo: " + join(removed, names) + ".");
+        if (!added.isEmpty()) parts.add("Ficou ativo: " + join(added, names) + ".");
+        if (parts.isEmpty()) parts.add("Sem mudança. Ativos: " + join(active, names) + ".");
 
-        String msg = String.join(" · ", parts);
+        String msg = String.join(" ", parts);
         return msg.length() > 255 ? msg.substring(0, 252) + "..." : msg;
     }
 

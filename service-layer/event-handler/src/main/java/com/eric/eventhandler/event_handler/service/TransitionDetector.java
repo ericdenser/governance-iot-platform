@@ -46,20 +46,25 @@ public class TransitionDetector {
         if (stateEvent != null) return stateEvent;
 
         // Segundo check - só dispara se sensores mudaram e operational
-        return detectSensorChange(dto, previous.activeSensors());
+        return detectSensorChange(dto, previous);
     }
 
     public void remember(StatusDTO dto) {
         CachedState previous = previous(dto.deviceId());
         // Persiste só quando algo relevante mudou
-        CachedState current = CachedState.from(dto);
+        CachedState current = CachedState.from(dto, sensorsAfter(dto, previous.activeSensors()));
         if (!current.equals(previous)) {
             DeviceSnapshot deviceSnapshot = new DeviceSnapshot();
             deviceSnapshot.setDeviceId(dto.deviceId());
-            deviceSnapshot.updateFrom(dto);
+            deviceSnapshot.updateFrom(dto, current.activeSensors());
             snapshotRepository.save(deviceSnapshot);
         }
         lastKnown.put(dto.deviceId(), current);
+    }
+
+    // Only OPERATIONAL knows the sensors: a boot reports none until they are discovered
+    private static String sensorsAfter(StatusDTO dto, String known) {
+        return dto.status() == DeviceState.OPERATIONAL ? dto.activeSensors() : known;
     }
 
     private CachedState previous(String deviceId) {
@@ -74,13 +79,17 @@ public class TransitionDetector {
                 });
     }
 
-    private DeviceEvent detectSensorChange(StatusDTO dto, String previousSensors) {
+    private DeviceEvent detectSensorChange(StatusDTO dto, CachedState previous) {
+        String previousSensors = previous.activeSensors();
         String currentSensors = dto.activeSensors();
+        // The platform resets the sensors when the version changes: it needs the list even if nothing changed
+        boolean newVersion = previous.status() == DeviceState.OTA_SUCCESSFUL
+                                || previous.status() == DeviceState.FIRMWARE_ROLLBACK;
 
         boolean emptyReports = (currentSensors == null || currentSensors.isBlank()) 
                                 && (previousSensors == null || previousSensors.isBlank());
 
-        boolean sensorsChanged = !Objects.equals(previousSensors, currentSensors);
+        boolean sensorsChanged = newVersion || !Objects.equals(previousSensors, currentSensors);
         boolean isOperational = dto.status() == DeviceState.OPERATIONAL;
 
         if (isOperational && sensorsChanged && !emptyReports) {
@@ -234,7 +243,7 @@ public class TransitionDetector {
 
     private DeviceEvent buildEvent(EventType type, StatusDTO dto,
                                 DeviceState previousStatus, DeviceState newStatus) {
-    log.info("Evento detectado: {} | DeviceID: {} | {} → {}",
+    log.info("Evento detectado: {} | DeviceID: {} | {} -> {}",
                 type, dto.deviceId(), previousStatus, newStatus);
 
     return DeviceEvent.builder()
@@ -260,8 +269,8 @@ public class TransitionDetector {
                     s.getFirmwareVersion(), s.getSsid(), s.getMac());
         }
 
-        static CachedState from(StatusDTO dto) {
-            return new CachedState(dto.status(), dto.activeSensors(),
+        static CachedState from(StatusDTO dto, String activeSensors) {
+            return new CachedState(dto.status(), activeSensors,
                     dto.firmwareVersion(), dto.ssid(), dto.mac());
         }
     }

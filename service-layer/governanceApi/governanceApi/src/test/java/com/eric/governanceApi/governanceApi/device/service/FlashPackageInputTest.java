@@ -43,7 +43,7 @@ class FlashPackageInputTest {
     @Test
     void commasAndQuotesAreValidAndStayInsideOneCsvField() {
         assertTrue(invalidFields("dev", "Casa, 2\"G", "a,b\"c").isEmpty());
-        String csv = FlashPackageService.nvsCsv("Casa, 2\"G", "a,b\"c", null, null, "tok", "id", "1.0");
+        String csv = FlashPackageService.nvsCsv("Casa, 2\"G", "a,b\"c", null, null, "tok", "id", "1.0", "");
         List<String> lines = csv.lines().toList();
         assertEquals(8, lines.size());
         assertTrue(lines.contains("wifi_ssid,data,string,\"Casa, 2\"\"G\""));
@@ -53,7 +53,7 @@ class FlashPackageInputTest {
 
     @Test
     void nvsCsvWithBackup() {
-        String csv = FlashPackageService.nvsCsv("lab", "secret12", "spare, 2", "12345678", "tok", "id", "1.0");
+        String csv = FlashPackageService.nvsCsv("lab", "secret12", "spare, 2", "12345678", "tok", "id", "1.0", "");
         List<String> lines = csv.lines().toList();
         assertEquals(10, lines.size());
         assertTrue(lines.contains("wifi2_ssid,data,string,\"spare, 2\""));
@@ -61,8 +61,27 @@ class FlashPackageInputTest {
     }
 
     @Test
+    void nvsCsvCarriesThePlatformAddress() {
+        String csv = FlashPackageService.nvsCsv("lab", "secret12", null, null, "tok", "id", "1.0",
+            FlashPackageService.platformLines("mqtt://10.0.0.5:1883", "http://10.0.0.5:8080/", "IOT-REALM", "http://10.0.0.5:5173"));
+        List<String> lines = csv.lines().toList();
+        assertEquals(12, lines.size());
+        int mainStore = lines.indexOf("main_store,namespace,,");
+        for (String line : List.of("plat_mqtt,data,string,\"mqtt://10.0.0.5:1883\"", "plat_kc,data,string,\"http://10.0.0.5:8080\"",
+                "plat_realm,data,string,\"IOT-REALM\"", "plat_api,data,string,\"http://10.0.0.5:5173\"")) {
+            int at = lines.indexOf(line);
+            assertTrue(at > 0 && at < mainStore, line);
+        }
+    }
+
+    @Test
+    void anIncompletePlatformAddressIsLeftOut() {
+        assertEquals("", FlashPackageService.platformLines("mqtt://10.0.0.5:1883", "", "IOT-REALM", "http://10.0.0.5:5173"));
+    }
+
+    @Test
     void nvsCsvWithoutBackup() {
-        String csv = FlashPackageService.nvsCsv("lab", "secret12", "", null, "tok", "id", "1.0");
+        String csv = FlashPackageService.nvsCsv("lab", "secret12", "", null, "tok", "id", "1.0", "");
         assertFalse(csv.contains("wifi2_"));
     }
 

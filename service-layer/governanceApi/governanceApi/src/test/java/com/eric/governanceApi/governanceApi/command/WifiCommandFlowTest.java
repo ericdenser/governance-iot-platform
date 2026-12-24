@@ -181,6 +181,8 @@ class WifiCommandFlowTest extends FlowTest {
     void deviceErrorCodesMatchTheFirmware() {
         assertEquals(31, DeviceError.WIFI_SWITCH_FAILED.ordinal());
         assertEquals(32, DeviceError.WIFI_ON_BACKUP.ordinal());
-        assertEquals(33, DeviceError.UNKNOWN.ordinal());
+        assertEquals(33, DeviceError.PLATFORM_SET_FAILED.ordinal());
+        assertEquals(34, DeviceError.IDENTITY_RESTORED.ordinal());
+        assertEquals(35, DeviceError.UNKNOWN.ordinal());
     }
 }

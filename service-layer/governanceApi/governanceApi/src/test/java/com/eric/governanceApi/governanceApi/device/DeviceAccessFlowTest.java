@@ -5,10 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,8 @@ import com.eric.governanceApi.governanceApi.live.service.HotStateService.LiveSta
 import com.eric.governanceApi.governanceApi.support.FlowTest;
 import com.eric.governanceApi.governanceApi.support.TestAuth;
 import com.eric.governanceApi.governanceApi.shared.web.GlobalExceptionHandler;
+import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
+import com.eric.governanceApi.governanceApi.command.dto.PendingCommandDTO;
 
 // Which devices a user sees, and what deleting a device cleans up
 @Import({ DeviceService.class, CommandHistory.class, DeviceEvents.class })
@@ -93,6 +97,35 @@ class DeviceAccessFlowTest extends FlowTest {
         assertThrows(ResourceNotFoundException.class, () -> deviceService.getDevice(hidden.getDeviceId()));
         assertThrows(ResourceNotFoundException.class,
             () -> deviceService.getCommands(hidden.getDeviceId(), PageRequest.of(0, 10)));
+    }
+
+    // The screens show a countdown with the same timeout the scheduler applies
+    @Test
+    void aDeviceExecutingACommandShowsWhichOneAndHowLongIsLeft() {
+        Device busy = device("busy", DeviceStatus.COMMAND_PENDING, "ESP32_S3", null);
+        device("idle", DeviceStatus.ACTIVE, "ESP32_S3", null);
+        CommandBatch batch = new CommandBatch();
+        batch.setCommandType(DeviceCommands.REBOOT);
+        em.persist(batch);
+        for (CommandStatus status : List.of(CommandStatus.TIMEOUT, CommandStatus.PENDING)) {
+            CommandRecord record = new CommandRecord();
+            record.setCommandType(DeviceCommands.REBOOT);
+            record.setStatus(status);
+            record.setSentAt(Instant.now().minusSeconds(100));
+            record.setBatch(batch);
+            busy.addCommandRecord(record);
+            em.persist(record);
+        }
+        sync();
+
+        Map<String, PendingCommandDTO> pending = new HashMap<>();
+        deviceService.listAll(PageRequest.of(0, 50), null, null).forEach(d -> pending.put(d.name(), d.pendingCommand()));
+
+        assertNull(pending.get("idle"));
+        PendingCommandDTO shown = pending.get("busy");
+        assertEquals("REBOOT", shown.command());
+        assertEquals(300, shown.timeoutS());
+        assertTrue(shown.remainingS() > 190 && shown.remainingS() <= 200, shown.toString());
     }
 
     @Test

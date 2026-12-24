@@ -1,9 +1,7 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,7 +11,6 @@ import com.eric.governanceApi.governanceApi.command.domain.CommandStatus;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
 import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
-import com.eric.governanceApi.governanceApi.firmware.domain.FirmwareVersion;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,16 +22,10 @@ public class CommandTimeoutScheduler {
 
     private final CommandRecordRepository commandRecordRepository;
 
-    @Value("${app.command.timeout-default-s:300}")
-    private long defaultTimeoutS;
+    private final CommandTimeouts timeouts;
 
-    @Value("${app.command.timeout-deep-sleep-cycles:2}")
-    private int deepSleepCycles;
-
-    @Value("${app.command.timeout-deep-sleep-margin-s:60}")
-    private long deepSleepMarginS;
-
-    @Scheduled(fixedDelay = 60000)
+    // short, because the screens show the countdown
+    @Scheduled(fixedDelay = 10000)
     @Transactional
     public void processCommandTimeouts() {
         List<CommandRecord> pending = commandRecordRepository.findByStatus(CommandStatus.PENDING);
@@ -44,15 +35,16 @@ public class CommandTimeoutScheduler {
         int expiredCount = 0;
 
         for (CommandRecord command : pending) {
-            long timeoutS = resolveTimeoutSeconds(command);
-            if (command.getSentAt() == null) continue;
-            Instant deadline = command.getSentAt().plus(Duration.ofSeconds(timeoutS));
-            if (now.isBefore(deadline)) continue;
+            Instant deadline = timeouts.deadlineOf(command);
+            if (deadline == null || now.isBefore(deadline)) continue;
+            long timeoutS = timeouts.secondsFor(command);
 
             command.setStatus(CommandStatus.TIMEOUT);
             command.setCompletedAt(now);
             command.setErrorMessage(
-                "Timeout atingido: o dispositivo não respondeu em " + timeoutS + "s.");
+                "Timeout atingido: o dispositivo não respondeu em " + timeoutS + "s."
+                + (command.getCommandType() == DeviceCommands.PLATFORM_SET
+                    ? " Ele pode ter migrado: confira na plataforma nova." : ""));
             expiredCount++;
 
             Device device = command.getTargetDevice();
@@ -75,15 +67,5 @@ public class CommandTimeoutScheduler {
         if (expiredCount > 0) {
             log.info("Processados {} comandos expirados por timeout.", expiredCount);
         }
-    }
-
-    private long resolveTimeoutSeconds(CommandRecord command) {
-        Device device = command.getTargetDevice();
-        if (device == null) return defaultTimeoutS;
-        FirmwareVersion fw = device.getFirmwareVersion();
-        if (fw == null || !fw.isDeepSleepEnabled() || fw.getDeepSleepIntervalS() == null) {
-            return defaultTimeoutS;
-        }
-        return (long) fw.getDeepSleepIntervalS() * deepSleepCycles + deepSleepMarginS;
     }
 }
