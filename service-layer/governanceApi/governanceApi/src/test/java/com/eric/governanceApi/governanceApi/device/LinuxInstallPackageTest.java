@@ -3,6 +3,7 @@ package com.eric.governanceApi.governanceApi.device;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -20,6 +21,9 @@ import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
@@ -38,6 +42,7 @@ import com.eric.governanceApi.governanceApi.device.service.FlashPackageService.G
 import com.eric.governanceApi.governanceApi.support.Build;
 
 // The zip a Linux device is installed from
+@ExtendWith(OutputCaptureExtension.class)
 class LinuxInstallPackageTest {
 
     private static final byte[] AGENT = "fake gov-linux binary".getBytes(StandardCharsets.UTF_8);
@@ -92,6 +97,14 @@ class LinuxInstallPackageTest {
         assertTrue(files.keySet().containsAll(
             java.util.List.of("gov-linux", "config", "governance.service", "install.sh", "uninstall.sh", "README.txt")));
         assertArrayEquals(AGENT, files.get("gov-linux"));
+    }
+
+    @Test
+    void theTokenOfThePackageNeverGoesToTheLog(CapturedOutput log) throws Exception {
+        service.generatePackage(request);
+
+        assertTrue(log.getAll().contains("33333333-3333-3333-3333-333333333333"));
+        assertFalse(log.getAll().contains(token.getToken()));
     }
 
     @Test

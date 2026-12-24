@@ -112,7 +112,7 @@ public class FlashPackageService {
                 provisioningService.rememberNetworks(deviceId, request.wifiSsid(), hasBackup ? request.wifiSsid2() : null);
             }
 
-            log.info("Generating {} flash package for device '{}', token={}", chip, request.deviceName(), token.getToken());
+            log.info("Generating {} flash package for device '{}' ({})", chip, request.deviceName(), deviceId);
 
             try {
                 byte[] zip;

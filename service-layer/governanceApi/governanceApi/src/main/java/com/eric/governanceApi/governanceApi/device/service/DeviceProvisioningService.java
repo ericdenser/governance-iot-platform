@@ -179,7 +179,7 @@ public class DeviceProvisioningService {
 
     @Transactional
     public DeviceCredentialsDTO processDeviceRegistration(DeviceRegistrationRequest request) {
-        log.info("Procurando token: {}", request.getProvisioningToken());
+        log.info("Activation requested by device {}", request.getDeviceId());
         // Se o token não foi emitido
         ProvisioningToken token = tokenRepository.findByToken(request.getProvisioningToken())
             .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PROVISIONING_TOKEN_INVALID,

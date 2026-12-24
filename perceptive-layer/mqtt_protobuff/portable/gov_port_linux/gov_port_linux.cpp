@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <limits.h>
 #include <net/if.h>
@@ -54,10 +55,16 @@ static bool read_file(const std::string& p, std::string* out) {
     return true;
 }
 
+// Readable only by the service user, whatever the umask: the values include the device secret
+static FILE* create_private(const std::string& p) {
+    int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    return fd < 0 ? nullptr : fdopen(fd, "wb");
+}
+
 // Written to a temporary file and renamed: a power cut never leaves half a value
 static bool write_file(const std::string& p, const std::string& data) {
     std::string tmp = p + ".tmp";
-    FILE* f = fopen(tmp.c_str(), "wb");
+    FILE* f = create_private(tmp);
     if (!f) return false;
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
     ok = fflush(f) == 0 && ok;
@@ -540,7 +547,7 @@ static bool ota_download(const char* url, const gov_ota_progress_t* progress, ch
     std::string file = dir + "/app";
     make_dirs(dir);
 
-    FILE* f = fopen(file.c_str(), "wb");
+    FILE* f = create_private(file);
     if (!f) { snprintf(err, err_len, "cannot write %s: %s", file.c_str(), strerror(errno)); return false; }
 
     CURL* c = curl_easy_init();

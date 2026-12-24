@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.device;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,7 +14,10 @@ import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import com.eric.governanceApi.governanceApi.group.domain.GroupRole;
 import com.eric.governanceApi.governanceApi.device.domain.DeviceStatus;
@@ -37,6 +41,7 @@ import com.eric.governanceApi.governanceApi.support.FlowTest;
 import com.eric.governanceApi.governanceApi.support.TestAuth;
 
 // From "register" to "active": token rules, activation by the device and discarding
+@ExtendWith(OutputCaptureExtension.class)
 class ProvisioningFlowTest extends FlowTest {
 
     @Autowired DeviceProvisioningService provisioning;
@@ -79,6 +84,19 @@ class ProvisioningFlowTest extends FlowTest {
         assertEquals("admin-1", device.getIssuedByActorId());
         assertEquals(32, token.getToken().length());
         assertEquals(86400, token.getExp().getEpochSecond() - token.getIat().getEpochSecond());
+    }
+
+    // Whoever reads the log must not be able to activate a device in its place
+    @Test
+    void theTokenAndTheSecretNeverGoToTheLog(CapturedOutput log) {
+        ProvisioningToken token = register("sensor-1");
+
+        provisioning.processDeviceRegistration(
+            activation(token.getDevice().getDeviceId(), token.getToken(), "AA:BB:CC:00:00:01"));
+
+        assertTrue(log.getAll().contains(token.getDevice().getDeviceId()));
+        assertFalse(log.getAll().contains(token.getToken()));
+        assertFalse(log.getAll().contains("secret-123"));
     }
 
     @Test
