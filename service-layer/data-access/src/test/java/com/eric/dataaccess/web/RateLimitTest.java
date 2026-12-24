@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.URI;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +35,13 @@ class RateLimitTest extends RouteTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "1"))
                 .andExpect(jsonPath("$.error").value("TOO_MANY_REQUESTS"));
+    }
+
+    @Test
+    void anEncodedPathCountsToo() throws Exception {
+        URI encoded = URI.create("/%64ata/v1/devices");
+        for (int i = 0; i < 3; i++) mvc.perform(get(encoded).with(as("rl-eva", "ROLE_USER"))).andExpect(status().isOk());
+        mvc.perform(get(encoded).with(as("rl-eva", "ROLE_USER"))).andExpect(status().isTooManyRequests());
     }
 
     @Test

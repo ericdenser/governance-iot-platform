@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.security;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,5 +100,19 @@ class RoleManagerTest {
         assertFalse(allowed("ROLE_DATA_READER", "GET", "/devices"));
         assertFalse(allowed("ROLE_DATA_READER", "GET", "/devices/abc"));
         assertFalse(allowed("ROLE_DATA_READER", "GET", "/data-clients"));
+    }
+
+    @Test
+    void anEncodedPathGetsTheSameAnswerAsThePlainOne() {
+        String[][] routes = {
+            {"GET", "/devices/abc", "/%64evices/abc"}, {"DELETE", "/devices/abc", "/%64evices/abc"},
+            {"DELETE", "/firmware/deployable", "/firmware/%64eployable"}, {"GET", "/audit", "/%61udit"},
+            {"DELETE", "/provisioning/abc/pending", "/provisioning/abc/%70ending"},
+        };
+        for (String[] r : routes) {
+            for (String role : List.of("ROLE_USER", "ROLE_ADMIN")) {
+                assertEquals(allowed(role, r[0], r[1]), allowed(role, r[0], r[2]), role + " " + r[0] + " " + r[2]);
+            }
+        }
     }
 }

@@ -13,8 +13,9 @@ import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
-import org.springframework.util.AntPathMatcher;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,9 +29,16 @@ import java.util.function.Supplier;
 public class RoleManager implements AuthorizationManager<RequestAuthorizationContext> {
 
     private static final Logger logger = LoggerFactory.getLogger(RoleManager.class);
-    private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
 
-    private Map<String, Map<String, List<String>>> rules;
+    // The path is compared decoded, the same way the controllers are routed; the raw URI can be spelled in other ways
+    private record Rule(RequestMatcher path, Map<String, List<String>> rolesByMethod) {}
+
+    // Most specific first: no wildcard before wildcard, longer before shorter
+    private static final Comparator<String> MOST_SPECIFIC = Comparator
+        .<String>comparingInt(p -> p.contains("*") ? 1 : 0)
+        .thenComparingInt(p -> -p.length());
+
+    private List<Rule> rules;
     private final ObjectMapper objectMapper;
 
     public RoleManager(ObjectMapper objectMapper) {
@@ -41,7 +49,12 @@ public class RoleManager implements AuthorizationManager<RequestAuthorizationCon
     public void loadRules() {
         try {
             InputStream is = new ClassPathResource("regras-acesso.json").getInputStream();
-            rules = objectMapper.readValue(is, new TypeReference<Map<String, Map<String, List<String>>>>() {});
+            Map<String, Map<String, List<String>>> byPath =
+                objectMapper.readValue(is, new TypeReference<Map<String, Map<String, List<String>>>>() {});
+            rules = byPath.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(MOST_SPECIFIC))
+                .map(e -> new Rule(PathPatternRequestMatcher.withDefaults().matcher(e.getKey()), e.getValue()))
+                .toList();
             logger.info("Regras de acesso carregadas: {} rotas configuradas", rules.size());
         } catch (IOException e) {
             throw new RuntimeException("Falha crítica ao carregar regras-acesso.json", e);
@@ -55,16 +68,10 @@ public class RoleManager implements AuthorizationManager<RequestAuthorizationCon
         String uri    = request.getRequestURI();
         String method = request.getMethod();
 
-        // Busca o padrão mais específico que casa com a URI.
-        // Prioridade: padrões sem wildcard > padrões com wildcard; mais longo > mais curto.
-        @SuppressWarnings("null")
-        Optional<Map<String, List<String>>> matched = rules.entrySet().stream()
-            .filter(e -> PATH_MATCHER.match(e.getKey(), uri))
-            .min(Comparator
-                .<Map.Entry<String, Map<String, List<String>>>, Integer>comparing(
-                    e -> e.getKey().contains("*") ? 1 : 0)
-                .thenComparingInt(e -> -e.getKey().length()))
-            .map(Map.Entry::getValue);
+        Optional<Map<String, List<String>>> matched = rules.stream()
+            .filter(r -> r.path().matches(request))
+            .findFirst()
+            .map(Rule::rolesByMethod);
 
         if (matched.isEmpty() || !matched.get().containsKey(method)) {
             logger.info("Bloqueado [rota não mapeada]: {} {}", method, uri);

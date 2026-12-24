@@ -7,6 +7,8 @@ import java.util.Optional;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.eric.dataaccess.security.Caller;
@@ -21,6 +23,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final org.slf4j.Logger AUDIT = org.slf4j.LoggerFactory.getLogger("data_access.audit");
 
+    // Same decoded path the controllers are routed by; the raw URI can be spelled in other ways
+    private static final RequestMatcher DATA = PathPatternRequestMatcher.withDefaults().matcher("/data/v1/**");
+    private static final RequestMatcher STREAM = PathPatternRequestMatcher.withDefaults().matcher("/data/v1/stream");
+    private static final RequestMatcher WS = PathPatternRequestMatcher.withDefaults().matcher("/data/v1/ws");
+
     private final QueryThrottle throttle;
 
     public RateLimitFilter(QueryThrottle throttle) {
@@ -29,9 +36,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
         // live connections are limited by ConnectionLimiter, not per query
-        return !uri.startsWith("/data/v1/") || uri.equals("/data/v1/stream") || uri.equals("/data/v1/ws");
+        return !DATA.matches(request) || STREAM.matches(request) || WS.matches(request);
     }
 
     @Override
