@@ -28,6 +28,7 @@ const confirm = () => {
   const mqtt = clean(mqttUri.value)
   const keycloak = clean(keycloakUrl.value)
   if (!validUrl(mqtt, 'mqtt|mqtts|ws|wss')) {
+    // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- text only, no connection
     error.value = 'O broker precisa começar com mqtt://, mqtts://, ws:// ou wss:// e ter o endereço, sem espaços.'
     return
   }

@@ -486,6 +486,7 @@ bool CommandProcessor::manage(const std::string& payload) {
         case CommandType::PLATFORM_SET: {
             std::string mqtt, keycloak;
             cJSON* realm = cJSON_GetObjectItem(payloadJson, "realm");
+            // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- accepted prefixes, no connection
             if (!valid_url(cJSON_GetObjectItem(payloadJson, "mqtt_uri"), {"mqtt://", "mqtts://", "ws://", "wss://"}, mqtt) ||
                 !valid_url(cJSON_GetObjectItem(payloadJson, "keycloak_url"), {"http://", "https://"}, keycloak) || !valid_realm(realm)) {
                 refuse(finalCommand, "mqtt_uri, keycloak_url ou realm invalido");

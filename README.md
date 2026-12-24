@@ -434,6 +434,8 @@ Aprofundamentos técnicos organizados por tema em [`docs/`](docs/):
 
 **Operacional**
 
+- [Pipeline de CI/CD](.github/workflows/README.md)
+
 - [Setup em VM](docs/VM_SETUP.md)
 
 - [Contrato Redis Streams](docs/REDIS_STREAMS_CONTRACT.md)

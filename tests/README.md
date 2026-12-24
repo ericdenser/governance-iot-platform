@@ -1,4 +1,4 @@
-# Testes da stack inteira e esteira de CI
+# Testes da stack inteira
 
 Os testes de cada serviço ficam no próprio serviço. Aqui ficam os que precisam da plataforma no ar.
 
@@ -25,17 +25,6 @@ python3 tests/e2e/e2e.py --zap-session zap.env
 tests/zap/run.sh zap.env zap-out    # relatório em zap-out/zap.html
 ```
 
-## Workflows (`.github/workflows/`)
+## Esteira de CI
 
-| Workflow | O que roda | O que reprova |
-|---|---|---|
-| `ci.yml` | Testes e SpotBugs + FindSecBugs dos 6 serviços Java; `mqtt-auth` (gofmt, vet, staticcheck, testes com `-race`, govulncheck); SPA (ESLint, tipos, build); core do firmware normal, com ASan + UBSan e com TSan; build dos dois firmwares; actionlint, zizmor, shellcheck, hadolint e `docker compose config` | Qualquer falha. As corridas do TSan só aparecem no resumo |
-| `security.yml` | CodeQL, Semgrep, Gitleaks no histórico inteiro, Trivy nas bibliotecas e nos Dockerfiles | Semgrep com ERROR, segredo no histórico, Dockerfile com HIGH, biblioteca com CVE crítica que já tem correção. CodeQL e o resto das bibliotecas vão para a aba Security |
-| `integration.yml` | `make setup` do zero, ponta a ponta, ZAP, Trivy nas imagens | Falha no ponta a ponta ou alerta High do ZAP |
-
-- No `ci.yml`, cada serviço só roda quando os arquivos dele mudam; mudança em `.github/` roda tudo. Para exigir o CI num
-  PR, marque só o check `ci-ok`.
-- Exceções aceitas, cada uma com o motivo: `.github/spotbugs-exclude.xml`, `.trivyignore.yaml`, `.gitleaks.toml`, `.semgrepignore`.
-- Ferramentas e actions têm versão fixa, com SHA. Para atualizar uma, troque a versão e o SHA juntos.
-- Rodar igual na sua máquina: `.github/scripts/lint-infra.sh`, `.github/scripts/trivy-deps.sh` e, no core,
-  `SAN=address,undefined JOBS=8 CJSON_DIR=... sh portable/test/run.sh`.
+Diagrama, ferramentas e o que cada workflow reprova: [`.github/workflows/README.md`](../.github/workflows/README.md).
