@@ -2,15 +2,21 @@ package com.eric.bff.exception;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.oauth2.client.ClientAuthorizationException;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -68,8 +74,31 @@ public class GlobalExceptionHandler {
                 .body(Map.of("erro", "Recurso nao encontrado.", "code", "NOT_FOUND"));
     }
 
+    // Unreadable body, parameter of the wrong type or an upload that is not multipart: the caller's mistake
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MultipartException.class})
+    public ResponseEntity<Map<String, String>> handleInvalidInput(Exception ex) {
+        logger.warn("Requisicao invalida: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+        return refused(ex instanceof ErrorResponse er ? er.getStatusCode() : HttpStatus.BAD_REQUEST, HttpHeaders.EMPTY);
+    }
+
+    private static ResponseEntity<Map<String, String>> refused(HttpStatusCode status, HttpHeaders headers) {
+        Map<String, String> body = switch (status.value()) {
+            case 404 -> Map.of("erro", "Recurso nao encontrado.", "code", "NOT_FOUND");
+            case 405 -> Map.of("erro", "Metodo nao permitido nesta rota.", "code", "METHOD_NOT_ALLOWED");
+            case 413 -> Map.of("erro", "Arquivo maior que o permitido.", "code", "INVALID_REQUEST");
+            case 415 -> Map.of("erro", "Tipo de conteudo nao aceito nesta rota.", "code", "UNSUPPORTED_MEDIA_TYPE");
+            default -> Map.of("erro", "Requisicao invalida: confira os parametros enviados.", "code", "INVALID_REQUEST");
+        };
+        return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON).body(body);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGenericError(Exception ex) {
+        // Spring already knows the status of a mistake in the request (missing parameter, wrong method or content type)
+        if (ex instanceof ErrorResponse er && er.getStatusCode().is4xxClientError()) {
+            logger.warn("Requisicao recusada: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+            return refused(er.getStatusCode(), er.getHeaders());
+        }
         logger.error("Erro inesperado no BFF: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("erro", "Erro interno. Tente novamente."));

@@ -53,6 +53,10 @@ public enum ErrorCode {
     INVALID_STATE_TRANSITION,
     INVALID_REQUEST,
 
+    // 405 / 415 — wrong method or content type
+    METHOD_NOT_ALLOWED,
+    UNSUPPORTED_MEDIA_TYPE,
+
     // 503 / 500 — infrastructure
     STORAGE_UNAVAILABLE,
     AGENT_UNREACHABLE,

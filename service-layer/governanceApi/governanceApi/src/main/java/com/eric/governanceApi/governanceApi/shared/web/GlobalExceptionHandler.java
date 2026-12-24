@@ -10,17 +10,21 @@ import java.util.Map;
 import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.core.PropertyReferenceException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
@@ -167,8 +171,41 @@ public class GlobalExceptionHandler {
         log.debug("Cliente desconectou de {}", request.getRequestURI());
     }
 
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMultipart(MultipartException ex, HttpServletRequest request) {
+        log.warn("Invalid upload in {}: {}", request.getRequestURI(), ex.getMessage());
+        HttpStatusCode status = ex instanceof ErrorResponse er ? er.getStatusCode() : HttpStatus.BAD_REQUEST;
+        return refused(status, HttpHeaders.EMPTY, request);
+    }
+
+    private ResponseEntity<ApiResponse<Void>> refused(HttpStatusCode status, HttpHeaders headers, HttpServletRequest request) {
+        ErrorCode code = switch (status.value()) {
+            case 404 -> ErrorCode.ENDPOINT_NOT_FOUND;
+            case 405 -> ErrorCode.METHOD_NOT_ALLOWED;
+            case 415 -> ErrorCode.UNSUPPORTED_MEDIA_TYPE;
+            default -> ErrorCode.INVALID_REQUEST;
+        };
+        String message = switch (status.value()) {
+            case 404 -> "Endpoint não encontrado.";
+            case 405 -> "Método não permitido nesta rota.";
+            case 413 -> "Arquivo maior que o permitido.";
+            case 415 -> "Tipo de conteúdo não aceito nesta rota.";
+            default -> "Requisição inválida: confira os parâmetros enviados.";
+        };
+        request.removeAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
+        return ResponseEntity.status(status)
+                .headers(headers)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(code, message, request.getRequestURI()));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex, HttpServletRequest request, HttpServletResponse response) {
+        // Spring already knows the status of a mistake in the request (missing parameter, wrong method or content type)
+        if (ex instanceof ErrorResponse er && er.getStatusCode().is4xxClientError()) {
+            log.warn("Request refused in {}: {}", request.getRequestURI(), ex.getMessage());
+            return refused(er.getStatusCode(), er.getHeaders(), request);
+        }
         log.error("Error not treated in {}", request.getRequestURI(), ex);
 
         request.removeAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
