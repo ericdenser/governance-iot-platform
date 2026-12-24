@@ -145,7 +145,33 @@ static void p_sem_give(gov_sem_t h) {
     pthread_mutex_unlock(&s->m);
 }
 
-static bool p_kv_init() { return true; }
+static bool p_kv_init() { std::lock_guard<std::recursive_mutex> g(s_lock); return !s_sim.kv_broken; }
+
+static bool id_reset_main() {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.kv.clear();
+    s_sim.kv_broken = false;
+    s_sim.kv_resets++;
+    return true;
+}
+static bool id_open_copy(bool) { return true; }
+static bool id_copy_get(const char* key, char* out, size_t len) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    auto it = s_sim.identity.find(key);
+    if (it == s_sim.identity.end()) return false;
+    snprintf(out, len, "%s", it->second.c_str());
+    return true;
+}
+static bool id_copy_set(const char* key, const char* value) {
+    std::lock_guard<std::recursive_mutex> g(s_lock);
+    s_sim.identity[key] = value;
+    return true;
+}
+
+static bool host_down(const char* url) {
+    for (const auto& h : s_sim.hosts_down) if (strstr(url, h.c_str())) return true;
+    return false;
+}
 
 static bool p_kv_get_str(const char* ns, const char* key, char* out, size_t len) {
     std::lock_guard<std::recursive_mutex> g(s_lock);
@@ -221,13 +247,17 @@ static void mqtt_emit(gov_mqtt_event_id_t id, int msg_id = 0) {
 static void* connect_thread(void*) {
     usleep(20000);
     bool up;
-    { std::lock_guard<std::recursive_mutex> g(s_lock); up = s_sim.broker_up && p_net_is_connected(); }
+    {
+        std::lock_guard<std::recursive_mutex> g(s_lock);
+        up = s_sim.broker_up && p_net_is_connected() && !(s_sim.mqtt_uris.size() && host_down(s_sim.mqtt_uris.back().c_str()));
+    }
     s_mqtt_connected = up;
     mqtt_emit(up ? GOV_MQTT_CONNECTED : GOV_MQTT_DISCONNECTED);
     return nullptr;
 }
 
-static void connect_async() {
+static void connect_async(const char* uri) {
+    { std::lock_guard<std::recursive_mutex> g(s_lock); s_sim.mqtt_uris.push_back(uri ? uri : ""); }
     pthread_t t;
     pthread_create(&t, nullptr, connect_thread, nullptr);
     pthread_detach(t);
@@ -236,11 +266,11 @@ static void connect_async() {
 static bool p_mqtt_start(const gov_mqtt_config_t* cfg, gov_mqtt_event_cb_t cb) {
     if (cfg->username == nullptr || cfg->username[0] == '\0') return false;
     s_mqtt_cb = cb;
-    connect_async();
+    connect_async(cfg->uri);
     return true;
 }
 
-static bool p_mqtt_reconnect(const gov_mqtt_config_t*) { connect_async(); return true; }
+static bool p_mqtt_reconnect(const gov_mqtt_config_t* cfg) { connect_async(cfg->uri); return true; }
 
 static void* disconnect_thread(void*) {
     usleep(5000);
@@ -325,7 +355,9 @@ static bool p_http(const gov_http_request_t* req, gov_http_body_cb_t on_body, vo
     {
         std::lock_guard<std::recursive_mutex> g(s_lock);
         s_sim.token_requests++;
-        if (!s_sim.kc_up) { *status_out = 503; return true; }
+        s_sim.token_urls.push_back(req->url);
+        if (!s_sim.kc_up || host_down(req->url)) { *status_out = 503; return true; }
+        if (!s_sim.secret_ok) { *status_out = 401; return true; }
     }
     char body[160];
     int n = snprintf(body, sizeof(body), "{\"access_token\":\"jwt-%d\",\"expires_in\":%d}", s_sim.http_requests, ttl);
@@ -466,6 +498,8 @@ const gov_port_t* get() {
     if (s.has_temp)         port.read_temp_c = p_read_temp;
     if (s.has_psram)        port.alloc_large = p_alloc_large;
     if (s.has_tlm_store)    port.telemetry_store = tlm_store();
+    static const gov_identity_io_t identity = { p_kv_init, id_reset_main, p_kv_get_str, p_kv_set_str, id_open_copy, id_copy_get, id_copy_set };
+    if (s.has_identity)     port.identity = &identity;
     return &port;
 }
 

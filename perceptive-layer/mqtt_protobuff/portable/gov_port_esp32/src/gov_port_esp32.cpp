@@ -1,6 +1,7 @@
 #include "gov_port_esp32.h"
 #include "governance_core.h"
 #include "WifiManager.h"
+#include "gov_identity_nvs.h"
 
 #include <string.h>
 #include <string>
@@ -85,18 +86,8 @@ static void        p_sem_give(gov_sem_t s)       { xSemaphoreGive((SemaphoreHand
 static bool p_kv_init() {
     static bool done = false;
     if (done) return true;
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS precisou ser apagada (%s)", esp_err_to_name(err));
-        nvs_flash_erase();
-        err = nvs_flash_init();
-    }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Falha ao inicializar NVS: %s", esp_err_to_name(err));
-        return false;
-    }
-    done = true;
-    return true;
+    done = gov_identity_nvs()->open_main();
+    return done;
 }
 
 static bool p_kv_get_str(const char* ns, const char* key, char* out, size_t len) {
@@ -611,6 +602,7 @@ const gov_port_t* gov_port_esp32(void) {
     port.largest_free_block = p_largest_free_block;
     port.retained_ram = p_retained_ram;
     port.telemetry_store = find_telemetry_store();
+    port.identity = gov_identity_nvs();
 #if SOC_TEMP_SENSOR_SUPPORTED
     port.read_temp_c = p_read_temp_c;
 #endif

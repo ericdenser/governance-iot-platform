@@ -779,6 +779,254 @@ static void scenario_wifi_switch_swap_interrupted() {
     CHECK(wait_for([] { return published_containing("status/dev-1", "WIFI_SWITCH"); }, 8000), "confirms the command");
 }
 
+// ── PLATFORM_SET ────────────────────────────────────────────────────────────
+
+static void send_platform(const char* mqtt, const char* kc, const char* realm) {
+    broker_send("commands/dev-1", std::string("{\"command\":\"PLATFORM_SET\",\"payload\":{\"mqtt_uri\":\"") + mqtt +
+                "\",\"keycloak_url\":\"" + kc + "\",\"realm\":\"" + realm + "\"}}");
+}
+
+static std::string plat(const char* key) { return kv_get("crypto_store", key); }
+
+static bool platform_is(const char* mqtt, const char* kc, const char* realm) {
+    return plat("plat_mqtt") == mqtt && plat("plat_kc") == kc && plat("plat_realm") == realm;
+}
+static bool nothing_staged() {
+    return plat("plat_switch").empty() && plat("plat2_mqtt").empty() && plat("plat2_kc").empty() && plat("plat2_realm").empty();
+}
+static bool on_old_platform() { return platform_is("mqtt://broker:1883", "http://kc:8080", "IOT-REALM"); }
+static bool on_new_platform() { return platform_is("mqtts://new:8883", "https://newkc", "NEW-REALM"); }
+
+static void provision_platform() {
+    provision();
+    kv_set("crypto_store", "plat_mqtt",  "mqtt://broker:1883");
+    kv_set("crypto_store", "plat_kc",    "http://kc:8080");
+    kv_set("crypto_store", "plat_realm", "IOT-REALM");
+}
+
+// State left in NVS by the PLATFORM_SET command right before its restart
+static void seed_platform(int stage) {
+    provision_platform();
+    kv_set("crypto_store", "plat2_mqtt",  "mqtts://new:8883");
+    kv_set("crypto_store", "plat2_kc",    "https://newkc");
+    kv_set("crypto_store", "plat2_realm", "NEW-REALM");
+    kv_set("crypto_store", "plat_switch", std::to_string(stage));
+    kv_set("command_store", "lastCommand", "PLATFORM_SET");
+    kv_set("command_store", "commandNotified", "0");
+}
+
+static std::string first_of(const std::vector<std::string>& v) { SimLock lock; return v.empty() ? "" : v.front(); }
+
+static void start_core_platform_timeout(uint32_t timeout_s, bool cycle = false) {
+    gov_config_defaults(&s_cfg);
+    s_cfg.mqtt_broker_uri           = "mqtt://compiled:1883";
+    s_cfg.keycloak_url              = "http://compiled:8080";
+    s_cfg.telemetry_interval_ms     = 200;
+    s_cfg.status_interval_ms        = 200;
+    s_cfg.boot_timeout_s            = 3600;
+    s_cfg.jwt_retry_s               = 1;
+    s_cfg.platform_switch_timeout_s = timeout_s;
+    s_cfg.deep_sleep_cycle          = cycle;
+    s_cfg.deep_sleep_stall_s        = 3;
+    pthread_t t;
+    pthread_create(&t, nullptr, core_thread, nullptr);
+    pthread_detach(t);
+}
+
+// The stored address wins over the compiled one
+static void scenario_platform_stored() {
+    provision_platform();
+    start_core_platform_timeout(60);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(first_of(sim().token_urls) == "http://kc:8080/realms/IOT-REALM/protocol/openid-connect/token", "token from the stored Keycloak");
+    CHECK(first_of(sim().mqtt_uris) == "mqtt://broker:1883", "connects to the stored broker");
+}
+
+// An incomplete address is ignored as a whole, never mixed with the compiled one
+static void scenario_platform_incomplete() {
+    provision_platform();
+    kv_set("crypto_store", "plat_kc", "");
+    start_core_platform_timeout(60);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(first_of(sim().mqtt_uris) == "mqtt://compiled:1883", "uses the compiled address");
+}
+
+// The command is stored apart and the device restarts to try it
+static void scenario_platform_request() {
+    provision_platform();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    send_platform("mqtts://new:8883", "https://newkc/", "NEW-REALM");
+    CHECK(wait_for([] { return sim().restarts == 1; }, 8000), "restarts");
+    CHECK(plat("plat_switch") == "1", "the change is requested");
+    CHECK(plat("plat2_mqtt") == "mqtts://new:8883" && plat("plat2_kc") == "https://newkc" && plat("plat2_realm") == "NEW-REALM",
+          "the new address is stored apart, without the trailing slash");
+    CHECK(on_old_platform(), "the address in use is untouched");
+    CHECK(kv_get("command_store", "lastCommand") == "PLATFORM_SET", "remembers the command");
+}
+
+static void scenario_platform_invalid() {
+    provision_platform();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    std::string longUrl = "http://" + std::string(200, 'a');
+    send_platform("http://new:8883", "https://newkc", "R");
+    send_platform("mqtt://", "https://newkc", "R");
+    send_platform("mqtt://new:1883", "ftp://newkc", "R");
+    send_platform("mqtt://new:1883", longUrl.c_str(), "R");
+    send_platform("mqtt://ne w:1883", "https://newkc", "R");
+    send_platform("mqtt://new:1883", "https://newkc", "");
+    send_platform("mqtt://new:1883", "https://newkc", "a/b");
+    broker_send("commands/dev-1", "{\"command\":\"PLATFORM_SET\",\"payload\":{\"mqtt_uri\":\"mqtt://new:1883\"}}");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "PLATFORM_SET recusado"); }, 8000), "reports the refusal");
+    usleep(6000000);
+    CHECK(sim().restarts == 0 && nothing_staged(), "nothing stored, no restart");
+}
+
+// Another change already on its way: refused
+static void scenario_platform_busy() {
+    provision_platform();
+    kv_set("crypto_store", "wifi2_ssid", "spare");
+    sim().ota_download_ms = 4000;
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1/update", UPDATE_CMD);
+    send_platform("mqtts://new:8883", "https://newkc", "NEW-REALM");
+    CHECK(nothing_staged(), "refused during an update");
+    CHECK(wait_for([] { return sim().restarts == 1; }, 12000), "the update goes on");
+}
+
+static void scenario_platform_busy_wifi() {
+    provision_platform();
+    kv_set("crypto_store", "wifi2_ssid", "spare");
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    broker_send("commands/dev-1", WIFI_SWITCH_CMD);
+    send_platform("mqtts://new:8883", "https://newkc", "NEW-REALM");
+    CHECK(nothing_staged(), "refused with a network change pending");
+}
+
+static void scenario_platform_busy_unconfirmed() {
+    provision_platform();
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    sim().ota_pending_verify = true;
+    send_platform("mqtts://new:8883", "https://newkc", "NEW-REALM");
+    CHECK(nothing_staged(), "refused while the image is not confirmed");
+}
+
+// Token and broker of the new address answer: it becomes the address, confirmed there
+static void scenario_platform_success() {
+    seed_platform(1);
+    sim().has_identity = true;
+    start_core_platform_timeout(60);
+    CHECK(wait_for([] { return published_containing("status/dev-1", "PLATFORM_SET"); }, 8000), "confirms with COMMAND_COMPLETE");
+    CHECK(on_new_platform() && nothing_staged(), "the new address is the one in use, nothing left of the change");
+    CHECK(first_of(sim().token_urls).rfind("https://newkc/realms/NEW-REALM/", 0) == 0, "never asked the old Keycloak");
+    CHECK(first_of(sim().mqtt_uris) == "mqtts://new:8883", "never connected to the old broker");
+    CHECK(sim().identity["plat_mqtt"] == "mqtts://new:8883", "the identity copy has the new address");
+    CHECK(wait_operational(), "goes on working");
+    CHECK(sim().restarts == 0, "no extra restart");
+}
+
+// Never answers: back to the old address after the timeout. stage says why
+static void platform_fails(int stage, const char* what) {
+    start_core_platform_timeout(3);
+    // the error handler waits up to 15 s for the broker before the main loop looks at the clock
+    CHECK(wait_for([] { return sim().restarts == 1; }, 25000), "restarts after the timeout");
+    CHECK(plat("plat_switch") == std::to_string(stage), what);
+    CHECK(on_old_platform(), "the address in use is untouched");
+}
+static void scenario_platform_no_keycloak() { seed_platform(1); sim().hosts_down = {"newkc"}; platform_fails(3, "no token"); }
+static void scenario_platform_secret_refused() { seed_platform(1); sim().secret_ok = false; platform_fails(3, "no token"); }
+static void scenario_platform_no_broker() { seed_platform(1); sim().hosts_down = {"new:8883"}; platform_fails(4, "no broker"); }
+
+// Boot after a failed attempt
+static void platform_returned(int stage, const char* reason) {
+    seed_platform(stage);
+    start_core_platform_timeout(60);
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(first_of(sim().mqtt_uris) == "mqtt://broker:1883", "on the old address");
+    CHECK(wait_for([reason] { return published_containing("error/dev-1", reason); }, 8000), reason);
+    CHECK(on_old_platform() && nothing_staged(), "nothing left of the change");
+    CHECK(!published_containing("status/dev-1", "PLATFORM_SET"), "never says the command completed");
+}
+static void scenario_platform_after_no_token()  { platform_returned(3, "\"reason\": \"token\""); }
+static void scenario_platform_after_no_broker() { platform_returned(4, "\"reason\": \"broker\""); }
+static void scenario_platform_after_reboot()    { platform_returned(2, "\"reason\": \"reboot\""); }
+
+// Power lost while the new address was being written: the next boot finishes it
+static void scenario_platform_commit_interrupted() {
+    seed_platform(5);
+    kv_set("crypto_store", "plat_mqtt", "mqtts://new:8883");
+    start_core_platform_timeout(60);
+    CHECK(wait_for([] { return published_containing("status/dev-1", "PLATFORM_SET"); }, 8000), "confirms the command");
+    CHECK(on_new_platform() && nothing_staged(), "the change is finished");
+    CHECK(first_of(sim().mqtt_uris) == "mqtts://new:8883", "connects to the new broker");
+}
+
+// No Wi-Fi says nothing about the new address: the clock only runs with a network
+static void scenario_platform_no_wifi() {
+    seed_platform(1);
+    sim().net_up = false;
+    start_core_platform_timeout(3);
+    usleep(8000000);
+    CHECK(sim().restarts == 0, "does not give up without a network");
+    sim().net_up = true;
+    CHECK(wait_for([] { return published_containing("status/dev-1", "PLATFORM_SET"); }, 25000), "tries once the network is back");
+    CHECK(on_new_platform(), "on the new address");
+}
+
+// Deep sleep cycle: stays awake while it tries, and a wake without Wi-Fi leaves the attempt for the next one
+static void scenario_platform_cycle() {
+    seed_platform(1);
+    sim().hosts_down = {"new:8883"};
+    start_core_platform_timeout(6, true);
+    CHECK(wait_for([] { return sim().restarts == 1; }, 15000), "gives up by the platform timeout");
+    CHECK(sim().deep_sleep_s == -1, "does not sleep in the middle of the attempt");
+}
+static void scenario_platform_cycle_no_wifi() {
+    seed_platform(1);
+    sim().net_up = false;
+    start_core_platform_timeout(60, true);
+    CHECK(wait_for([] { return sim().deep_sleep_s > 0; }, 20000), "sleeps without a network");
+    CHECK(plat("plat_switch") == "1", "the next wake tries again");
+}
+
+// ── identity copy ───────────────────────────────────────────────────────────
+
+static void scenario_identity_restored() {
+    provision_platform();
+    sim().has_identity = true;
+    // the copy as an earlier boot left it
+    CHECK(gov_identity_sync(posix_port::get()->identity), "copy made");
+    sim().kv_broken = true;
+    start_core_platform_timeout(60);
+    CHECK(wait_operational(), "comes back by itself with an unreadable NVS");
+    CHECK(sim().kv_resets == 1, "the NVS was erased once");
+    CHECK(kv_get("crypto_store", "client_secret") == "s3cr3t" && kv_get("main_store", "fw_version") == "1.0", "identity and version are back");
+    CHECK(wait_for([] { return published_containing("error/dev-1", "Identidade restaurada"); }, 8000), "reports IDENTITY_RESTORED");
+}
+
+static void scenario_identity_unreadable() {
+    provision();
+    sim().has_identity = true;
+    sim().kv_broken = true;
+    start_core();
+    CHECK(wait_for([] { return sim().restarts == 1; }, 45000), "restarts, so an older image can take over");
+    CHECK(sim().kv_resets == 0 && kv_get("crypto_store", "device_id") == "dev-1", "nothing was erased");
+}
+
+static void scenario_identity_follows_wifi_set() {
+    provision();
+    sim().has_identity = true;
+    start_core();
+    CHECK(wait_operational(), "reaches OPERATIONAL");
+    CHECK(sim().identity["device_id"] == "dev-1" && sim().identity["valid"] == "1", "copied at boot");
+    send_wifi_set("\"novo\"", "\"abcdefgh\"");
+    CHECK(wait_for([] { return sim().identity["wifi2_ssid"] == "novo" && sim().identity["valid"] == "1"; }, 5000), "the copy follows WIFI_SET");
+}
+
 // No backup stored: same as before, never tries an empty network
 static void scenario_no_backup() {
     provision();
@@ -1235,6 +1483,27 @@ int main(int argc, char** argv) {
     else if (name == "platform_down_cycle")      scenario_platform_down_cycle();
     else if (name == "platform_down_new_image")  scenario_platform_down_new_image();
     else if (name == "kc_down_cached_token")     scenario_kc_down_cached_token();
+    else if (name == "platform_stored")          scenario_platform_stored();
+    else if (name == "platform_incomplete")      scenario_platform_incomplete();
+    else if (name == "platform_request")         scenario_platform_request();
+    else if (name == "platform_invalid")         scenario_platform_invalid();
+    else if (name == "platform_busy")            scenario_platform_busy();
+    else if (name == "platform_busy_wifi")       scenario_platform_busy_wifi();
+    else if (name == "platform_busy_unconfirmed") scenario_platform_busy_unconfirmed();
+    else if (name == "platform_success")         scenario_platform_success();
+    else if (name == "platform_no_keycloak")     scenario_platform_no_keycloak();
+    else if (name == "platform_secret_refused")  scenario_platform_secret_refused();
+    else if (name == "platform_no_broker")       scenario_platform_no_broker();
+    else if (name == "platform_after_no_token")  scenario_platform_after_no_token();
+    else if (name == "platform_after_no_broker") scenario_platform_after_no_broker();
+    else if (name == "platform_after_reboot")    scenario_platform_after_reboot();
+    else if (name == "platform_commit_interrupted") scenario_platform_commit_interrupted();
+    else if (name == "platform_no_wifi")         scenario_platform_no_wifi();
+    else if (name == "platform_cycle")           scenario_platform_cycle();
+    else if (name == "platform_cycle_no_wifi")   scenario_platform_cycle_no_wifi();
+    else if (name == "identity_restored")        scenario_identity_restored();
+    else if (name == "identity_unreadable")      scenario_identity_unreadable();
+    else if (name == "identity_follows_wifi_set") scenario_identity_follows_wifi_set();
     else if (name == "no_wifi_boot")             scenario_no_wifi_boot();
     else if (name == "no_wifi_cycle")            scenario_no_wifi_cycle();
     else if (name == "flash_ring_order")         scenario_flash_ring_order();

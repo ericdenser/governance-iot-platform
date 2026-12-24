@@ -35,7 +35,7 @@ run_all() {
 }
 
 fail=0
-run_all "$OUT/test_units" sensor_kernel sensor_flags slot_ring
+run_all "$OUT/test_units" sensor_kernel sensor_flags slot_ring identity_copy
 run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_overlap platform_dedupe \
          boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage \
          reading_time no_clock no_clock_age backup_fallback backup_unused backup_resolved no_backup \
@@ -46,5 +46,8 @@ run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_ove
          no_wifi_boot no_wifi_cycle \
          flash_ring_order flash_ring_reboot flash_ring_full flash_ring_power_cut flash_ring_corrupt flash_ring_laps \
          flash_previous_boot flash_cycle_offline flash_cycle_drain \
+         platform_stored platform_incomplete platform_request platform_invalid platform_busy platform_busy_wifi platform_busy_unconfirmed platform_success platform_no_keycloak platform_secret_refused \
+         platform_no_broker platform_after_no_token platform_after_no_broker platform_after_reboot platform_commit_interrupted platform_no_wifi platform_cycle platform_cycle_no_wifi \
+         identity_restored identity_unreadable identity_follows_wifi_set \
          unknown_command update_empty_version update_while_downloading jwt_refresh_gap token_reused_on_reconnect
 [ $fail -eq 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; exit 1; }

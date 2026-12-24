@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <atomic>
+#include <initializer_list>
 #include "OtaManager.h"
 #include "WatchdogManager.h"
 #include "gov_rt.h"
@@ -35,7 +36,8 @@ static CommandType getCommandType(std::string cmd) {
         {"reboot",             CommandType::REBOOT},
         {"firmware_rollback",  CommandType::FIRMWARE_ROLLBACK},
         {"wifi_set",           CommandType::WIFI_SET},
-        {"wifi_switch",        CommandType::WIFI_SWITCH}
+        {"wifi_switch",        CommandType::WIFI_SWITCH},
+        {"platform_set",       CommandType::PLATFORM_SET}
     };
 
     auto it = commandMap.find(cmd);
@@ -134,10 +136,43 @@ static bool valid_wifi(const cJSON* ssid, const cJSON* pass, std::string& why) {
     return true;
 }
 
-static void refuse_wifi(const std::string& command, const std::string& why) {
+static void refuse(const std::string& command, const std::string& why) {
     GLOGE(TAG, "%s recusado: %s", command.c_str(), why.c_str());
     AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, command + " recusado: " + why, {TAG, "manage"},
                        {{"command", command}});
+}
+
+// scheme://host..., at most 200 printable chars without quotes
+static bool valid_url(const cJSON* node, std::initializer_list<const char*> schemes, std::string& out) {
+    if (!cJSON_IsString(node)) return false;
+    out = node->valuestring;
+    while (!out.empty() && out.back() == '/') out.pop_back();
+    if (out.size() >= GOV_PLATFORM_VALUE_MAX) return false;
+    for (unsigned char c : out) if (c <= ' ' || c >= 0x7f || c == '"' || c == '\\') return false;
+    for (const char* s : schemes) {
+        if (out.rfind(s, 0) == 0 && out.size() > strlen(s) && out[strlen(s)] != ':') return true;
+    }
+    return false;
+}
+
+static bool valid_realm(const cJSON* node) {
+    if (!cJSON_IsString(node)) return false;
+    size_t n = strlen(node->valuestring);
+    if (n < 1 || n > 64) return false;
+    for (const char* p = node->valuestring; *p; p++) if (!isalnum((unsigned char)*p) && !strchr("-_.", *p)) return false;
+    return true;
+}
+
+// A restart that changes network or platform is already on its way
+static bool change_pending() {
+    return gov::kv::get_int("crypto_store", "wifi_switch", 0) != 0 ||
+           gov::kv::get_int("crypto_store", "plat_switch", GOV_PLATFORM_IDLE) != GOV_PLATFORM_IDLE;
+}
+
+// A restart now would roll it back
+static bool image_unconfirmed() {
+    const gov_ota_port_t* ota = gov::port().ota;
+    return ota != nullptr && ota->pending_verify != nullptr && ota->pending_verify();
 }
 
 static void remember_command(const std::string& command) {
@@ -406,7 +441,7 @@ bool CommandProcessor::manage(const std::string& payload) {
             cJSON* pass = cJSON_GetObjectItem(payloadJson, "password");
             std::string why;
             if (!valid_wifi(ssid, pass, why)) {
-                refuse_wifi(finalCommand, why);
+                refuse(finalCommand, why);
                 break;
             }
             if (!gov::kv::set_str("crypto_store", "wifi2_ssid", ssid->valuestring) ||
@@ -424,7 +459,11 @@ bool CommandProcessor::manage(const std::string& payload) {
         // ========  WIFI_SWITCH: restart onto the backup network ===========
         case CommandType::WIFI_SWITCH: {
             if (gov::kv::get_str("crypto_store", "wifi2_ssid").empty()) {
-                refuse_wifi(finalCommand, "nenhuma rede reserva gravada");
+                refuse(finalCommand, "nenhuma rede reserva gravada");
+                break;
+            }
+            if (gov::kv::get_int("crypto_store", "plat_switch", GOV_PLATFORM_IDLE) != GOV_PLATFORM_IDLE) {
+                refuse(finalCommand, "troca de plataforma em andamento");
                 break;
             }
             // the next boot tries the backup; it only becomes the primary once MQTT connects on it
@@ -436,6 +475,41 @@ bool CommandProcessor::manage(const std::string& payload) {
                 GLOGE(TAG, "FAILED creating reboot_task");
                 AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Failed to create reboot task", {TAG, "manage"});
                 gov::kv::erase("crypto_store", "wifi_switch");
+                delete p;
+                break;
+            }
+            success = true;
+            break;
+        }
+
+        // ========  PLATFORM_SET: restart to try another broker and Keycloak ===========
+        case CommandType::PLATFORM_SET: {
+            std::string mqtt, keycloak;
+            cJSON* realm = cJSON_GetObjectItem(payloadJson, "realm");
+            if (!valid_url(cJSON_GetObjectItem(payloadJson, "mqtt_uri"), {"mqtt://", "mqtts://", "ws://", "wss://"}, mqtt) ||
+                !valid_url(cJSON_GetObjectItem(payloadJson, "keycloak_url"), {"http://", "https://"}, keycloak) || !valid_realm(realm)) {
+                refuse(finalCommand, "mqtt_uri, keycloak_url ou realm invalido");
+                break;
+            }
+            if (s_ota_running || image_unconfirmed() || change_pending()) {
+                refuse(finalCommand, "atualizacao ou troca de rede/plataforma em andamento");
+                break;
+            }
+            // the stage goes last: without it the candidate is ignored
+            if (!gov::kv::set_str("crypto_store", "plat2_mqtt", mqtt.c_str()) ||
+                !gov::kv::set_str("crypto_store", "plat2_kc", keycloak.c_str()) ||
+                !gov::kv::set_str("crypto_store", "plat2_realm", realm->valuestring) ||
+                !gov::kv::set_int("crypto_store", "plat_switch", GOV_PLATFORM_REQUESTED)) {
+                AppState::setError(ErrorCode::NVS_WRITE_FAIL, "Falha gravando a plataforma nova", {TAG, "manage"});
+                break;
+            }
+            remember_command(finalCommand);
+
+            RebootParams* p = new RebootParams { 5000 };
+            if (!gov::start_thread("reboot_delay", 3072, 5, reboot_task, p)) {
+                GLOGE(TAG, "FAILED creating reboot_task");
+                AppState::setError(ErrorCode::COMMAND_RESPONSE_INVALID, "Failed to create reboot task", {TAG, "manage"});
+                gov::kv::erase("crypto_store", "plat_switch");
                 delete p;
                 break;
             }

@@ -3,12 +3,14 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <map>
 #include <string>
 
 #include "gov_sensor.h"
 #include "SlotRing.h"
 #include "gov_rt.h"
 #include "gov_port_posix.h"
+#include "gov_identity.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
@@ -246,12 +248,199 @@ void slot_ring() {
 }
 }  // namespace ring
 
+namespace identity {
+
+typedef std::map<std::string, std::string> Store;
+static Store main_kv, copy_kv;
+static bool  main_ok, has_copy, copy_ok;
+static int   resets, copy_writes;
+static int   writes_left;                       // power cut: writes still done before everything fails, -1 = never
+
+static bool power()       { if (writes_left == 0) return false; if (writes_left > 0) writes_left--; return true; }
+static bool open_main()   { return main_ok; }
+static bool reset_main()  { if (!power()) return false; main_kv.clear(); main_ok = true; resets++; return true; }
+static bool read(Store& kv, const std::string& key, char* out, size_t len) {
+    auto it = kv.find(key);
+    if (it == kv.end() || it->second.size() >= len) return false;
+    snprintf(out, len, "%s", it->second.c_str());
+    return true;
+}
+static bool main_get(const char* ns, const char* key, char* out, size_t len) {
+    return main_ok && read(main_kv, std::string(ns) + "/" + key, out, len);
+}
+static bool main_set(const char* ns, const char* key, const char* v) {
+    if (!main_ok || !power()) return false;
+    main_kv[std::string(ns) + "/" + key] = v;
+    return true;
+}
+static bool open_copy(bool may_erase) {
+    if (!has_copy) return false;
+    if (!copy_ok && may_erase) { copy_kv.clear(); copy_ok = true; }
+    return copy_ok;
+}
+static bool copy_get(const char* key, char* out, size_t len) { return copy_ok && read(copy_kv, key, out, len); }
+static bool copy_set(const char* key, const char* v) {
+    if (!copy_ok || !power()) return false;
+    copy_kv[key] = v;
+    copy_writes++;
+    return true;
+}
+static const gov_identity_io_t io = { open_main, reset_main, main_get, main_set, open_copy, copy_get, copy_set };
+
+static void provisioned(const char* device = "dev-1") {
+    main_kv = { {"crypto_store/device_id", device}, {"crypto_store/client_id", device}, {"crypto_store/client_secret", "s3cr3t"},
+                {"crypto_store/wifi_ssid", "lab"}, {"crypto_store/wifi_pass", "secret12"},
+                {"crypto_store/plat_mqtt", "mqtt://broker:1883"}, {"crypto_store/plat_kc", "http://kc:8080"},
+                {"crypto_store/plat_realm", "IOT-REALM"}, {"main_store/fw_version", "1.0"}, {"main_store/fw_sha", "sha-1.0"} };
+    main_ok = true;
+}
+static void fresh_board() {
+    copy_kv.clear();
+    has_copy = copy_ok = true;
+    resets = copy_writes = 0;
+    writes_left = -1;
+    provisioned();
+}
+
+static void copy_and_restore() {
+    // copied once, not rewritten while nothing changes
+    fresh_board();
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN);
+    CHECK(gov_identity_sync(&io));
+    int writes = copy_writes;
+    CHECK(writes > 0 && gov_identity_sync(&io) && copy_writes == writes);
+    main_kv["crypto_store/wifi2_ssid"] = "spare";
+    CHECK(gov_identity_sync(&io) && copy_writes > writes);
+
+    // main store unreadable: erased, everything back
+    Store before = main_kv;
+    before["crypto_store/wifi2_pass"] = "";
+    main_ok = false;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_RESTORED);
+    CHECK(resets == 1);
+    for (auto& kv : before) CHECK(main_kv[kv.first] == kv.second);
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN);
+
+    // opens empty (someone erased it): back too, without erasing again
+    main_kv.clear();
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_RESTORED && resets == 1);
+    CHECK(main_kv["crypto_store/client_secret"] == "s3cr3t" && main_kv["main_store/fw_version"] == "1.0");
+
+    // lost only the credentials
+    main_kv.erase("crypto_store/client_secret");
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_RESTORED);
+    CHECK(main_kv["crypto_store/client_secret"] == "s3cr3t");
+}
+
+static void never_erases_without_a_copy() {
+    fresh_board();
+    main_ok = false;                             // no copy was ever made
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_UNREADABLE && resets == 0);
+    has_copy = false;                            // board without the partition
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_UNREADABLE && resets == 0);
+    main_ok = true;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN && !gov_identity_sync(&io));
+    main_kv.clear();
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MISSING);
+
+    // both unreadable (an image with another NVS version): neither is touched, the older image still reads them
+    fresh_board();
+    CHECK(gov_identity_sync(&io));
+    main_ok = copy_ok = false;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_UNREADABLE && resets == 0 && !copy_kv.empty());
+
+    // unreadable copy with a good main store: made again
+    main_ok = true;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN && gov_identity_sync(&io));
+    main_ok = false;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_RESTORED);
+
+    // damaged copy: not trusted
+    fresh_board();
+    CHECK(gov_identity_sync(&io));
+    copy_kv["client_secret"] = "s3cr3x";
+    main_ok = false;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_UNREADABLE && resets == 0);
+}
+
+// A new install package always wins: the old identity can never come back
+static void new_package_replaces_the_copy() {
+    fresh_board();
+    CHECK(gov_identity_sync(&io));
+    main_kv = { {"crypto_store/device_id", "dev-2"}, {"crypto_store/prov_token", "tok"}, {"crypto_store/wifi_ssid", "lab"} };
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN);
+    CHECK(!gov_identity_sync(&io));              // not activated yet: nothing to copy
+    main_ok = false;
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_UNREADABLE && resets == 0);
+
+    fresh_board();
+    CHECK(gov_identity_sync(&io));
+    provisioned("dev-2");                        // activated, the copy still has the old one
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MAIN && gov_identity_sync(&io));
+    main_kv.clear();
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_RESTORED && main_kv["crypto_store/device_id"] == "dev-2");
+
+    // the main store has another identity with something missing: never mixed with the copy
+    main_kv = { {"crypto_store/device_id", "dev-3"} };
+    CHECK(gov_identity_open(&io) == GOV_IDENTITY_MISSING && main_kv["crypto_store/device_id"] == "dev-3");
+}
+
+// Power lost at every single write, while copying and while restoring
+static void power_cuts() {
+    for (int cut = 0; cut < 40; cut++) {
+        fresh_board();
+        CHECK(gov_identity_sync(&io));
+        main_kv["crypto_store/wifi_ssid"] = "other";
+        writes_left = cut;
+        gov_identity_sync(&io);
+        writes_left = -1;
+        main_ok = false;
+        gov_identity_result_t r = gov_identity_open(&io);
+        // never a mix that claims to be good: either a whole copy or none
+        if (r == GOV_IDENTITY_RESTORED) CHECK(main_kv["crypto_store/device_id"] == "dev-1" && !main_kv["crypto_store/wifi_ssid"].empty());
+        else                            CHECK(r == GOV_IDENTITY_UNREADABLE && resets == 0);
+
+        fresh_board();
+        CHECK(gov_identity_sync(&io));
+        Store whole = main_kv;
+        main_ok = false;
+        writes_left = cut;
+        gov_identity_open(&io);
+        writes_left = -1;
+        gov_identity_result_t again = gov_identity_open(&io);
+        CHECK(again == GOV_IDENTITY_RESTORED || again == GOV_IDENTITY_MAIN);
+        for (auto& kv : whole) CHECK(main_kv[kv.first] == kv.second);
+    }
+}
+
+static void platform_address() {
+    gov_platform_t p;
+    fresh_board();
+    CHECK(gov_platform_load(main_get, false, &p) && strcmp(p.mqtt_uri, "mqtt://broker:1883") == 0);
+    CHECK(strcmp(p.keycloak_url, "http://kc:8080") == 0 && strcmp(p.realm, "IOT-REALM") == 0);
+    CHECK(!gov_platform_load(main_get, true, &p));
+    main_kv.erase("crypto_store/plat_kc");       // incomplete: the compiled address is used
+    CHECK(!gov_platform_load(main_get, false, &p));
+    main_kv["crypto_store/plat_kc"] = "";
+    CHECK(!gov_platform_load(main_get, false, &p));
+}
+
+static void identity_copy() {
+    copy_and_restore();
+    never_erases_without_a_copy();
+    new_package_replaces_the_copy();
+    power_cuts();
+    platform_address();
+}
+}  // namespace identity
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
     if      (name == "sensor_kernel") { bind_test_port(); kernel::sensor_kernel(); }
     else if (name == "sensor_flags")  { bind_test_port(); flags::sensor_flags(); }
     else if (name == "slot_ring")     ring::slot_ring();
+    else if (name == "identity_copy") identity::identity_copy();
     else { printf("unknown scenario\n"); return 2; }
     printf("  %s (%d failure(s))\n", failures ? "FAIL" : "ok  ", failures);
     return failures ? 1 : 0;

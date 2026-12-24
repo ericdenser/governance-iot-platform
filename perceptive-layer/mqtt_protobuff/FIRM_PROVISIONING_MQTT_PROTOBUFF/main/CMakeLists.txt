@@ -9,6 +9,16 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/src")
 endif()
 
+# Identity copy (gov_id), the same code the operational core uses
+set(identity_inc "")
+set(portable "${CMAKE_CURRENT_LIST_DIR}/../../portable")
+if(EXISTS "${portable}/governance_core/src/gov_identity.cpp")
+    list(APPEND srcs
+        "${portable}/governance_core/src/gov_identity.cpp"
+        "${portable}/gov_port_esp32/src/gov_identity_nvs.cpp")
+    set(identity_inc "${portable}/governance_core/include" "${portable}/gov_port_esp32/include")
+endif()
+
 set(embed "")
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/src/CryptoManager.cpp")
     set(embed "rootCA.crt")
@@ -20,6 +30,7 @@ idf_component_register(
     INCLUDE_DIRS
         "."
         "src"
+    PRIV_INCLUDE_DIRS ${identity_inc}
     REQUIRES
         mqtt
         driver

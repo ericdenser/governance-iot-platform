@@ -10,6 +10,7 @@ enum class CommandType {
     FIRMWARE_ROLLBACK,
     WIFI_SET,
     WIFI_SWITCH,
+    PLATFORM_SET,
     UNKNOWN
 };
 

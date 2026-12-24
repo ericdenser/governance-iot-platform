@@ -54,6 +54,18 @@ struct Sim {
     bool clock_valid = true;                         // false: the wall clock reads 1970 + uptime, like a board never set
     bool ntp_ok = true;                              // NTP answers (and sets the clock)
 
+    // Second copy of the identity (partition gov_id); kv_broken = the main store does not open until it is erased
+    bool has_identity = false;
+    bool kv_broken = false;
+    int  kv_resets = 0;
+    std::map<std::string, std::string> identity;
+
+    // Platform address in use
+    std::set<std::string> hosts_down;                // a URL containing one of these does not answer
+    std::vector<std::string> token_urls;             // every token request, in order
+    std::vector<std::string> mqtt_uris;              // every connection attempt, in order
+    bool secret_ok = true;                           // false: Keycloak answers 401
+
     // Flash region for the telemetry buffer; it outlives a simulated reboot (a new FlashRing over it)
     bool has_tlm_store = false;
     std::vector<uint8_t> tlm;                        // sized on first use, erased = 0xFF

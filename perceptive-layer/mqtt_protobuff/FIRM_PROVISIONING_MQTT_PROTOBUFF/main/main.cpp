@@ -17,6 +17,8 @@
 #include "src/HttpService.h"
 #include "src/WatchdogManager.h"
 #include "src/MqttManager.h"
+#include "src/Platform.h"
+#include "gov_identity_nvs.h"
 #include "src/CaptivePortal.h"
 #include "src/OtaManager.h"
 #include "src/CommandProcessor.h"
@@ -32,7 +34,6 @@
 // =============================================================================
 #define MAX_WIFI_RETRIES        10
 #define MAX_CRASH_COUNT         3 // Maximum allowed crashes before forcing a rollback
-#define URL_PROVISIONING        CONFIG_GOV_MDM_BASE_URL "/provisioning/activate"
 #define ADVERTISE_INTERVAL_MS   10000
 #define BOOT_TIMEOUT_MS         300000 // reinicia se nao chegar em PROVISIONING_SUCCESS
 
@@ -202,18 +203,16 @@ static void publish_proto_status(const char* topic,
 static void handle_nvs_init() {
     SLOG_I("Inicializando NVS flash...");
 
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        SLOG_W("NVS precisou ser apagada (motivo: %s). Reinicializando...", esp_err_to_name(err));
-        nvs_flash_erase();
-        err = nvs_flash_init();
-    }
-
-    if (err != ESP_OK) {
-        SLOG_E("Falha ao inicializar NVS: %s", esp_err_to_name(err));
-        AppState::setError(ErrorCode::NVS_INIT_FAIL, esp_err_to_name(err), {TAG, "handle_nvs_init"});
+    // an unreadable NVS is only erased when the identity can come back from the copy (gov_id)
+    gov_identity_result_t identity = gov_identity_open(gov_identity_nvs());
+    if (identity == GOV_IDENTITY_UNREADABLE) {
+        SLOG_E("NVS ilegivel e sem copia da identidade: nada foi apagado.");
+        AppState::setError(ErrorCode::NVS_INIT_FAIL, "NVS ilegivel e sem copia da identidade", {TAG, "handle_nvs_init"});
         return;
     }
+    if (identity == GOV_IDENTITY_RESTORED) SLOG_W("Identidade restaurada da copia (gov_id).");
+    gov_identity_sync(gov_identity_nvs());
+    Platform::load();
 
     SLOG_I("NVS inicializada com sucesso.");
     boot_part_changed = boot_partition_changed();
@@ -492,12 +491,13 @@ static void handle_provisioning() {
         "\",\"deviceId\":\"" + g_deviceId +
         "\",\"macAddress\":\"" + g_macAddress + "\"}";
 
-    SLOG_I("Enviando /active em: %s", URL_PROVISIONING);
+    const std::string url = Platform::activationUrl();
+    SLOG_I("Enviando /active em: %s", url.c_str());
     SLOG_I("Payload: %s", body.c_str());
 
 
     std::string responseBuffer;
-    bool ok = HttpService::post(URL_PROVISIONING, body, responseBuffer, g_msgOut, "application/json");
+    bool ok = HttpService::post(url, body, responseBuffer, g_msgOut, "application/json");
 
     // ============= CHECA REQUISICAO ===============
     if (!ok) {

@@ -227,6 +227,21 @@ O armazenamento chave/valor precisa conter o que o provisionamento grava hoje:
   `wifi_old_ssid`/`wifi_old_pass` antes de gravar; um boot com 4 termina a troca.
 - No ESP32 o port aplica as credenciais a cada `net_connect`. Linux não usa (o Wi-Fi é do sistema).
 
+## Troca de plataforma e cópia da identidade
+
+- **Endereço da plataforma:** `crypto_store/plat_mqtt`, `plat_kc` e `plat_realm`, gravados pelo pacote de instalação ou
+  por `PLATFORM_SET`. Sem eles vale o `menuconfig`. OTA não mexe neles.
+- **`PLATFORM_SET`** `{"mqtt","keycloak","realm"}`: guarda o endereço novo como candidato e reinicia. No boot o device
+  tenta o candidato; só passa a valer quando o token **e** o MQTT funcionam nele. Senão volta ao endereço anterior e abre
+  `PLATFORM_SET_FAILED`. O limite é `platform_switch_timeout_s` (120 s), que pode passar em até ~15 s.
+- O `client_id` e o `client_secret` não mudam: o client do device precisa existir no Keycloak novo com o mesmo segredo.
+- É recusado (`COMMAND_RESPONSE_INVALID`) com endereço inválido, OTA em andamento ou não confirmada, ou outra troca de rede
+  ou de plataforma pendente.
+- **Cópia da identidade (`gov_id`):** segunda partição NVS com client, segredo, redes, endereço da plataforma e versão do
+  firmware, com CRC. Se a NVS principal não abre, o core só a apaga quando há cópia válida: restaura, reinicia o uso e abre
+  `IDENTITY_RESTORED`. Sem cópia não apaga nada, espera 30 s e reinicia.
+- Sem a partição `gov_id` na tabela o device funciona igual, só que sem a cópia. Linux não usa nenhum dos dois.
+
 ## Sem Wi-Fi ou com a plataforma fora do ar
 
 - **Token:** é reaproveitado enquanto faltar mais que a margem de renovação para expirar: o menor entre

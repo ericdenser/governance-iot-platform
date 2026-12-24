@@ -4,6 +4,7 @@
 #include "driver/gpio.h"
 #include "AuthManager.h"
 #include "AppState.h"
+#include "Platform.h"
 #include "esp_crt_bundle.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -12,7 +13,6 @@
 #include <utility>
 #include <algorithm>
 
-#define BROKER_URL     CONFIG_GOV_MQTT_BROKER_URI
 #define MAX_RECONNECT_ATTEMPTS  5
 #define RECONNECT_DELAY_MS      5000
 // The JWT fetch is an HTTPS request (TLS handshake): too much for the esp_timer
@@ -79,7 +79,7 @@ static void do_reconnect() {
     }
 
     esp_mqtt_client_config_t cfg = {};
-    cfg.broker.address.uri = CONFIG_GOV_MQTT_BROKER_URI;
+    cfg.broker.address.uri = Platform::mqttUri();
     cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.credentials.username = s_current_jwt.c_str();
     cfg.credentials.authentication.password = "unused";
@@ -244,7 +244,7 @@ void MqttManager::init_mqtt(void) {
     }
 
     esp_mqtt_client_config_t mqtt_cfg = {};
-    mqtt_cfg.broker.address.uri = BROKER_URL;
+    mqtt_cfg.broker.address.uri = Platform::mqttUri();
 
     // Bundle mozzila CA
     mqtt_cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;

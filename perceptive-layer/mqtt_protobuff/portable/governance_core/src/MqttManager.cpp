@@ -363,6 +363,8 @@ bool MqttManager::unreachable() {
     return !s_is_connected && (s_jwt_pending || s_connect_failed);
 }
 
+bool MqttManager::waitingToken() { return s_jwt_pending; }
+
 bool MqttManager::bootAuditPending() { return s_audit_pending; }
 
 bool MqttManager::takeBootAudit() {

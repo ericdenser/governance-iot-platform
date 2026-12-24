@@ -18,6 +18,8 @@ public:
     static void tryReconnect();
     // Platform out of reach this boot: no token, or the broker refused/never answered
     static bool unreachable();
+    // No token yet this boot
+    static bool waitingToken();
     // First broker connection of this boot, taken once by the main loop (BOOT_AUDIT)
     static bool bootAuditPending();
     static bool takeBootAudit();

@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/gov_port_esp32.cpp" "src/WifiManager.cpp"
+    SRCS "src/gov_port_esp32.cpp" "src/WifiManager.cpp" "src/gov_identity_nvs.cpp"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "src"
     REQUIRES governance_core

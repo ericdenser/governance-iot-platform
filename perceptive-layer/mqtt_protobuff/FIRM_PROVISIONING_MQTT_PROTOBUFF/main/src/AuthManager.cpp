@@ -1,5 +1,6 @@
 #include "AuthManager.h"
 #include "nvs_flash.h"
+#include "Platform.h"
 #include "nvs.h"
 #include "esp_log.h"
 #include "esp_attr.h"
@@ -211,8 +212,8 @@ bool AuthManager::fetchJwt(std::string& jwtOut, int& expiresInOut, std::string& 
         return false;
     }
 
-    std::string url = std::string(CONFIG_GOV_KEYCLOAK_URL)
-                    + "/realms/" + CONFIG_GOV_KEYCLOAK_REALM
+    std::string url = std::string(Platform::keycloakUrl())
+                    + "/realms/" + Platform::realm()
                     + "/protocol/openid-connect/token";
 
     std::string body = "grant_type=client_credentials" 

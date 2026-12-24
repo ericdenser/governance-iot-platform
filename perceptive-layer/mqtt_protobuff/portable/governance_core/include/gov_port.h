@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gov_identity.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -136,7 +138,7 @@ typedef struct gov_port {
     void        (*sem_give)(gov_sem_t s);
 
     // Persistent key/value store that survives restarts and updates. ns = namespace.
-    bool (*kv_init)(void);
+    bool (*kv_init)(void);                          // never erases what is there: false = cannot be read
     bool (*kv_get_str)(const char* ns, const char* key, char* out, size_t len);
     bool (*kv_set_str)(const char* ns, const char* key, const char* value);
     bool (*kv_get_int)(const char* ns, const char* key, int32_t* out);
@@ -193,6 +195,9 @@ typedef struct gov_port {
 
     // Telemetry kept here survives restarts, deep sleep and power loss. NULL = the buffer stays in RAM
     const gov_flash_store_t* telemetry_store;
+
+    // Second copy of the identity, outside the main store. NULL = none; a store that does not open is never erased
+    const gov_identity_io_t* identity;
 } gov_port_t;
 
 #ifdef __cplusplus

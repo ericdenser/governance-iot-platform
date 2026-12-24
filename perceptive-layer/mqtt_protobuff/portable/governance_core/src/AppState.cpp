@@ -281,6 +281,8 @@ const char* AppState::toString(ErrorCode code) {
         case ErrorCode::FIRMWARE_ROLLBACK_FAILED:      return "FIRMWARE_ROLLBACK_FAILED";
         case ErrorCode::WIFI_SWITCH_FAILED:            return "WIFI_SWITCH_FAILED";
         case ErrorCode::WIFI_ON_BACKUP:                return "WIFI_ON_BACKUP";
+        case ErrorCode::PLATFORM_SET_FAILED:           return "PLATFORM_SET_FAILED";
+        case ErrorCode::IDENTITY_RESTORED:             return "IDENTITY_RESTORED";
         case ErrorCode::UNKNOWN:                       return "UNKNOWN";
         default:                                       return "UNKNOWN";
     }

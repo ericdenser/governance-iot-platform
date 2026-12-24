@@ -68,6 +68,7 @@ static volatile bool      s_cycle_reading = false;   // this wake's reading went
 static volatile bool      s_offline = false;         // no network or platform this wake
 static volatile int64_t   s_last_progress_us = 0;    // last publish or buffered reading confirmed
 static bool               statusPublished = false;
+static std::atomic<bool>  s_platform_trial{false};  // PLATFORM_SET: this boot tries the new address
 
 // Deep sleep cycle and battery hibernation need the port to be able to sleep
 static bool can_sleep()        { return gov::port().deep_sleep != nullptr; }
@@ -246,6 +247,8 @@ static void enter_deep_sleep(uint64_t wake_interval_s, const char* reason) {
     NetManager::stop();
 
     set_hibernation_reason(reason);
+    // slept before the new address could be tried (no network): the next wake tries it
+    if (s_platform_trial) gov::kv::set_int("crypto_store", "plat_switch", GOV_PLATFORM_REQUESTED);
 
     gov::sleep_ms(2000);
     gov::port().deep_sleep(wake_interval_s);
@@ -490,6 +493,11 @@ static void status_task(void* /*pvParameters*/) {
 
 // Deep sleep cycle: sleeps once this wake's work is done, or kept (offline), or stuck
 static void end_cycle_if_done() {
+    // the new platform address gets its whole timeout, as long as there is a network to try it on
+    if (s_platform_trial && NetManager::isConnected()) {
+        s_last_progress_us = gov::now_us();
+        return;
+    }
     // with the buffer, the reading goes through it: done when it is empty
     bool sent_all = CFG.telemetry_buffer
         ? s_cycle_reading && statusPublished && TelemetryBuffer::count() == 0
@@ -543,18 +551,108 @@ static void mqtt_publisher_task(void* /*pvParameters*/) {
 //  Handlers da state machine
 // =============================================================================
 
-static void handle_nvs_init() {
-    SLOG_I("Inicializando armazenamento persistente...");
+static void sync_identity() {
+    const gov_identity_io_t* io = gov::port().identity;
+    if (io && !gov_identity_sync(io)) SLOG_W("Copia da identidade nao atualizada.");
+}
 
-    if (!gov::port().kv_init()) {
-        SLOG_E("Falha ao inicializar o armazenamento persistente.");
-        AppState::setError(ErrorCode::NVS_INIT_FAIL, "kv_init falhou", {TAG, "handle_nvs_init"});
+// Opens the store; an unreadable one is only erased when the identity can come back from the copy
+static bool open_store() {
+    const gov_identity_io_t* io = gov::port().identity;
+    gov_identity_result_t r = io ? gov_identity_open(io)
+                                 : gov::port().kv_init() ? GOV_IDENTITY_MAIN : GOV_IDENTITY_UNREADABLE;
+    if (r == GOV_IDENTITY_UNREADABLE) {
+        // nothing to run on: a restart gives an unconfirmed image its rollback, and nothing was erased
+        SLOG_E("Armazenamento ilegivel e sem copia da identidade: nada foi apagado, reiniciando em 30s.");
+        for (int i = 0; i < 30; i++) { gov::sleep_ms(1000); WatchdogManager::reset(); }
+        gov::port().restart();
+        return false;
+    }
+    AppState::loadPersistedErrors();
+    if (r == GOV_IDENTITY_RESTORED) {
+        AppState::setError(ErrorCode::IDENTITY_RESTORED,
+                           "Identidade restaurada da copia: o armazenamento principal estava ilegivel ou incompleto",
+                           {TAG, "open_store"});
+    } else {
+        AppState::resolveError(ErrorCode::IDENTITY_RESTORED);
+    }
+    return true;
+}
+
+static gov_platform_t s_platform;               // address in use when it does not come from the build
+static int64_t        s_trial_since_us = 0;     // running time of the attempt, only with a network
+
+static void use_platform(bool candidate) {
+    if (!gov_platform_load(gov::port().kv_get_str, candidate, &s_platform)) return;
+    s_config.mqtt_broker_uri = s_platform.mqtt_uri;
+    s_config.keycloak_url    = s_platform.keycloak_url;
+    s_config.keycloak_realm  = s_platform.realm;
+    SLOG_I("Plataforma gravada: %s | %s | %s", s_platform.mqtt_uri, s_platform.keycloak_url, s_platform.realm);
+}
+
+static void drop_candidate() {
+    for (const char* key : {"plat_switch", "plat2_mqtt", "plat2_kc", "plat2_realm"}) gov::kv::erase("crypto_store", key);
+}
+
+// The candidate becomes the address in use; a restart halfway repeats this
+static void commit_platform() {
+    gov_platform_t p;
+    if (gov_platform_load(gov::port().kv_get_str, true, &p)) {
+        gov::kv::set_str("crypto_store", "plat_mqtt",  p.mqtt_uri);
+        gov::kv::set_str("crypto_store", "plat_kc",    p.keycloak_url);
+        gov::kv::set_str("crypto_store", "plat_realm", p.realm);
+    }
+    drop_candidate();
+}
+
+// Which platform this boot talks to, before anything connects
+static void load_platform() {
+    int32_t stage = gov::kv::get_int("crypto_store", "plat_switch", GOV_PLATFORM_IDLE);
+    if (stage == GOV_PLATFORM_REQUESTED) {
+        gov::kv::set_int("crypto_store", "plat_switch", GOV_PLATFORM_TRYING);
+        s_platform_trial = true;
+        use_platform(true);
+        AuthManager::invalidateCache();         // a token of the old platform proves nothing about the new one
         return;
     }
+    if (stage == GOV_PLATFORM_COMMITTING) {
+        commit_platform();
+    } else if (stage != GOV_PLATFORM_IDLE) {
+        const char* reason = stage == GOV_PLATFORM_NO_TOKEN ? "token" : stage == GOV_PLATFORM_NO_BROKER ? "broker" : "reboot";
+        std::string uri = gov::kv::get_str("crypto_store", "plat2_mqtt");
+        drop_candidate();
+        AuthManager::invalidateCache();
+        gov::kv::set_int("command_store", "commandNotified", 1);
+        SLOG_E("Troca para a plataforma [%s] falhou (%s), voltando para a anterior", uri.c_str(), reason);
+        AppState::setError(ErrorCode::PLATFORM_SET_FAILED,
+                           "Troca para a plataforma " + uri + " falhou",
+                           {TAG, "load_platform"},
+                           {{"mqtt_uri", uri}, {"reason", reason}});
+    }
+    use_platform(false);
+}
 
-    AppState::loadPersistedErrors();
+// Restarts when the new address never gave a token and a broker connection; the next boot goes back
+static void check_platform_timeout() {
+    if (!s_platform_trial || MqttManager::isConnected()) return;
+    // without a network the address was not tried yet
+    if (!NetManager::isConnected()) { s_trial_since_us = 0; return; }
+    int64_t now = gov::now_us();
+    if (s_trial_since_us == 0) s_trial_since_us = now;
+    uint32_t timeout_s = CFG.platform_switch_timeout_s ? CFG.platform_switch_timeout_s : 120;
+    if (now - s_trial_since_us < (int64_t)timeout_s * 1000000) return;
+    bool no_token = MqttManager::waitingToken();
+    SLOG_E("Plataforma nova sem %s em %us, reiniciando para voltar à anterior", no_token ? "token" : "broker", (unsigned)timeout_s);
+    gov::kv::set_int("crypto_store", "plat_switch", no_token ? GOV_PLATFORM_NO_TOKEN : GOV_PLATFORM_NO_BROKER);
+    gov::port().restart();
+}
+
+static void handle_nvs_init() {
+    SLOG_I("Inicializando armazenamento persistente...");
+    if (!open_store()) return;
     SLOG_I("Armazenamento inicializado com sucesso.");
     boot_part_changed = boot_partition_changed();
+    load_platform();
 
     firmware_version = gov::kv::get_str(NVS_NAMESPACE, "fw_version");
     std::string saved_ssid  = gov::kv::get_str("crypto_store", "wifi_ssid");
@@ -589,6 +687,7 @@ static void handle_nvs_init() {
         return;
     }
 
+    sync_identity();
     SLOG_I(">>>>>>>>>>>>> FIRMWARE VERSION [v%s] <<<<<<<<<<<<<<<", firmware_version.c_str());
     AppState::transition(DeviceState::WIFI_CONNECTING, {TAG, "handle_nvs_init"});
 }
@@ -1002,6 +1101,16 @@ static void handle_boot_audit() {
         SLOG_I("Troca de rede concluída: [%s] é a principal", gov::kv::get_str("crypto_store", "wifi_ssid").c_str());
     }
 
+    // PLATFORM_SET: token and broker of the new address answered, there is no way back from here
+    if (s_platform_trial) {
+        gov::kv::set_int("crypto_store", "plat_switch", GOV_PLATFORM_COMMITTING);
+        commit_platform();
+        s_platform_trial = false;
+        AppState::resolveError(ErrorCode::PLATFORM_SET_FAILED);
+        SLOG_I("Plataforma nova confirmada: %s", CFG.mqtt_broker_uri);
+    }
+    sync_identity();
+
     if (gov::kv::get_int("command_store", "commandNotified", 1) == 0) publish_command_complete();
 
     AppState::resolveError(ErrorCode::MQTT_INIT_FAIL);
@@ -1124,6 +1233,7 @@ static void start_operational_tasks() {
 static void handle_operational() {
     start_operational_tasks();
     if (CommandProcessor::takeCompletedNow()) {
+        sync_identity();
         publish_command_complete();
         AppState::transition(DeviceState::OPERATIONAL, {TAG, "handle_operational"});
     }
@@ -1291,6 +1401,7 @@ void gov_config_defaults(gov_config_t* cfg) {
     cfg->battery_critical_streak    = 5;
     cfg->battery_wake_interval_s    = 3600;
     cfg->wifi_switch_broker_timeout_s = 60;
+    cfg->platform_switch_timeout_s  = 120;
 }
 
 // Entries the core cannot work without
@@ -1356,6 +1467,7 @@ gov_err_t governance_core_run(const gov_port_t* port, const gov_config_t* cfg, c
             AppState::transition(DeviceState::ERROR, {TAG, "main_loop"});
         }
         check_switch_timeout();
+        check_platform_timeout();
         check_link_lost();
         if (MqttManager::takeBootAudit()) {
             AppState::transition(DeviceState::BOOT_AUDIT, {TAG, "main_loop"});
