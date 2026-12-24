@@ -11,13 +11,10 @@ import { ELF_MACHINES, ESP_CHIPS, loadHardware } from '@/utils/chips'
 import { errorMessage } from '@/utils/errors'
 import { toast } from '@/composables/useToast'
 import { confirm } from '@/composables/useConfirm'
-import type { DeviceCommands, HardwareFamily, HardwareProfileDTO, HardwareProfileRequest } from '@/types/models'
+import { COMMAND_LABEL } from '@/utils/commandLabels'
+import type { HardwareFamily, HardwareProfileDTO, HardwareProfileRequest } from '@/types/models'
 
 const FAMILY_LABEL: Record<HardwareFamily, string> = { ESP_IDF: 'ESP-IDF', ESP8266: 'ESP8266', LINUX: 'Linux' }
-const COMMAND_LABEL: Record<DeviceCommands, string> = {
-  UPDATE: 'Atualizar firmware', REBOOT: 'Reiniciar', DEEP_SLEEP: 'Hibernar', FIRMWARE_ROLLBACK: 'Voltar versão',
-  WIFI_SET: 'Definir Wi-Fi reserva', WIFI_SWITCH: 'Trocar para o Wi-Fi reserva',
-}
 
 const profiles = ref<HardwareProfileDTO[]>([])
 const loading = ref(true)

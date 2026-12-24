@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import AppLayout from '@/components/AppLayout.vue'
 import AppCard from '@/components/AppCard.vue'
 import StatusLabel from '@/components/StatusLabel.vue'
+import CommandCountdown from '@/components/CommandCountdown.vue'
 import BatchProgress from '@/components/BatchProgress.vue'
 import { absoluteTime, relativeTime } from '@/utils/format'
 import AppSkeleton from '@/components/AppSkeleton.vue'
@@ -10,10 +11,12 @@ import EmptyState from '@/components/EmptyState.vue'
 import FirmwarePickerModal from '@/components/commands/FirmwarePickerModal.vue'
 import DeepSleepModal from '@/components/commands/DeepSleepModal.vue'
 import WifiSetModal from '@/components/commands/WifiSetModal.vue'
+import PlatformSetModal from '@/components/commands/PlatformSetModal.vue'
 import AppPagination from '@/components/AppPagination.vue'
 import { commandsApi } from '@/services/commands'
 import { devicesApi } from '@/services/devices'
 import { isOnline } from '@/utils/connection'
+import { useAuthStore } from '@/stores/auth'
 import type {
   CommandBatchDTO,
   CommandRecordResponseDTO,
@@ -56,19 +59,29 @@ interface CommandDef {
   needsFirmware?: boolean
   needsDuration?: boolean
   needsNetwork?: boolean
+  needsPlatform?: boolean
+  adminOnly?: boolean
 }
 
-const COMMANDS: CommandDef[] = [
+const ALL_COMMANDS: CommandDef[] = [
   { value: 'UPDATE',            label: 'Atualizar Firmware', desc: 'OTA — instala uma versão específica no device', needsFirmware: true },
   { value: 'REBOOT',            label: 'Reiniciar',           desc: 'Reinicia o ESP imediatamente' },
   { value: 'DEEP_SLEEP',        label: 'Deep Sleep',          desc: 'Modo de economia por N segundos', needsDuration: true },
   { value: 'FIRMWARE_ROLLBACK', label: 'Rollback Firmware',   desc: 'Reverte pra versão anterior no NVS', destructive: true },
   { value: 'WIFI_SET',          label: 'Definir Wi-Fi reserva', desc: 'Grava uma segunda rede sem trocar a atual', needsNetwork: true },
   { value: 'WIFI_SWITCH',       label: 'Trocar para o Wi-Fi reserva', desc: 'Reinicia na rede reserva; volta sozinho se ela falhar' },
+  { value: 'PLATFORM_SET',      label: 'Mudar de plataforma', desc: 'Leva o device para outro broker e Keycloak; volta sozinho se falhar', destructive: true, needsPlatform: true, adminOnly: true },
 ]
 
-// ── Filtered devices (ACTIVE only — reachable) ─────────────────────────────
+const authStore = useAuthStore()
+const COMMANDS = computed(() => ALL_COMMANDS.filter(c => !c.adminOnly || authStore.isAdmin))
 
+// ── Filtered devices ───────────────────────────────────────────────────────
+
+const isRunning = (d: DeviceSummaryDTO) => d.status === 'COMMAND_PENDING'
+// ACTIVE ones receive commands; the ones executing one stay on the list, locked
+const listedDevices = computed(() => devices.value.filter(d => d.status === 'ACTIVE' || isRunning(d)))
+const runningCount = computed(() => listedDevices.value.filter(isRunning).length)
 const targetDevices = computed(() => devices.value.filter(d => d.status === 'ACTIVE'))
 
 const selectedCount = computed(() => {
@@ -86,14 +99,14 @@ const selectedChip = computed<TargetChip | null>(() => {
 
 const deviceGroups = computed(() =>
   allChips()
-    .map(chip => ({ chip, devices: targetDevices.value.filter(d => chipOf(d.chip) === chip) }))
+    .map(chip => ({ chip, devices: listedDevices.value.filter(d => chipOf(d.chip) === chip) }))
     .filter(g => g.devices.length),
 )
 
 const isChipLocked = (chip: TargetChip) => selectedChip.value !== null && selectedChip.value !== chip
 
 const toggleDevice = (d: DeviceSummaryDTO) => {
-  if (isChipLocked(chipOf(d.chip))) return
+  if (isRunning(d) || isChipLocked(chipOf(d.chip))) return
   const next = new Set(selectedDeviceIds.value)
   if (next.has(d.deviceId)) next.delete(d.deviceId); else next.add(d.deviceId)
   selectedDeviceIds.value = next
@@ -117,6 +130,7 @@ const clearSelection = () => {
 const showFirmwareModal = ref(false)
 const showDeepSleepModal = ref(false)
 const showWifiSetModal = ref(false)
+const showPlatformSetModal = ref(false)
 
 const selectedDevices = computed(() =>
   targetDevices.value.filter(d => selectedDeviceIds.value.has(d.deviceId)))
@@ -136,6 +150,11 @@ const onNetworkPicked = async (network: { ssid: string; password: string }) => {
   await send('WIFI_SET', network)
 }
 
+const onPlatformPicked = async (platform: { mqtt_uri: string; keycloak_url: string; realm: string }) => {
+  showPlatformSetModal.value = false
+  await send('PLATFORM_SET', platform)
+}
+
 // ── Command dispatch ───────────────────────────────────────────────────────
 
 const onCommandClick = async (cmd: CommandDef) => {
@@ -148,6 +167,7 @@ const onCommandClick = async (cmd: CommandDef) => {
   if (cmd.needsFirmware) { showFirmwareModal.value = true; return }
   if (cmd.needsDuration) { showDeepSleepModal.value = true; return }
   if (cmd.needsNetwork) { showWifiSetModal.value = true; return }
+  if (cmd.needsPlatform) { showPlatformSetModal.value = true; return }
 
   if (cmd.value === 'WIFI_SWITCH') {
     const ok = await confirm({
@@ -201,8 +221,8 @@ const send = async (command: DeviceCommands, params?: Record<string, unknown>) =
       toast.info(`${command}: ${parts.join(' · ')}`)
     }
     page.value = 0
-    await loadBatches()
     clearSelection()
+    await Promise.all([loadBatches(), refreshDevices()])
   } catch (e: unknown) {
     toast.error(errorMessage(e, `Erro ao enviar ${command}.`))
   } finally { runningCommand.value = null }
@@ -255,6 +275,15 @@ const loadDevices = async () => {
   } finally { loadingDevices.value = false }
 }
 
+// Keeps the list on screen while it reloads
+const refreshDevices = async () => {
+  try {
+    devices.value = await devicesApi.listAll()
+  } catch {
+    // tenta de novo no proximo ciclo
+  }
+}
+
 const loadBatches = async () => {
   loadingBatches.value = true
   try {
@@ -292,7 +321,9 @@ const refreshBatches = async () => {
 }
 
 const pollIfNeeded = () => {
-  if (document.visibilityState === 'visible' && hasInProgress.value) refreshBatches()
+  if (document.visibilityState !== 'visible') return
+  if (hasInProgress.value) refreshBatches()
+  if (hasInProgress.value || runningCount.value) refreshDevices()
 }
 
 onMounted(async () => {
@@ -319,12 +350,12 @@ onUnmounted(() => {
         </template>
 
         <p class="panel-hint">
-          {{ targetDevices.length }} ativos
+          {{ targetDevices.length }} ativos<span v-if="runningCount">, {{ runningCount }} executando comando</span>
           <span v-if="selectedCount" class="selected-count">, {{ selectedCount }} selecionado(s), {{ chipLabel(selectedChip) }}</span>
         </p>
 
         <AppSkeleton v-if="loadingDevices" variant="list" :rows="5" />
-        <EmptyState v-else-if="!targetDevices.length" compact title="Nenhum dispositivo ativo"
+        <EmptyState v-else-if="!listedDevices.length" compact title="Nenhum dispositivo ativo"
           hint="Comandos só vão para dispositivos com status ACTIVE. Provisione um ou espere ele terminar a ativação." />
         <div v-else class="device-groups">
           <section v-for="g in deviceGroups" :key="g.chip"
@@ -337,14 +368,15 @@ onUnmounted(() => {
             <div class="device-list">
               <label v-for="d in g.devices" :key="d.deviceId"
                 class="device-row"
-                :class="{ selected: selectedDeviceIds.has(d.deviceId) }">
+                :class="{ selected: !isRunning(d) && selectedDeviceIds.has(d.deviceId), busy: isRunning(d) }">
                 <input type="checkbox"
-                  :checked="selectedDeviceIds.has(d.deviceId)"
-                  :disabled="isChipLocked(g.chip)"
+                  :checked="!isRunning(d) && selectedDeviceIds.has(d.deviceId)"
+                  :disabled="isRunning(d) || isChipLocked(g.chip)"
                   @change="toggleDevice(d)" />
                 <div class="dev-body">
                   <span class="dev-name">{{ d.name }}</span>
                   <span class="dev-meta mono">{{ d.firmwareVersion ? 'v' + d.firmwareVersion : '—' }}</span>
+                  <CommandCountdown v-if="isRunning(d)" :pending="d.pendingCommand" />
                 </div>
                 <span class="status-dot" :class="isOnline(d.lastSeen) ? 'ok' : 'off'"
                   :title="isOnline(d.lastSeen) ? 'Online' : `Offline · visto ${relativeTime(d.lastSeen)}`"></span>
@@ -370,6 +402,7 @@ onUnmounted(() => {
               <svg aria-hidden="true" v-else-if="cmd.value === 'REBOOT'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ spin: runningCommand === cmd.value }"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'DEEP_SLEEP'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'WIFI_SET' || cmd.value === 'WIFI_SWITCH'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+              <svg aria-hidden="true" v-else-if="cmd.value === 'PLATFORM_SET'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1"/><rect x="2" y="14" width="20" height="7" rx="1"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
               <svg aria-hidden="true" v-else-if="cmd.value === 'FIRMWARE_ROLLBACK'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             </span>
             <div class="cmd-body">
@@ -439,6 +472,8 @@ onUnmounted(() => {
 
     <WifiSetModal v-if="showWifiSetModal" :target-count="selectedCount"
       @close="showWifiSetModal = false" @confirm="onNetworkPicked" />
+    <PlatformSetModal v-if="showPlatformSetModal" :target-count="selectedCount"
+      @close="showPlatformSetModal = false" @confirm="onPlatformPicked" />
   </AppLayout>
 </template>
 
@@ -474,6 +509,7 @@ onUnmounted(() => {
 .mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .device-list { display: flex; flex-direction: column; gap: 4px; }
 .device-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; border: 1px solid transparent; transition: background var(--transition), border-color var(--transition); }
+.device-row.busy { cursor: default; }
 .device-row:hover { background: var(--panel); }
 .device-row.selected { background: var(--panel); border-color: var(--primary); }
 .dev-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }

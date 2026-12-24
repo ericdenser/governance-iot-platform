@@ -213,9 +213,9 @@ onMounted(load)
           <span class="ctl-label">Ordenação</span>
           <select v-model="sort" class="field">
             <option value="worst">Pior primeiro</option>
-            <option value="name">Nome (A→Z)</option>
-            <option value="value-desc">Valor (maior → menor)</option>
-            <option value="value-asc">Valor (menor → maior)</option>
+            <option value="name">Nome (A a Z)</option>
+            <option value="value-desc">Maior valor primeiro</option>
+            <option value="value-asc">Menor valor primeiro</option>
             <option value="lastSeen">Última atualização</option>
           </select>
         </label>

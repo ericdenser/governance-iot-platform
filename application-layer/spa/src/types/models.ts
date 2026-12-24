@@ -20,7 +20,7 @@ export type CommandStatus =
   | 'SKIPPED'
   | 'PUBLISH_FAILED'
 export type CommandAggregateStatus = 'IN_PROGRESS' | 'SUCCESS' | 'PARTIAL' | 'FAILED'
-export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK' | 'WIFI_SET' | 'WIFI_SWITCH'
+export type DeviceCommands = 'UPDATE' | 'REBOOT' | 'DEEP_SLEEP' | 'FIRMWARE_ROLLBACK' | 'WIFI_SET' | 'WIFI_SWITCH' | 'PLATFORM_SET'
 // Chip alvo de firmware/device (capacidades em utils/chips.ts)
 // Code of a hardware profile (ESP32_S3, LINUX_ARM64...); the catalog lives in the govApi
 export type TargetChip = string
@@ -171,6 +171,12 @@ export interface UploadVersionRequest {
 }
 
 // ── Device ──────────────────────────────────────────────────────────────────
+export interface PendingCommandDTO {
+  command: DeviceCommands
+  timeoutS: number
+  remainingS: number
+}
+
 export interface DeviceSummaryDTO {
   deviceId: string
   name: string
@@ -194,6 +200,7 @@ export interface DeviceSummaryDTO {
   rssiTs: string | null
   tempC: number | null
   tempTs: string | null
+  pendingCommand: PendingCommandDTO | null
 }
 
 export interface DeviceDetailDTO {

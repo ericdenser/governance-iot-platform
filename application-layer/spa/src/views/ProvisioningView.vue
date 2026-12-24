@@ -295,7 +295,7 @@ onUnmounted(stopPolling)
                 </label>
               </div>
               <div v-if="allowsBackupWifi" class="row">
-                <label class="field-label">Rede reserva <span class="text-muted">(opcional)</span>
+                <label class="field-label"><span>Rede reserva (opcional)</span>
                   <input v-model="form.wifiSsid2" class="field" autocomplete="off" :disabled="!firmwareReady" />
                 </label>
                 <label class="field-label">Senha da reserva
@@ -309,7 +309,7 @@ onUnmounted(stopPolling)
               <p v-if="allowsBackupWifi" class="text-muted text-sm">
                 Se a rede principal não conectar, o dispositivo usa a reserva e avisa a plataforma.
               </p>
-              <label class="field-label">Grupo <span v-if="authStore.isAdmin" class="text-muted">(opcional)</span>
+              <label class="field-label"><span>{{ authStore.isAdmin ? 'Grupo (opcional)' : 'Grupo' }}</span>
                 <select v-model="form.groupId" class="field" :disabled="!firmwareReady">
                   <option value="">{{ authStore.isAdmin ? 'Nenhum' : 'Selecione' }}</option>
                   <option v-for="g in managedGroups" :key="g.groupId" :value="g.groupId">{{ g.name }}</option>

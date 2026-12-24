@@ -88,7 +88,7 @@ onMounted(async () => {
         <p class="section-title">Sensores suportados</p>
         <div class="tbl-scroll">
           <table class="sensor-tbl">
-            <thead><tr><th>Sensor</th><th>Ligação (pino do sensor → GPIO)</th><th>Métricas</th></tr></thead>
+            <thead><tr><th>Sensor</th><th>Ligação (pino do sensor e GPIO)</th><th>Métricas</th></tr></thead>
             <tbody>
               <tr v-for="s in version.sensorConfigs" :key="s.sensorCode">
                 <td>
@@ -97,7 +97,7 @@ onMounted(async () => {
                 </td>
                 <td class="mono text-sm">
                   <template v-if="Object.keys(s.pins).length">
-                    <span v-for="(gpio, pin) in s.pins" :key="pin" class="pin-pair">{{ pin }} → GPIO{{ gpio }}</span>
+                    <span v-for="(gpio, pin) in s.pins" :key="pin" class="pin-pair">{{ pin }} no GPIO{{ gpio }}</span>
                   </template>
                   <span v-else class="text-muted">interno</span>
                 </td>

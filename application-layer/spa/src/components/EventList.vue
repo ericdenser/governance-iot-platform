@@ -37,9 +37,11 @@ const toggle = (id: string) => {
           <td class="cell-type"><StatusLabel kind="event" :code="e.eventType" /></td>
           <td v-if="showDevice" class="cell-device text-sm">{{ e.deviceName ?? e.deviceId ?? '—' }}</td>
           <td class="cell-transition text-xs mono text-muted">
-            <template v-if="e.previousStatus || e.newStatus">
-              {{ e.previousStatus ?? '—' }} <span class="arrow">→</span> {{ e.newStatus ?? '—' }}
+            <template v-if="e.previousStatus && e.newStatus && e.previousStatus !== e.newStatus">
+              <span class="step"><span class="step-word">de</span>{{ e.previousStatus }}</span>
+              <span class="step"><span class="step-word">para</span>{{ e.newStatus }}</span>
             </template>
+            <template v-else-if="e.newStatus || e.previousStatus">{{ e.newStatus ?? e.previousStatus }}</template>
             <template v-else>n/d</template>
           </td>
           <td class="cell-msg text-sm">
@@ -72,7 +74,8 @@ const toggle = (id: string) => {
 .row { cursor: pointer; }
 .row:hover td { background: var(--muted); }
 .cell-type :deep(.status) { white-space: normal; align-items: flex-start; }
-.arrow { opacity: 0.5; }
+.step { display: flex; gap: var(--space-2); }
+.step-word { width: 2.6em; flex-shrink: 0; font-family: var(--font-sans); opacity: 0.7; }
 .cell-date { white-space: nowrap; }
 
 .msg { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }

@@ -26,6 +26,7 @@ const COMMANDS: { value: DeviceCommands; label: string; hint: string }[] = [
   { value: 'FIRMWARE_ROLLBACK', label: 'Voltar versão', hint: 'Rollback para a versão anterior' },
   { value: 'WIFI_SET', label: 'Definir Wi-Fi reserva', hint: 'Só firmwares com o core portátil' },
   { value: 'WIFI_SWITCH', label: 'Trocar para o Wi-Fi reserva', hint: 'Volta sozinho se a rede não funcionar' },
+  { value: 'PLATFORM_SET', label: 'Mudar de plataforma', hint: 'Volta sozinho se o endereço novo não responder' },
 ]
 
 const ALL_COMMANDS = COMMANDS.map(c => c.value)

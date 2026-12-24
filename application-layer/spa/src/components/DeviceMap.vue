@@ -105,7 +105,7 @@ const popupContent = (deviceId: string): HTMLElement => {
     `<div class="dmp-row"><span class="dmp-dot" style="background:${statusColor(connOf(p))}"></span>${esc(statusText('conn', connOf(p)))}</div>` +
     `<div class="dmp-row dmp-mono">${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}</div>` +
     `<div class="dmp-row">Visto: ${esc(fmtSeen(p.lastSeen))}</div>` +
-    `<a class="dmp-link" href="${withBase(`devices/${encodeURIComponent(p.deviceId)}`)}">Ver dispositivo →</a>`
+    `<a class="dmp-link" href="${withBase(`devices/${encodeURIComponent(p.deviceId)}`)}">Ver dispositivo</a>`
   el.querySelector('a')?.addEventListener('click', (e) => {
     e.preventDefault()
     router.push(`/devices/${p.deviceId}`)

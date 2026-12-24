@@ -10,6 +10,7 @@ import { devicesApi } from '@/services/devices'
 import { useLiveStateStore } from '@/stores/liveState'
 import { useDebouncedRef } from '@/composables/useDebouncedRef'
 import StatusLabel from '@/components/StatusLabel.vue'
+import CommandCountdown from '@/components/CommandCountdown.vue'
 import { connState, type ConnState } from '@/utils/connection'
 import { absoluteTime, relativeTime } from '@/utils/format'
 import { hardwareLabel } from '@/utils/chips'
@@ -287,7 +288,7 @@ onMounted(load)
           </div>
         </div>
 
-        <StatusLabel v-if="d.status === 'COMMAND_PENDING'" kind="device" :code="d.status" />
+        <CommandCountdown v-if="d.status === 'COMMAND_PENDING'" :pending="d.pendingCommand" />
         <StatusLabel v-if="isWarning(d)" kind="health" code="WARNING" :label="reasonLabel(d) || undefined" />
 
         <div class="card-footer">

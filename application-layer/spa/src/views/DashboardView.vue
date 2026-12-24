@@ -262,7 +262,7 @@ onMounted(async () => {
 
 .map-card { cursor: pointer; transition: border-color var(--transition); }
 .map-card:hover, .map-card:focus-visible { border-color: var(--border-strong); }
-.map-card :deep(.card-title)::after { content: ' →'; color: var(--text-muted); transition: color var(--transition); }
+.map-card :deep(.card-title)::after { content: 'abrir'; margin-left: var(--space-2); font-size: var(--text-xs); font-weight: 400; color: var(--text-muted); transition: color var(--transition); }
 .map-card:hover :deep(.card-title)::after { color: var(--accent); }
 .minimap { cursor: default; }
 
