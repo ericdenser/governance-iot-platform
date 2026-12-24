@@ -409,11 +409,8 @@ public class FlashPackageService {
     private Path fetchHardwareFile(HardwareProfile hardware, HardwareFile file, Path tempDir) throws IOException {
         String key = file.keyFor(hardware.getCode());
         if (!storageService.exists(key)) {
-            if (!HardwareProfiles.DEFAULT_CODE.equals(hardware.getCode()) || !storageService.exists(file.legacyKey())) {
-                throw new IllegalArgumentException("Hardware " + hardware.getLabel() + " sem " + file.fileName()
-                    + ". Envie o arquivo na tela de Hardware.");
-            }
-            key = file.legacyKey();
+            throw new IllegalArgumentException("Hardware " + hardware.getLabel() + " sem " + file.fileName()
+                + ". Envie o arquivo na tela de Hardware.");
         }
         return fetchFromStorage(key, tempDir, file.fileName());
     }

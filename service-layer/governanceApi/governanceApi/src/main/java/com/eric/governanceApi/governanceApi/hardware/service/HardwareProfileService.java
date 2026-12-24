@@ -207,9 +207,7 @@ public class HardwareProfileService {
             repository.countUsage(p.getCode()));
     }
 
-    // ESP32-S3 still finds the files uploaded before profiles existed
     private boolean hasFile(HardwareProfile p, HardwareFile file) {
-        if (storage.exists(file.keyFor(p.getCode()))) return true;
-        return HardwareProfiles.DEFAULT_CODE.equals(p.getCode()) && storage.exists(file.legacyKey());
+        return storage.exists(file.keyFor(p.getCode()));
     }
 }

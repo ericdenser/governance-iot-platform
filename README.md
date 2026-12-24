@@ -161,7 +161,7 @@ governance-iot/
 
 ├── docs/                - Documentação técnica
 
-├── scripts/             - Scripts operacionais (init_certs, init_minio, upload_platform_bins, loadtest, …)
+├── scripts/             - Scripts operacionais (init_certs, init_minio, loadtest, …)
 
 ├── Makefile             - Targets de bootstrap e deploy (setup, up, down, status, …)
 
@@ -267,12 +267,11 @@ cp .env.example .env
 # modifique keys, passwords e nomes como lhe convier 
 
 # 3. Binários base do ESP32 (bootloader + partition-table)
-#    O bootloader e o partition já vem prontos junto com 
-#    a versão de provisioning em platform-bins/, modifique se achar necessário:
+#    Já vêm prontos em platform-bins/. Depois do setup, envie os dois na tela
+#    Hardware da SPA (perfil ESP32-S3), uma vez por instalação:
 #       platform-bins/bootloader.bin
 #       platform-bins/partition-table.bin
-#       platform-bins/provisioning_firmware.bin
-#    O upload pro MinIO acontece automaticamente no `make setup` (via upload-bin).
+#    Na branch `main`, o `make setup` publica os dois sozinho (upload-bin).
 ```
 
 Ao final de qualquer setup, assumindo as portas padrões: **`http://<HOST_IP>:5173`** — dashboard SPA (login `admin` / `admin`).
@@ -334,7 +333,8 @@ make setup
 | 1 | `check-env` | Valida `.env` e `HOST_IP` |
 | 2 | `init-secrets` | Gera secrets do Keycloak (`GOVAPI_CLIENT_SECRET`, `AGENT_MQTT_CLIENT_SECRET`, `BFF_CLIENT_SECRET`, `IOT_ADMIN_PASSWORD`) e passwords infra |
 | 3 | `up-build` | Build das imagens + `up` sequencial com healthcheck. Broker sobe com o plugin go-auth, que consulta o `mqtt-auth` em `/auth/mqtt-verify` e `/auth/mqtt-acl` |
-| 4 | `upload-bin` | Publica `platform-bins/*.bin` no MinIO |
+
+Bootloader e tabela de partições do ESP32 vão pela tela Hardware da SPA, um par por perfil. Sem eles, gerar o pacote de instalação responde "Envie o arquivo na tela de Hardware".
 
 
 
@@ -364,7 +364,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make init-secrets` | todas | Gera secrets aleatórios no `.env` (idempotente — não sobrescreve valores já preenchidos) |
 | `make init-certs` | **A** | Gera Root CA + certs mTLS e distribui |
 | `make init-minio` | todas | Cria bucket + access key no MinIO |
-| `make upload-bin` | todas | Publica `platform-bins/*.bin` no MinIO em `gov/firmware/platform/` |
+| `make upload-bin` | **A** | Publica `platform-bins/*.bin` no MinIO em `gov/firmware/platform/` |
 | `make setup` | todas | Wrapper: encadeia bootstrap + `up-build` (varia por branch) |
 | `make up` | todas | Sobe stack sem rebuild (imagens em cache) |
 | `make up-build` | todas | Rebuild imagens + sobe |

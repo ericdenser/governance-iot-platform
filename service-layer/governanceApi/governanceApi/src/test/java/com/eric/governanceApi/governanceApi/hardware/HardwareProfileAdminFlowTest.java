@@ -133,14 +133,14 @@ class HardwareProfileAdminFlowTest extends FlowTest {
     }
 
     @Test
-    void theEsp32S3StillSeesTheFilesUploadedBeforeProfiles() {
-        when(storage.exists("platform/bootloader.bin")).thenReturn(true);
+    void aProfileOnlyHasTheFilesSentToIt() {
+        when(storage.exists("platform/profiles/ESP32_S3/bootloader.bin")).thenReturn(true);
         when(storage.exists("platform/partition-table.bin")).thenReturn(true);
 
         HardwareProfileDTO s3 = service.get("ESP32_S3");
 
         assertTrue(s3.hasBootloader());
-        assertTrue(s3.hasPartitionTable());
+        assertFalse(s3.hasPartitionTable());
     }
 
     @Test

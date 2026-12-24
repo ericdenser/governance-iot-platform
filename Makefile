@@ -110,9 +110,6 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 init-minio:  ## Cria bucket + access key no MinIO (idempotente, usa scripts/init_minio.sh)
 	@bash $(REPO_ROOT)/scripts/init_minio.sh
 
-upload-bin: ## Upload dos bins bootloader e partition
-	@bash ${REPO_ROOT}/scripts/upload_platform_bins.sh
-
 net:  ## Cria as redes docker (compartilhada e data-access-net; idempotente)
 	@if ! docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1; then \
 		printf "$(CYAN)Criando rede docker '$(DOCKER_NETWORK)'...$(RESET)\n"; \
@@ -313,4 +310,4 @@ setup:  ## Primeira vez ou apos make clean: .env, secrets, senhas dos admins, bu
 	@$(MAKE) --no-print-directory keycloak-hardening
 	@$(MAKE) --no-print-directory influx-read-token
 	@printf "\n$(GREEN)Setup concluido.$(RESET) Login na SPA: usuario $(CYAN)admin$(RESET), senha em IOT_ADMIN_PASSWORD no .env.\n"
-	@printf "Falta so o que depende do firmware compilado: $(CYAN)make upload-bin$(RESET) (bootloader e particoes).\n"
+	@printf "Para gerar pacote de ESP32-S3, envie os dois arquivos de $(CYAN)platform-bins/$(RESET) na tela Hardware.\n"

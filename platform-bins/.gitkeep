@@ -1,5 +1,5 @@
-# Coloque aqui os binarios base do ESP32:
+# Binarios base do ESP32-S3:
 #   platform-bins/bootloader.bin
 #   platform-bins/partition-table.bin
 #
-# Depois: make upload-bin  (publica no MinIO em gov/firmware/platform/)
+# Envie os dois na tela Hardware da SPA (perfil ESP32-S3).
