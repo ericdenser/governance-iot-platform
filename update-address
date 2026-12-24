@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Moves a local installation to another IP: .env, containers, SPA and the realm that already exists. Keeps all data.
+# Usage: ./update-address [IP] [--env-only]     without IP, uses this machine's address on the current network
+
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+
+env_only=0; new=""
+for arg in "$@"; do
+    case "$arg" in
+        --env-only) env_only=1 ;;
+        -h|--help)  sed -n '2,3s/^# //p' "$0"; exit 0 ;;
+        *)          new="$arg" ;;
+    esac
+done
+
+is_ip() {
+    [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for n in "${BASH_REMATCH[@]:1}"; do (( 10#$n <= 255 )) || return 1; done
+}
+
+[ -f .env ] || { echo "ERRO: .env nao existe. Rode make setup."; exit 1; }
+old=$(grep -E '^HOST_IP=' .env | tail -1 | cut -d= -f2- | tr -d ' \r"' || true)
+
+if [ -z "$new" ]; then
+    # a name in HOST_IP is a deliberate choice (VM, DNS): only replaced when asked for
+    if [ -n "$old" ] && ! is_ip "$old"; then
+        echo "HOST_IP e um nome ($old), nao um IP. Para trocar mesmo assim: ./update-address <IP>"; exit 1
+    fi
+    new=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+    [ -n "$new" ] || { echo "ERRO: nao achei o IP desta maquina. Informe: ./update-address <IP>"; exit 1; }
+fi
+is_ip "$new" || { echo "ERRO: '$new' nao e um IPv4."; exit 1; }
+
+echo "HOST_IP: ${old:-vazio} para $new"
+if grep -q '^HOST_IP=' .env; then sed -i "s|^HOST_IP=.*|HOST_IP=$new|" .env; else echo "HOST_IP=$new" >> .env; fi
+
+# Addresses typed by hand start following HOST_IP; loopback and the proxy stay as they are
+public='^(DEVICE_[A-Z_]+|[A-Z_]+_PUBLIC_URL|[A-Z_]+_PUBLIC_ENDPOINT|FRONTEND_URL|KEYCLOAK_ISSUER_URI|KEYCLOAK_ADMIN_URL)'
+literal="$public=[a-z]+://([0-9]{1,3}\.){3}[0-9]{1,3}([:/]|\$)"
+while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    sed -i -E "s#^($name=[a-z]+://)([0-9]{1,3}\.){3}[0-9]{1,3}#\1\${HOST_IP}#" .env
+    echo "  $name passa a usar \${HOST_IP}"
+done < <(grep -E "$literal" .env | grep -vE '^[A-Z_]+=[a-z]+://127\.' | cut -d= -f1 || true)
+
+[ "$env_only" -eq 1 ] && exit 0
+
+# The SPA is built with the BFF address inside; the others only need to be recreated, which up does
+docker compose --env-file .env -f application-layer/spa/docker-compose.yml build
+make --no-print-directory up
+bash scripts/keycloak-address.sh
+
+echo
+echo "Pronto: http://$new:5173 (entre de novo, a sessao antiga era do outro endereco)."
+echo "Device ja gravado continua com o endereco antigo: gere o pacote de novo e regrave por cabo."

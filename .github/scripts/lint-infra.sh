@@ -27,7 +27,7 @@ export PATH="$BIN:$PATH"
 rc=0
 run() { echo "== $1"; shift; "$@" || rc=1; }
 
-mapfile -t scripts < <(git ls-files '*.sh' | grep -v '^perceptive-layer/\(grpc\|json\)/')
+mapfile -t scripts < <(git ls-files '*.sh' update-address | grep -v '^perceptive-layer/\(grpc\|json\)/')
 # The images we ship; the legacy prototypes and dev containers are left out
 mapfile -t dockerfiles < <(git ls-files '*Dockerfile' | grep -E '^(application|service)-layer/')
 mapfile -t composes < <(git ls-files '*docker-compose.yml' | grep -vE '^brokers/|/agent-(grpc|json)/')

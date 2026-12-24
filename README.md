@@ -277,6 +277,16 @@ cp .env.example .env
 
 Ao final de qualquer setup, assumindo as portas padrões: **`http://<HOST_IP>:5173`** — dashboard SPA (login `admin` / `admin`).
 
+### A máquina mudou de IP
+
+```bash
+./update-address              # usa o IP atual da máquina
+./update-address 192.168.0.10 # ou informe um
+```
+
+Troca o `HOST_IP` no `.env`, reconstrói a SPA, recria os containers e atualiza o client de login no Keycloak que já existe.
+Não apaga dados (dispensa `make clean`). Device já gravado mantém o endereço antigo: gere o pacote de novo e regrave por cabo.
+
 ---
 
 ### Implementação A — mTLS (branch `main`)
