@@ -73,7 +73,7 @@ Na máquina: `make version` usa a mais nova, `make version VERSION=abc1234` uma 
 
 Publicação que falhou por um teste instável: rode de novo o workflow que falhou e depois o job `publish`.
 
-Imagem nova nasce privada no GitHub: torne pública uma vez, em **Packages**, **Package settings**, **Change visibility**.
+As imagens são públicas, como o repositório: qualquer máquina baixa sem login.
 
 ## Ferramentas
 

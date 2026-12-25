@@ -25,7 +25,7 @@ public final class Containers {
     private static StringRedisTemplate redis;
 
     public static final String INFLUX_TOKEN = "test-admin-token";
-    public static final GenericContainer<?> INFLUX = new GenericContainer<>("influxdb:2.7")
+    public static final GenericContainer<?> INFLUX = new GenericContainer<>("influxdb:2.10-alpine")
             .withExposedPorts(8086)
             .withEnv("DOCKER_INFLUXDB_INIT_MODE", "setup")
             .withEnv("DOCKER_INFLUXDB_INIT_USERNAME", "admin")

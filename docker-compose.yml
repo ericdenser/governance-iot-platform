@@ -158,7 +158,7 @@ services:
       - app-net
 
   influxdb:
-    image: influxdb:2.7
+    image: influxdb:2.10-alpine
     container_name: iot-influxdb
     ports:
       - "${INTERNAL_HOST_BIND:-127.0.0.1}:${INFLUX_HOST_PORT:-8086}:8086"

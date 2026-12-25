@@ -42,7 +42,7 @@ docker network create $NET >/dev/null
 docker run -d --name sbt-pg --network $NET --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=cmdb_iot postgres:15-alpine >/dev/null
 docker run -d --name sbt-minio --network $NET -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD=password1 "$MINIO_IMAGE" server /data >/dev/null
 docker run -d --name sbt-influx --network $NET -e DOCKER_INFLUXDB_INIT_MODE=setup -e DOCKER_INFLUXDB_INIT_USERNAME=admin -e DOCKER_INFLUXDB_INIT_PASSWORD=password1 \
-  -e DOCKER_INFLUXDB_INIT_ORG=o -e DOCKER_INFLUXDB_INIT_BUCKET=tb -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$TOKEN influxdb:2.7-alpine >/dev/null
+  -e DOCKER_INFLUXDB_INIT_ORG=o -e DOCKER_INFLUXDB_INIT_BUCKET=tb -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$TOKEN influxdb:2.10-alpine >/dev/null
 mkdir -p "$DIR/repo" "$DIR/stack"; echo "SECRET=one" > "$DIR/stack/.env"
 start right-password
 for _ in $(seq 60); do

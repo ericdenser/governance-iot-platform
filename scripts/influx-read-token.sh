@@ -18,31 +18,24 @@ py() { python3 -I -c "import sys,json; $1"; }
 
 bucket_id="$(influx bucket list --name "$BUCKET" --json | py "print(json.load(sys.stdin)[0]['id'])")"
 
-# id and token of our auth, only if it still reads the current bucket (a recreated bucket has a new id)
-read -r auth_id token stale <<<"$(influx auth list --json | py "
-d=[a for a in json.load(sys.stdin) if a.get('description')=='$DESC']
-if not d: print('- - 0')
-else:
-    a=d[0]; ok=any('$bucket_id' in str(p) for p in a.get('permissions', []))
-    print(a['id'], a['token'], 0 if ok else 1)")"
-
-if [ "$auth_id" != "-" ] && [ "$stale" = "1" ]; then
-  influx auth delete --id "$auth_id" >/dev/null
-  echo "Token antigo apontava para outro bucket; removido." >&2
-  token="-"
-fi
-
-if [ "$token" = "-" ]; then
-  token="$(influx auth create --read-bucket "$bucket_id" --description "$DESC" --json | py "print(json.load(sys.stdin)['token'])")"
-  echo "Token de leitura criado para o bucket $BUCKET." >&2
-else
-  echo "Token de leitura ja existia." >&2
-fi
-
-if [ "$(val INFLUX_READ_TOKEN)" = "$token" ]; then
+# InfluxDB 2.10 keeps only the hash of a token, so the one in the .env cannot be looked up: it is tried instead
+current="$(val INFLUX_READ_TOKEN)"
+if [ -n "$current" ] && [ "$current" != "$ADMIN_TOKEN" ] \
+  && docker exec "$CONTAINER" influx bucket list --id "$bucket_id" --org "$ORG" --token "$current" >/dev/null 2>&1; then
   echo "INFLUX_READ_TOKEN no $ENV_FILE ja esta certo." >&2
   exit 0
 fi
+
+# The old ones are of no use to anyone: nobody can read them back
+for id in $(influx auth list --json | py "[print(a['id']) for a in json.load(sys.stdin) if a.get('description')=='$DESC']"); do
+  # This command is the one that takes no --org
+  docker exec "$CONTAINER" influx auth delete --id "$id" --token "$ADMIN_TOKEN" >/dev/null
+  echo "Token de leitura antigo removido." >&2
+done
+token="$(influx auth create --read-bucket "$bucket_id" --description "$DESC" --json | py "print(json.load(sys.stdin)['token'])")"
+[ -n "$token" ] || { echo "O InfluxDB nao devolveu o token criado." >&2; exit 1; }
+echo "Token de leitura criado para o bucket $BUCKET." >&2
+
 python3 -I - "$ENV_FILE" "$token" <<'PYW'
 import re, sys
 p, token = sys.argv[1], sys.argv[2]
