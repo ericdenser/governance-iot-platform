@@ -62,7 +62,9 @@ public class GlobalExceptionHandler {
         if (session != null) {
             session.invalidate();
         }
+        // Explicit type: the live stream accepts only text/event-stream and would turn this answer into a 500
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("erro", "Sessao expirada. Faca login novamente.",
                              "code", "SESSION_EXPIRED"));
     }
