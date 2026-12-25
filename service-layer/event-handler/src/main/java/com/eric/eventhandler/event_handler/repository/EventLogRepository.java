@@ -5,8 +5,10 @@ import java.util.List;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.eric.eventhandler.event_handler.enums.EventDeliveryStatus;
 import com.eric.eventhandler.event_handler.enums.EventType;
@@ -41,4 +43,19 @@ public interface EventLogRepository extends JpaRepository<EventLog, Long> {
         @Param("statuses") List<EventDeliveryStatus> statuses,
         @Param("readyBefore") Instant readyBefore,
         Pageable pageable);
+
+    // Deliveries cut by a restart: nobody is sending them any more, so they go to the retry queue
+    @Modifying
+    @Transactional
+    @Query("""
+        UPDATE EventLog e SET e.deliveryStatus = com.eric.eventhandler.event_handler.enums.EventDeliveryStatus.FAILED
+         WHERE e.deliveryStatus = com.eric.eventhandler.event_handler.enums.EventDeliveryStatus.PENDING
+           AND e.timestamp < :startedAt
+        """)
+    int releaseInterrupted(@Param("startedAt") Instant startedAt);
+
+    long countByDeliveryStatusIn(List<EventDeliveryStatus> statuses);
+
+    @Query("SELECT MIN(e.timestamp) FROM EventLog e WHERE e.deliveryStatus IN :statuses")
+    Instant oldestIn(@Param("statuses") List<EventDeliveryStatus> statuses);
 }

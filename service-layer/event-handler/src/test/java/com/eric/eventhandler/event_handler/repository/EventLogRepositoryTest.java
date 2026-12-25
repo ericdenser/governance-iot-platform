@@ -12,11 +12,17 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.client.RestClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.eric.eventhandler.event_handler.enums.EventDeliveryStatus;
 import com.eric.eventhandler.event_handler.enums.EventType;
 import com.eric.eventhandler.event_handler.model.entity.EventLog;
+import com.eric.eventhandler.event_handler.service.EventQueueMetrics;
+import com.eric.eventhandler.event_handler.service.EventRetryScheduler;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 // The outbox retry query: oldest undelivered event per device and webhook, including one never tried yet
 @DataJpaTest
@@ -74,5 +80,40 @@ class EventLogRepositoryTest {
         event(EventType.DEVICE_BATTERY_RECOVERED, EventDeliveryStatus.QUEUED, T0.plusSeconds(30), null);
 
         assertEquals(List.of(EventType.DEVICE_CRITICAL_BATTERY), retryable(T0.plusSeconds(400)));
+    }
+
+    // The service stopped in the middle of a delivery: the status is already in the outbox, so nobody else sends the event
+    @Test
+    void anEventInterruptedByARestartIsTriedAgain() {
+        EventLog interrupted = event(EventType.DEVICE_UPDATED, EventDeliveryStatus.PENDING, Instant.now().minusSeconds(86_400), null);
+        interrupted.setWebhookUrl("http://localhost:1/events/ingest");
+        repo.saveAndFlush(interrupted);
+
+        new EventRetryScheduler(repo, RestClient.create(), new ObjectMapper().findAndRegisterModules()).redispatch();
+
+        assertEquals(1, repo.findById(interrupted.getId()).orElseThrow().getAttemptCount());
+    }
+
+    @Test
+    void aDeliveryStillRunningIsNotSentTwice() {
+        EventLog running = event(EventType.DEVICE_UPDATED, EventDeliveryStatus.PENDING, Instant.now(), null);
+
+        new EventRetryScheduler(repo, RestClient.create(), new ObjectMapper().findAndRegisterModules()).redispatch();
+
+        assertEquals(EventDeliveryStatus.PENDING, repo.findById(running.getId()).orElseThrow().getDeliveryStatus());
+    }
+
+    @Test
+    void theQueueSaysHowLongTheOldestEventWaits() {
+        var registry = new SimpleMeterRegistry();
+        new EventQueueMetrics(repo, registry);
+        assertEquals(0, registry.get("gov.events.oldest.seconds").gauge().value());
+
+        event(EventType.DEVICE_UPDATED, EventDeliveryStatus.DELIVERED, Instant.now().minusSeconds(9000), null);
+        event(EventType.DEVICE_UPDATED, EventDeliveryStatus.FAILED, Instant.now().minusSeconds(900), null);
+        event(EventType.DEVICE_UPDATED, EventDeliveryStatus.QUEUED, Instant.now().minusSeconds(30), null);
+
+        assertEquals(2, registry.get("gov.events.waiting").gauge().value());
+        assertEquals(900, registry.get("gov.events.oldest.seconds").gauge().value(), 5);
     }
 }

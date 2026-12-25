@@ -4,6 +4,7 @@ import org.slf4j.event.Level;
 import org.springframework.web.client.HttpClientErrorException;
 import java.io.IOException;
 import java.time.Duration;
+import java.lang.management.ManagementFactory;
 import java.time.Instant;
 import java.util.List;
 
@@ -36,6 +37,9 @@ public class EventRetryScheduler {
     private final EventLogRepository repo;
     private final RestClient client;
     private final ObjectMapper mapper;
+    // start of the process, before any consumer: a delivery older than it has nobody sending it
+    private final Instant startedAt = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
+    private boolean interruptedReleased = false;
 
     public EventRetryScheduler(EventLogRepository repo, RestClient client, ObjectMapper mapper) {
         this.repo = repo;
@@ -45,6 +49,11 @@ public class EventRetryScheduler {
 
     @Scheduled(fixedDelayString = "${webhook.retry-interval-ms:60000}")
     public void redispatch() {
+        if (!interruptedReleased) {
+            int released = repo.releaseInterrupted(startedAt);
+            if (released > 0) log.info("{} evento(s) interrompidos pelo reinício voltaram para a fila", released);
+            interruptedReleased = true;
+        }
         Instant now = Instant.now();
         List<EventLog> pending = repo.findRetryable(RETRYABLE, now, PageRequest.of(0, BATCH));
         if (pending.isEmpty()) return;
