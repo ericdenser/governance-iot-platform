@@ -31,6 +31,9 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 @Slf4j
 public class S3FirmwareStorageService implements FirmwareStorageService {
 
+    // retries included: a screen waits for this answer
+    private static final Duration EXISTS_LIMIT = Duration.ofSeconds(4);
+
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
 
@@ -80,7 +83,8 @@ public class S3FirmwareStorageService implements FirmwareStorageService {
     @Override
     public boolean exists(String key) {
         try {
-            s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key)
+                    .overrideConfiguration(o -> o.apiCallTimeout(EXISTS_LIMIT)).build());
             return true;
         } catch (NoSuchKeyException e) {
             return false;

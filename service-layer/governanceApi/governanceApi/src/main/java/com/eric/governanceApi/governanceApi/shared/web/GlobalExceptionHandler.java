@@ -33,6 +33,7 @@ import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import software.amazon.awssdk.core.exception.SdkException;
 
 @RestControllerAdvice
 @Slf4j
@@ -112,6 +113,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(ex.getErrorCode(), ex.getMessage(), request.getRequestURI()));
+    }
+
+    // MinIO out of reach, whatever the route
+    @ExceptionHandler(SdkException.class)
+    public ResponseEntity<ApiResponse<Void>> handleStorageUnavailable(SdkException ex, HttpServletRequest request) {
+        log.error("MinIO não respondeu: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(ErrorCode.STORAGE_UNAVAILABLE,
+                        "O armazenamento de arquivos está fora do ar. Tente de novo em instantes.", request.getRequestURI()));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

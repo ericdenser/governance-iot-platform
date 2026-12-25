@@ -124,7 +124,16 @@ const upload = async (kind: HardwareFileKind, file: File) => {
   } finally { uploading.value = null }
 }
 
-onMounted(async () => { try { await load() } finally { loading.value = false } })
+// A failed query must not look like an empty catalog
+const loadError = ref('')
+const reload = async () => {
+  loading.value = true
+  loadError.value = ''
+  try { await load() }
+  catch (e: unknown) { loadError.value = errorMessage(e, 'Tente de novo em instantes.') }
+  finally { loading.value = false }
+}
+onMounted(reload)
 </script>
 
 <template>
@@ -138,6 +147,9 @@ onMounted(async () => { try { await load() } finally { loading.value = false } }
         </header>
 
         <AppSkeleton v-if="loading" variant="list" :rows="4" />
+        <EmptyState v-else-if="loadError" compact title="Não foi possível carregar o hardware" :hint="loadError">
+          <AppButton size="sm" @click="reload">Tentar de novo</AppButton>
+        </EmptyState>
         <EmptyState v-else-if="!profiles.length" compact title="Nenhum hardware cadastrado"
           hint="Cadastre o primeiro tipo de placa para poder provisionar devices." />
         <template v-else>
