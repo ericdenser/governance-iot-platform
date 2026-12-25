@@ -1,0 +1,236 @@
+{
+  "uid": "gov-seguir",
+  "title": "Seguir um pedido ou device",
+  "tags": [
+    "governance"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "Visão geral",
+      "url": "/d/gov-geral/visao-geral",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Seguir um pedido ou device",
+      "url": "/d/gov-seguir/seguir",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Fluxos",
+      "url": "/d/gov-fluxos/fluxos",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "codigo",
+        "label": "Código do erro (trace)",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "device",
+        "label": "Device",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "usuario",
+        "label": "Usuário",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "type": "textbox",
+        "name": "comando",
+        "label": "Comando",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "nivel",
+        "label": "Mostrar",
+        "query": "Tudo : DEBUG|INFO|WARN|ERROR,Só avisos e erros : WARN|ERROR",
+        "current": {
+          "text": "Tudo",
+          "value": "DEBUG|INFO|WARN|ERROR"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Tudo",
+            "value": "DEBUG|INFO|WARN|ERROR"
+          },
+          {
+            "selected": false,
+            "text": "Só avisos e erros",
+            "value": "WARN|ERROR"
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Onde aconteceu",
+      "description": "Linhas por serviço no período",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (service)(count_over_time({service!=\"stack-watch\",level=~\"$nivel\"} |= `$codigo` |= `$device` |= `$usuario` |= `$comando` [$__auto]))",
+          "queryType": "range",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": 180000,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Caminho, do começo ao fim",
+      "description": "Uma linha por passo, em ordem de tempo, de todos os serviços.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service!=\"stack-watch\",level=~\"$nivel\"} |= `$codigo` |= `$device` |= `$usuario` |= `$comando`",
+          "queryType": "range",
+          "legendFormat": "",
+          "maxLines": 1000
+        }
+      ],
+      "options": {
+        "showTime": false,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Ascending"
+      }
+    }
+  ]
+}

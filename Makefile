@@ -34,6 +34,9 @@ SERVICE_COMPOSES := \
 	$(REPO_ROOT)/application-layer/spa/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/stack-backup/docker-compose.yml
 
+# Tela de logs, separada: nenhum comando da plataforma mexe nela
+MONITORING_COMPOSE := $(REPO_ROOT)/monitoring/docker-compose.yml
+
 # Cores ANSI pra outputs.
 CYAN   := \033[36m
 GREEN  := \033[32m
@@ -43,7 +46,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -88,7 +91,7 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 	@for var in GOVAPI_CLIENT_SECRET BFF_CLIENT_SECRET AGENT_MQTT_CLIENT_SECRET \
 	            POSTGRES_PASSWORD INFLUX_PASSWORD INFLUX_TOKEN \
             REDIS_SESSION_PASSWORD REDIS_STREAMS_PASSWORD \
-	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY BACKUP_PASSWORD; do \
+	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY BACKUP_PASSWORD GRAFANA_ADMIN_PASSWORD; do \
 		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
 		if [ -z "$$current" ] || [ "$$current" = "changeme" ] || [ "$$current" = "changeme-influx-token" ]; then \
 			case $$var in \
@@ -287,6 +290,14 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 		exit 1; \
 	fi
 	@docker logs -f --tail 100 $(SVC)
+
+monitoring-up: init-secrets  ## Sobe a tela de logs (Grafana + Loki). A plataforma funciona igual sem ela
+	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) up -d --wait --wait-timeout 180
+	@port=$$(grep -E '^GRAFANA_HOST_PORT=' $(ENV_FILE) | tail -1 | cut -d= -f2-); \
+	printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}  usuario $(CYAN)admin$(RESET), senha em GRAFANA_ADMIN_PASSWORD no .env\n"
+
+monitoring-down:  ## Para a tela de logs (os logs guardados ficam)
+	@GRAFANA_ADMIN_PASSWORD=unused docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) down
 
 clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	@printf "$(RED)ATENCAO:$(RESET) isso vai apagar TODOS os volumes (postgres, minio, influx, redis).\n"

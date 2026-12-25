@@ -11,6 +11,7 @@ on:
       - "!service-layer/agents/agent-grpc/**"
       - brokers/mosquitto/**
       - deploy/keycloak/**
+      - monitoring/**
       - scripts/*.sh
       - tests/**
       - docker-compose.yml
@@ -76,6 +77,11 @@ jobs:
         run: |
           pip install --quiet paho-mqtt==2.1.0
           python3 tests/e2e/e2e.py --zap-session zap.env
+
+      - name: Log screens
+        run: |
+          make monitoring-up
+          python3 tests/monitoring/check.py
 
       # Everything goes back to a snapshot and the same flows must still work
       - name: Backup, restore and end to end again

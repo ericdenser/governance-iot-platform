@@ -1,0 +1,21 @@
+apiVersion: 1
+datasources:
+  - name: Logs
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+    editable: false
+    jsonData:
+      maxLines: 1000
+      # Clicking the code of a line opens every line of the same request
+      derivedFields:
+        - name: Seguir este pedido
+          matcherRegex: (?:trace|pedido)=([0-9a-f]{12})
+          url: /d/gov-seguir/seguir?var-codigo=$${__value.raw}&from=now-24h&to=now
+          urlDisplayLabel: Abrir o caminho inteiro
+        - name: Seguir este device
+          matcherRegex: device=(\S+)
+          url: /d/gov-seguir/seguir?var-device=$${__value.raw}&from=now-24h&to=now
+          urlDisplayLabel: Abrir tudo deste device

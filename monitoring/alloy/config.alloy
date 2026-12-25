@@ -1,0 +1,160 @@
+// Reads the output of the platform's containers and sends it to Loki
+
+logging {
+	level = "warn"
+}
+
+discovery.docker "all" {
+	host             = "tcp://docker-proxy:2375"
+	refresh_interval = "10s"
+}
+
+// Only this platform: the machine may run other projects
+discovery.relabel "platform" {
+	targets = discovery.docker.all.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(iot-)?(spa|bff|govapi|agent-mqtt|mqtt-auth|event-handler|datalogger|data-access|broker|keycloak|postgres|redis|redis-streams|minio|influxdb|backup)|/iot-monitoring-(stack-watch)"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(?:iot-)?(?:monitoring-)?(.+)"
+		target_label  = "service"
+	}
+}
+
+loki.source.docker "platform" {
+	host             = "tcp://docker-proxy:2375"
+	targets          = discovery.relabel.platform.output
+	refresh_interval = "10s"
+	forward_to       = [loki.process.platform.receiver]
+}
+
+loki.process "platform" {
+	forward_to = [loki.write.loki.receiver]
+
+	// A stack trace and its message are one record
+	stage.match {
+		selector = "{service=~\"bff|govapi|agent-mqtt|event-handler|datalogger|data-access\"}"
+
+		stage.multiline {
+			firstline     = "^\\d{4}-\\d{2}-\\d{2}T"
+			max_wait_time = "2s"
+		}
+	}
+
+	// The services of the platform share one format (logback-spring.xml, mqtt-auth/log.go, nginx.conf)
+	stage.match {
+		selector = "{service=~\"spa|bff|govapi|agent-mqtt|mqtt-auth|event-handler|datalogger|data-access|keycloak\"}"
+
+		stage.regex {
+			expression = "^\\S+ +(?P<level>TRACE|DEBUG|INFO|WARN|ERROR) +(?:trace=(?P<trace>\\S+) )?(?:user=(?P<user>\\S+) )?(?:device=(?P<device>\\S+) )?(?:cmd=(?P<cmd>\\S+) )?"
+		}
+
+		stage.structured_metadata {
+			values = {trace = "", user = "", device = "", cmd = ""}
+		}
+	}
+
+	// nginx writes its own problems in another format
+	stage.match {
+		selector = "{service=\"spa\"} |~ \"^\\\\d{4}/\""
+
+		stage.regex {
+			expression = "\\[(?P<level>[a-z]+)\\]"
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"postgres\"}"
+
+		stage.regex {
+			expression = "\\] (?P<level>[A-Z]+): "
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"influxdb\"}"
+
+		stage.regex {
+			expression = "lvl=(?P<level>[a-z]+)"
+		}
+	}
+
+	stage.match {
+		selector = "{service=~\"redis|redis-streams\"}"
+
+		stage.regex {
+			expression = "^\\d+:\\w .{20,28} (?P<level>#) "
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"broker\"}"
+
+		stage.drop {
+			expression = "Saving in-memory database"
+		}
+
+		stage.regex {
+			expression = "(?P<level>Error|Warning):"
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"backup\"}"
+
+		stage.regex {
+			expression = "(?P<level>ERRO|AVISO)"
+		}
+	}
+
+	stage.match {
+		selector = "{service=\"stack-watch\"}"
+
+		stage.regex {
+			expression = "level=(?P<level>[A-Z]+)"
+		}
+	}
+
+	// Every line has a level, also the ones that do not say it
+	stage.static_labels {
+		values = {level = "INFO"}
+	}
+
+	stage.template {
+		source   = "level"
+		template = "{{ $l := ToUpper .Value }}{{ if or (eq $l \"ERROR\") (eq $l \"ERRO\") (eq $l \"FATAL\") (eq $l \"PANIC\") (eq $l \"CRIT\") (eq $l \"ALERT\") (eq $l \"EMERG\") }}ERROR{{ else if or (eq $l \"WARN\") (eq $l \"WARNING\") (eq $l \"AVISO\") (eq $l \"#\") }}WARN{{ else if or (eq $l \"DEBUG\") (eq $l \"TRACE\") }}DEBUG{{ else }}INFO{{ end }}"
+	}
+
+	stage.labels {
+		values = {level = ""}
+	}
+
+	// Start-up remarks that ask for nothing, or the normal life of a stack over HTTP
+	stage.match {
+		selector = "{level=~\"WARN|ERROR\"} |~ \"Memory overcommit must be enabled|nats-port argument|no usable system locales|Non-secure context detected|relation .(migration_model|public.databasechangeloglock). does not exist\""
+
+		stage.static_labels {
+			values = {level = "INFO"}
+		}
+	}
+
+	// nginx calls a refused address an error
+	stage.match {
+		selector = "{service=\"spa\"} |= \"access forbidden by rule\""
+
+		stage.static_labels {
+			values = {level = "WARN"}
+		}
+	}
+}
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

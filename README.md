@@ -372,6 +372,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make restart` | todas | Restart sem rebuild |
 | `make status` | todas | Health + restart count de todos containers |
 | `make logs SVC=iot-govapi` | todas | Tail -f de um container específico |
+| `make monitoring-up` / `monitoring-down` | **B** | Tela de logs em `http://localhost:3300`: estado de cada serviço, o que deu errado, o caminho de um pedido. Detalhes em [`monitoring`](monitoring/README.md) |
 | `make backup` | **B** | Backup agora: bancos, MinIO, `.env` e telemetria (também roda sozinho de hora em hora) |
 | `make backup-list` | **B** | Lista os backups guardados |
 | `make backup-test` | **B** | Restaura o último backup num banco temporário e compara; não toca no banco real |
@@ -383,7 +384,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 
 ### Troubleshooting comum
 
-- **Erro com código na tela** (`código 9f3a1c...`): é o identificador do pedido, igual em todos os serviços. Para ver o caminho dele:
+- **Erro com código na tela** (`código 9f3a1c...`): é o identificador do pedido, igual em todos os serviços. Com a tela de logs no ar (`make monitoring-up`), cole o código em **Seguir um pedido ou device**. Sem ela:
 
   ```bash
   for c in $(docker ps --format '{{.Names}}'); do docker logs "$c" 2>&1 | grep 9f3a1c | sed "s/^/$c  /"; done
