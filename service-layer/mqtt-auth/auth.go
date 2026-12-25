@@ -27,6 +27,7 @@ type Tokens interface {
 type Server struct {
 	tokens  Tokens
 	devices Devices
+	count   counters
 }
 
 // Same contract as mosquitto-go-auth remote mode with json response: 200 + Ok decides, 5xx is an error
@@ -40,16 +41,19 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /auth/mqtt-verify", s.verify)
 	mux.HandleFunc("POST /auth/mqtt-acl", s.acl)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /metrics", s.count.serve)
 	return mux
 }
 
 func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	azp, err := s.tokens.ClientOf(bearer(r))
 	if err != nil {
+		s.count.verify.denied.Add(1)
 		deny(w, "verify", "", err.Error())
 		return
 	}
 	if privileged[azp] {
+		s.count.verify.granted.Add(1)
 		grant(w)
 		return
 	}
@@ -57,6 +61,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ok, err := s.devices.MayConnect(ctx, azp)
 	if err != nil {
+		s.count.verify.failed.Add(1)
 		// unknown answer: the plugin must not cache it as a refusal
 		slog.Error("Redis fora do ar, conexão não pode ser conferida", "device", azp, "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -64,15 +69,18 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		s.count.verify.denied.Add(1)
 		deny(w, "verify", azp, "device não cadastrado ou revogado")
 		return
 	}
+	s.count.verify.granted.Add(1)
 	grant(w)
 }
 
 func (s *Server) acl(w http.ResponseWriter, r *http.Request) {
 	azp, err := s.tokens.ClientOf(bearer(r))
 	if err != nil {
+		s.count.acl.denied.Add(1)
 		deny(w, "acl", "", err.Error())
 		return
 	}
@@ -81,14 +89,17 @@ func (s *Server) acl(w http.ResponseWriter, r *http.Request) {
 		Acc   json.RawMessage `json:"acc"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+		s.count.acl.denied.Add(1)
 		deny(w, "acl", azp, "pedido ilegível")
 		return
 	}
 	acc, _ := strconv.Atoi(strings.Trim(string(body.Acc), `"`))
 	if !allowed(azp, body.Topic, acc) {
+		s.count.acl.denied.Add(1)
 		deny(w, "acl", azp, body.Topic+" não é deste device")
 		return
 	}
+	s.count.acl.granted.Add(1)
 	grant(w)
 }
 

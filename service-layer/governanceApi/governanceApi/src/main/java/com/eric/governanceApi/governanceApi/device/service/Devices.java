@@ -34,6 +34,11 @@ public class Devices {
         return repository.findAllDeviceIds();
     }
 
+    // Devices expected to report: activated and not revoked
+    public List<String> idsInService() {
+        return repository.findDeviceIdsByStatusNotIn(List.of(DeviceStatus.PENDING, DeviceStatus.PROVISIONING, DeviceStatus.REVOKED));
+    }
+
     // deviceId -> hardware profile code
     public Map<String, String> hardwareById() {
         Map<String, String> out = new LinkedHashMap<>();

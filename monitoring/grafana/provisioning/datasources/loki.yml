@@ -19,3 +19,11 @@ datasources:
           matcherRegex: device=(\S+)
           url: /d/gov-seguir/seguir?var-device=$${__value.raw}&from=now-24h&to=now
           urlDisplayLabel: Abrir tudo deste device
+  - name: Números
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    editable: false
+    jsonData:
+      timeInterval: 30s

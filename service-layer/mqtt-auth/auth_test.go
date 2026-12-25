@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,18 @@ type fixture struct {
 	jwks   *httptest.Server
 	redis  *miniredis.Miniredis
 	server *httptest.Server
+}
+
+// what Prometheus reads
+func (f *fixture) metrics(t *testing.T) string {
+	t.Helper()
+	resp, err := http.Get(f.server.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return string(body)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -213,4 +226,36 @@ func TestAclWorksWithRedisDown(t *testing.T) {
 	tok := f.token(t, nil)
 	f.redis.Close()
 	expect(t, f.post(t, "/auth/mqtt-acl", tok, map[string]any{"topic": "telemetry/" + device, "acc": 2}), true)
+}
+
+func TestMetricsCountEveryAnswer(t *testing.T) {
+	f := newFixture(t)
+	ask := func(route, token string) {
+		req, _ := http.NewRequest("POST", f.server.URL+route, strings.NewReader(`{"topic":"telemetry/x","acc":2}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	ask("/auth/mqtt-verify", f.token(t, nil))
+	ask("/auth/mqtt-verify", "garbage")
+	ask("/auth/mqtt-verify", "garbage")
+	ask("/auth/mqtt-acl", f.token(t, nil))
+	f.redis.Close()
+	ask("/auth/mqtt-verify", f.token(t, nil))
+
+	got := f.metrics(t)
+	for _, line := range []string{
+		`gov_mqtt_auth_total{check="verify",result="granted"} 1`,
+		`gov_mqtt_auth_total{check="verify",result="denied"} 2`,
+		`gov_mqtt_auth_total{check="verify",result="error"} 1`,
+		`gov_mqtt_auth_total{check="acl",result="granted"} 0`,
+		`gov_mqtt_auth_total{check="acl",result="denied"} 1`,
+	} {
+		if !strings.Contains(got, line+"\n") {
+			t.Errorf("missing %s in:\n%s", line, got)
+		}
+	}
 }

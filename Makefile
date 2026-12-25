@@ -46,7 +46,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -294,12 +294,16 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 	fi
 	@docker logs -f --tail 100 $(SVC)
 
-monitoring-up: init-secrets  ## Sobe a tela de logs (Grafana + Loki). A plataforma funciona igual sem ela
+monitoring-up: init-secrets net  ## Sobe as telas de logs e numeros e os alertas (Grafana). A plataforma funciona igual sem elas
 	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) up -d --wait --wait-timeout 180
 	@port=$$(grep -E '^GRAFANA_HOST_PORT=' $(ENV_FILE) | tail -1 | cut -d= -f2-); \
 	printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}  usuario $(CYAN)admin$(RESET), senha em GRAFANA_ADMIN_PASSWORD no .env\n"
 
-monitoring-down:  ## Para a tela de logs (os logs guardados ficam)
+alerts-telegram:  ## Liga os alertas a um bot do Telegram (pede o token, acha o chat, manda um teste)
+	@$(REPO_ROOT)/scripts/alerts-telegram.sh $(ENV_FILE)
+	@$(MAKE) --no-print-directory monitoring-up
+
+monitoring-down:  ## Para as telas e os alertas (o que ja foi guardado fica)
 	@GRAFANA_ADMIN_PASSWORD=unused docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) down
 
 clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)

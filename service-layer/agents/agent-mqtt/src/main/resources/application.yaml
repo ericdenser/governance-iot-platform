@@ -61,12 +61,18 @@ spring:
           govapi:
             token-uri: ${KEYCLOAK_INTERNAL_ISSUER_URI:${KEYCLOAK_ISSUER_URI}}/protocol/openid-connect/token
 
-# Expose /actuator/health pra docker healthcheck
+# Metrics for monitoring/ on a port of their own, never published; /livez stays on the main one for the healthcheck
 management:
+  server:
+    port: 9187
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
   endpoint:
     health:
       # liveness: so verifica se JVM ta viva. Nao checa dependencias externas
@@ -74,6 +80,7 @@ management:
       # tem HealthIndicator com bug.
       probes:
         enabled: true
+        add-additional-paths: true
 
 # Keycloak reachable on the docker network (same as the issuer outside a reverse proxy)
 keycloak:

@@ -25,6 +25,7 @@ import com.eric.agentmqtt.model.TelemetryDTO;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.micrometer.core.instrument.Metrics;
 import lombok.extern.slf4j.Slf4j;
 import com.google.protobuf.InvalidProtocolBufferException;
 
@@ -61,11 +62,20 @@ public class DeviceMessageHandler {
     void summary() {
         long s = statuses.getAndSet(0), t = readings.getAndSet(0), e = errors.getAndSet(0);
         long r = repeated.getAndSet(0), d = discarded.getAndSet(0);
+        count("telemetry", t);
+        count("status", s);
+        count("error", e);
+        count("repeated", r);
+        count("discarded", d);
         boolean quiet = s + t + e + r + d == 0;
         if (quiet && !idle) log.info("Nenhuma mensagem de device no último minuto");
         if (!quiet) log.atLevel(d > 0 ? Level.WARN : Level.INFO)
             .log("Último minuto: {} telemetrias, {} status, {} erros, {} repetidas, {} descartadas", t, s, e, r, d);
         idle = quiet;
+    }
+
+    private static void count(String kind, long amount) {
+        Metrics.counter("gov.messages", "kind", kind).increment(amount);
     }
 
     public void handle(String topic, byte[] payload) {

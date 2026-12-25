@@ -56,7 +56,7 @@ flowchart LR
 |---|---|---|
 | `ci.yml` | Qualquer falha | Corridas do TSan, no resumo da execução |
 | `security.yml` | Semgrep com ERROR, segredo em qualquer commit do histórico, Dockerfile com HIGH ou CRITICAL, biblioteca com CVE crítica que já tem correção | CodeQL, avisos do Semgrep e as outras bibliotecas, na aba **Security** |
-| `integration.yml` | Falha no `make setup`, no ponta a ponta, nas telas de log ou na volta de um backup, alerta High do ZAP | Vulnerabilidades das imagens, no resumo |
+| `integration.yml` | Falha no `make setup`, no ponta a ponta, no monitoramento (telas, números, alertas) ou na volta de um backup, alerta High do ZAP | Vulnerabilidades das imagens, no resumo |
 
 Para proteger a branch, exija o `ci-ok` e os jobs do `security.yml` (o `ci-ok` só cobre o `ci.yml`). Não exija o
 `integration.yml`: quando os arquivos dele não mudam ele não roda, e o PR ficaria esperando.

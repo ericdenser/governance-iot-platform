@@ -35,6 +35,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.lettuce.core.RedisBusyException;
+import io.micrometer.core.instrument.Metrics;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import com.influxdb.exceptions.InfluxException;
@@ -112,6 +113,9 @@ public class TelemetryStreamConsumer {
     @Scheduled(fixedRate = 60_000, initialDelay = 60_000)
     void summary() {
         long w = written.getAndSet(0), d = discarded.getAndSet(0), l = lost.getAndSet(0);
+        Metrics.counter("gov.readings", "result", "written").increment(w);
+        Metrics.counter("gov.readings", "result", "discarded").increment(d);
+        Metrics.counter("gov.readings", "result", "lost").increment(l);
         int waiting;
         synchronized (bufferLock) {
             waiting = bufferDtos.size();

@@ -60,7 +60,7 @@ class UserRateLimitFilterTest {
     @Test
     void liveStreamAndHealthAreNotCounted() throws Exception {
         assertEquals(100, okCount("ana", "/realtime/stream", 100));
-        assertEquals(100, okCount("ana", "/actuator/health/liveness", 100));
+        assertEquals(100, okCount("ana", "/livez", 100));
         assertEquals(40, okCount("ana", "/devices", 45));
     }
 }

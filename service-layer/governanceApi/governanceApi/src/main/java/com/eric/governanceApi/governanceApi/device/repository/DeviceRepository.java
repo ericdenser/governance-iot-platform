@@ -24,6 +24,9 @@ public interface DeviceRepository extends JpaRepository<Device, Long>{
     List<String> findAllDeviceIds();
 
     // deviceId and hardware profile code of every device
+    @Query("SELECT d.deviceId FROM Device d WHERE d.status NOT IN :statuses")
+    List<String> findDeviceIdsByStatusNotIn(@Param("statuses") java.util.Collection<DeviceStatus> statuses);
+
     @Query("SELECT d.deviceId, d.chip FROM Device d")
     List<Object[]> findAllDeviceChips();
 

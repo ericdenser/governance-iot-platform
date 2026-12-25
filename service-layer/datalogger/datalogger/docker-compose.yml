@@ -33,7 +33,7 @@ services:
       REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
       REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/liveness 2>/dev/null | grep -q UP || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/livez 2>/dev/null | grep -q UP || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12

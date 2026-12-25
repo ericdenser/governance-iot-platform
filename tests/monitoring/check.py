@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The log screens against a running stack: every panel query works, every service is seen, no secret got in.
+"""The monitoring against a running stack: every panel and alert query works, every service is seen, no secret got in.
 
 Usage: make monitoring-up && python3 tests/monitoring/check.py [--env .env]
 """
@@ -20,6 +20,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 VARIABLES = {"$__range": "1h", "$__auto": "1m", "$nivel": "DEBUG|INFO|WARN|ERROR",
              "$codigo": "", "$device": "", "$usuario": "", "$comando": ""}
 LOGGING_SERVICES = {"spa", "bff", "govapi", "agent-mqtt", "event-handler", "datalogger", "data-access", "keycloak"}
+NUMBERS = ["gov_stream_delay_seconds", "gov_events_oldest_seconds", 'gov_devices{state="online"}', "gov_messages_total",
+           "gov_readings_total", "gov_mqtt_auth_total", 'http_server_requests_seconds_bucket{le="1.0"}',
+           'node_filesystem_avail_bytes{mountpoint="/etc/hostname"}', "node_memory_MemAvailable_bytes"]
 failed = []
 
 
@@ -29,24 +32,26 @@ def check(ok, what, detail=""):
         failed.append(what)
 
 
-class Loki:
-    def __init__(self, env):
+class Source:
+    """A data source, asked through Grafana like the screens do"""
+
+    def __init__(self, env, path):
         port = env.get("GRAFANA_HOST_PORT", "3300")
-        self.base = f"http://127.0.0.1:{port}/api/datasources/proxy/uid/loki/loki/api/v1/"
+        self.base = f"http://127.0.0.1:{port}/api/{path}"
         self.auth = "Basic " + base64.b64encode(f"admin:{env['GRAFANA_ADMIN_PASSWORD']}".encode()).decode()
 
     def get(self, path, **params):
         r = urllib.request.Request(self.base + path + "?" + urllib.parse.urlencode(params))
         r.add_header("Authorization", self.auth)
         with urllib.request.urlopen(r, timeout=30) as answer:
-            return json.load(answer)["data"]["result"]
+            return json.load(answer)["data"]
 
     def by(self, label, query):
-        return {s["metric"].get(label): s["value"][1] for s in self.get("query", query=query)}
+        return {s["metric"].get(label): s["value"][1] for s in self.get("query", query=query)["result"]}
 
     def lines(self, query):
         start = int((time.time() - 3600) * 1e9)
-        return [v[1] for s in self.get("query_range", query=query, limit=5, start=start) for v in s["values"]]
+        return [v[1] for s in self.get("query_range", query=query, limit=5, start=start)["result"] for v in s["values"]]
 
 
 def read_env(path):
@@ -58,7 +63,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default=os.path.join(ROOT, ".env"))
     env = read_env(ap.parse_args().env)
-    loki = Loki(env)
+    loki = Source(env, "datasources/proxy/uid/loki/loki/api/v1/")
+    numbers = Source(env, "datasources/proxy/uid/prometheus/api/v1/")
+    grafana = Source(env, "prometheus/grafana/api/v1/")
 
     print("every service is seen")
     expected = set(re.search(r'services="([^"]+)"', open(os.path.join(ROOT, "monitoring/stack-watch/stack-watch.sh"),
@@ -74,6 +81,23 @@ def main():
     check(LOGGING_SERVICES <= seen, "their lines arrive", LOGGING_SERVICES - seen)
     check(not loki.lines('{service=~".+",level=""}'), "every line has a level")
 
+    print("every service gives its numbers")
+    up = {}
+    for _ in range(20):
+        up = numbers.by("instance", "up")
+        if len(up) == 8 and set(up.values()) == {"1"}:
+            break
+        time.sleep(5)
+    check(len(up) == 8 and set(up.values()) == {"1"}, "8 sources answering", up)
+    # the summaries and the timers behind these run at most once a minute
+    missing = set(NUMBERS)
+    for _ in range(20):
+        missing = {q for q in missing if not numbers.get("query", query=q)["result"]}
+        if not missing:
+            break
+        time.sleep(5)
+    check(not missing, f"the {len(NUMBERS)} numbers behind the screens and alerts", missing)
+
     print("every panel has a valid query")
     for path in sorted(glob.glob(os.path.join(ROOT, "monitoring/grafana/dashboards/*.json"))):
         with open(path, encoding="utf-8") as f:
@@ -85,10 +109,34 @@ def main():
                 for name, value in VARIABLES.items():
                     query = query.replace(name, value)
                 try:
-                    loki.get("query_range", query=query, limit=5)
+                    if target["datasource"]["type"] == "prometheus":
+                        numbers.get("query", query=query)
+                    else:
+                        loki.get("query_range", query=query, limit=5)
                 except urllib.error.HTTPError as e:
                     errors.append((panel["title"], e.read().decode()[:200]))
         check(not errors, board["title"], errors)
+
+    print("alerts")
+    rules = {}
+    for _ in range(24):
+        rules = {r["name"]: r for g in grafana.get("rules")["groups"] for r in g["rules"]}
+        if rules and all(not r["lastEvaluation"].startswith("0001") for r in rules.values()):
+            break
+        time.sleep(5)
+    check(len(rules) == 8, "8 rules loaded", list(rules))
+    firing = [name for name, r in rules.items() if r["state"] == "firing"]
+    check(not firing, "none of them fires on a healthy platform", firing)
+    # a broken query does not fire (execErrState OK), so each one is run here
+    with open(os.path.join(ROOT, "monitoring/grafana/provisioning/alerting/rules.yml"), encoding="utf-8") as f:
+        queries = re.findall(r"datasourceUid: (loki|prometheus)\n(?:.*\n)*?\s+expr: '(.*)'\n", f.read())
+    broken = []
+    for source, query in queries:
+        try:
+            (loki if source == "loki" else numbers).get("query", query=query.replace("''", "'"))
+        except urllib.error.HTTPError as e:
+            broken.append((query, e.read().decode()[:200]))
+    check(len(queries) == 8 and not broken, "their queries are valid", broken or len(queries))
 
     print("no secret in the logs")
     secrets = {k: v for k, v in env.items() if re.search(r"(PASSWORD|SECRET|TOKEN|KEY)$", k) and len(v) >= 8 and "`" not in v}

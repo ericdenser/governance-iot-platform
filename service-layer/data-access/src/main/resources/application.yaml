@@ -55,15 +55,23 @@ data-access:
     resume-max: 10000
     scope-check: 1s
 
+# Metrics for monitoring/ on a port of their own, never published; /livez stays on the main one for the healthcheck
 management:
+  server:
+    port: 9191
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
   endpoint:
     health:
       probes:
         enabled: true
+        add-additional-paths: true
 
 # Each query already has its data_access line; the request line only shows up for 5xx
 logging:

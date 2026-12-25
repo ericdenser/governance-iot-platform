@@ -109,7 +109,8 @@ public class SecurityConfig {
                 )
             )
             .authorizeHttpRequests(req -> req
-                .requestMatchers("/actuator/health/**").permitAll()
+                // /actuator only exists on the metrics port
+                .requestMatchers("/livez", "/actuator/health/**", "/actuator/prometheus").permitAll()
                 .requestMatchers("/", "/public/**", "/login", "/favicon.ico", "/error", "/me").permitAll()
                 .anyRequest().authenticated()
             )

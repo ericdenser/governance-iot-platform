@@ -37,6 +37,22 @@
       "keepTime": true,
       "targetBlank": false,
       "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Frota",
+      "url": "/d/gov-frota/frota",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Plataforma",
+      "url": "/d/gov-plataforma/plataforma",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
     }
   ],
   "templating": {

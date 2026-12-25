@@ -372,7 +372,8 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make restart` | todas | Restart sem rebuild |
 | `make status` | todas | Health + restart count de todos containers |
 | `make logs SVC=iot-govapi` | todas | Tail -f de um container específico |
-| `make monitoring-up` / `monitoring-down` | **B** | Tela de logs em `http://localhost:3300`: estado de cada serviço, o que deu errado, o caminho de um pedido. Detalhes em [`monitoring`](monitoring/README.md) |
+| `make monitoring-up` / `monitoring-down` | **B** | Logs, números e alertas em `http://localhost:3300`: estado de cada serviço, o que deu errado, o caminho de um pedido. Detalhes em [`monitoring`](monitoring/README.md) |
+| `make alerts-telegram` | **B** | Liga os alertas a um bot do Telegram: pede o token, acha o chat e manda um teste |
 | `make backup` | **B** | Backup agora: bancos, MinIO, `.env` e telemetria (também roda sozinho de hora em hora) |
 | `make backup-list` | **B** | Lista os backups guardados |
 | `make backup-test` | **B** | Restaura o último backup num banco temporário e compara; não toca no banco real |

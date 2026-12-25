@@ -21,7 +21,8 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/health/**").permitAll()
+                // /actuator only exists on the metrics port
+                .requestMatchers("/livez", "/actuator/health/**", "/actuator/prometheus").permitAll()
                 .requestMatchers("/agent/broadcast").hasRole("GOV_API")
                 .anyRequest().denyAll()
             )

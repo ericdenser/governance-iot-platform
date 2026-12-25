@@ -43,12 +43,18 @@ webhook:
   max-retries: 3
   retry-delay-ms: 2000
 
-# Expose /actuator/health pra docker healthcheck
+# Metrics for monitoring/ on a port of their own, never published; /livez stays on the main one for the healthcheck
 management:
+  server:
+    port: 9185
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
   endpoint:
     health:
       # liveness: so verifica se JVM ta viva. Nao checa dependencias externas
@@ -56,3 +62,4 @@ management:
       # tem HealthIndicator com bug.
       probes:
         enabled: true
+        add-additional-paths: true

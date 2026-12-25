@@ -27,7 +27,8 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 // Docker/Kubernetes healthcheck — sem auth
-                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                // /actuator only exists on the metrics port
+                .requestMatchers("/livez", "/actuator/health/**", "/actuator/prometheus").permitAll()
 
                 // ESP32 envia provisioning token no body (qualquer outra requisição é 404)
                 .requestMatchers("/provisioning/activate").permitAll()

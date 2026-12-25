@@ -214,7 +214,7 @@ def surface(cfg):
     code, _, _ = send(PLAIN, "GET", cfg.front + "/provisioning/activate")
     check(code == 403, "device activation only takes POST", code)
     try:
-        send(PLAIN, "GET", f"http://{cfg.host}:8082/actuator/health", timeout=3)
+        send(PLAIN, "GET", f"http://{cfg.host}:8082/livez", timeout=3)
         check(False, "the govApi is not published to the network")
     except OSError:
         check(True, "the govApi is not published to the network")

@@ -35,6 +35,6 @@ class SecurityTest extends RouteTest {
 
     @Test
     void healthIsOpen() throws Exception {
-        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+        mvc.perform(get("/livez")).andExpect(status().isOk());
     }
 }

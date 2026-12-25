@@ -1,0 +1,208 @@
+# Few on purpose: an alert that fires for nothing stops being read
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: plataforma
+    folder: Plataforma
+    interval: 1m
+    rules:
+      - uid: gov-parado
+        title: Serviço parado
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: '{{ .Labels.container }} parou'
+          description: 'O container não está rodando há mais de 2 minutos.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'last_over_time({service="stack-watch"} |= "container=" | logfmt | unwrap up | __error__="" [3m]) by (container)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+      - uid: gov-problema
+        title: Serviço com problema
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: '{{ .Labels.container }} com problema'
+          description: 'O container roda, mas não responde ao teste de saúde há mais de 5 minutos.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'last_over_time({service="stack-watch"} |= "container=" | logfmt | container!="backup" | unwrap up | __error__="" [3m]) by (container)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: within_range, params: [0.5, 1.5]}
+      - uid: gov-backup
+        title: Backup
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 'Backup atrasado ou reprovado no teste'
+          description: 'O motivo aparece com: docker exec iot-backup stack-backup health'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'last_over_time({service="stack-watch"} |= "container=" | logfmt | container="backup" | unwrap up | __error__="" [3m]) by (container)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: within_range, params: [0.5, 1.5]}
+      - uid: gov-leituras
+        title: Fila dos streams
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 'Mensagens de device esperando há mais de 5 minutos ({{ .Labels.stream }})'
+          description: 'O {{ .Labels.group }} não está dando conta do stream:{{ .Labels.stream }}. Nada se perde enquanto o Redis tiver memória. Confira o serviço, o InfluxDB e o Postgres.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: 'max by (stream, group) (gov_stream_delay_seconds)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [300]}
+      - uid: gov-eventos
+        title: Fila de eventos
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 'Eventos de device sem chegar ao govApi há mais de 10 minutos'
+          description: 'O event-handler guarda e tenta de novo sozinho. Confira se o govApi está no ar.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: 'max(gov_events_oldest_seconds)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [600]}
+      - uid: gov-frota
+        title: Queda em massa
+        condition: C
+        for: 2m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 'Mais de 30% dos devices ficaram offline'
+          description: 'Muitos devices ao mesmo tempo costuma ser broker, Keycloak ou rede, e não os devices.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: '100 * (1 - sum(gov_devices{state="online"}) / max_over_time(sum(gov_devices{state="online"})[12h:5m])) and max_over_time(sum(gov_devices{state="online"})[12h:5m]) >= 5 and sum(gov_devices{state="offline"}) >= 0.3 * sum(gov_devices)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [30]}
+      - uid: gov-disco
+        title: Disco
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          summary: 'Disco acima de 80%'
+          description: 'O disco que guarda os dados do Docker está enchendo. Cheio, o Postgres e o InfluxDB param.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: 'max(100 * (1 - node_filesystem_avail_bytes{mountpoint="/etc/hostname"} / node_filesystem_size_bytes{mountpoint="/etc/hostname"}))'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [80]}
+      - uid: gov-vigia
+        title: Monitoramento sem dados
+        condition: C
+        for: 5m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: 'O monitoramento parou de receber dados'
+          description: 'Sem isso nenhum outro alerta funciona. Confira os containers iot-monitoring-*.'
+        data:
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              queryType: instant
+              expr: 'sum(count_over_time({service="stack-watch"} [5m]))'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}

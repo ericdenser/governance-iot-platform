@@ -1,0 +1,41 @@
+# Where alerts go. Without ALERT_TELEGRAM_* in .env they only show on the screen: "aviso" has no mail server and sends nothing
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: aviso
+    receivers:
+      - uid: gov-aviso
+        type: email
+        settings:
+          addresses: ninguem@localhost
+  - orgId: 1
+    name: aviso-telegram
+    receivers:
+      - uid: gov-telegram
+        type: telegram
+        settings:
+          bottoken: $ALERT_TELEGRAM_BOT_TOKEN
+          chatid: "$ALERT_TELEGRAM_CHAT_ID"
+          parse_mode: None
+          disable_web_page_preview: true
+          message: '{{ template "aviso" . }}'
+
+# One message for everything that broke together, repeated twice a day while it lasts
+policies:
+  - orgId: 1
+    receiver: $ALERT_RECEIVER
+    group_by: [grafana_folder]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 12h
+
+templates:
+  - orgId: 1
+    name: aviso
+    template: |
+      {{ define "aviso" }}{{ range .Alerts.Firing }}PROBLEMA: {{ .Annotations.summary }}
+      {{ .Annotations.description }}
+
+      {{ end }}{{ range .Alerts.Resolved }}RESOLVIDO: {{ .Annotations.summary }}
+
+      {{ end }}{{ end }}

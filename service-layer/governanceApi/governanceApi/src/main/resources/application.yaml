@@ -127,16 +127,24 @@ provisioning:
   # Intervalo em ms para o job de limpeza de devices fantasma (padrão: 5 min)
   cleanup-interval-ms: 300000
 
+# Metrics for monitoring/ on a port of their own, never published; /livez stays on the main one for the healthcheck
 management:
+  server:
+    port: 9182
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
+  metrics:
+    distribution:
+      slo:
+        http.server.requests: 100ms,300ms,1s,3s,10s
   endpoint:
     health:
       show-details: never
       probes:
         enabled: true
+        add-additional-paths: true
 
 logging:
   level:

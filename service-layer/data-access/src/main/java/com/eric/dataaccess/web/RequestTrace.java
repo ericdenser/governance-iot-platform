@@ -42,7 +42,7 @@ public class RequestTrace extends OncePerRequestFilter {
     // Healthchecks run every few seconds and say nothing about usage
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getRequestURI().startsWith("/actuator/health");
+        return request.getRequestURI().equals("/livez") || request.getRequestURI().startsWith("/actuator/");
     }
 
     @Override

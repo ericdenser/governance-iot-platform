@@ -37,7 +37,7 @@ services:
       # Read-only token (make influx-read-token); empty keeps /devices up and answers 503 on history
       INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN:-}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8091/actuator/health/liveness 2>/dev/null | grep -q UP || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8091/livez 2>/dev/null | grep -q UP || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12

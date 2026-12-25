@@ -47,7 +47,7 @@ public class UserRateLimitFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        return path.startsWith("/realtime/") || path.startsWith("/actuator/health");
+        return path.startsWith("/realtime/") || path.equals("/livez");
     }
 
     @Override

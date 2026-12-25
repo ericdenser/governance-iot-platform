@@ -1,4 +1,4 @@
-# Logs of the whole platform in one screen. Optional: the platform runs the same without it.
+# Logs, numbers and alerts of the whole platform in one screen. Optional: the platform runs the same without it.
 name: governance-monitoring
 
 x-common: &common
@@ -115,6 +115,57 @@ services:
       - monitoring
       - docker-api
 
+  # On app-net to read the services by name; nothing is published
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.17.0
+    container_name: iot-monitoring-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=90d
+      - --storage.tsdb.retention.size=5GB
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    read_only: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${PROMETHEUS_MEMORY_LIMIT:-512M}
+          cpus: '0.5'
+          pids: 256
+    networks:
+      - monitoring
+      - app-net
+
+  # Memory and processor of the machine; the disk is the one behind /etc/hostname, where Docker keeps its data
+  node-exporter:
+    <<: *common
+    image: prom/node-exporter:v1.13.1
+    container_name: iot-monitoring-node-exporter
+    command:
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.filesystem
+      - --collector.loadavg
+      - --collector.meminfo
+    read_only: true
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: '0.1'
+          pids: 64
+    networks:
+      - monitoring
+
   grafana:
     <<: *common
     image: grafana/grafana:13.4.1
@@ -135,6 +186,11 @@ services:
       GF_SECURITY_DISABLE_GRAVATAR: "true"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_LOG_LEVEL: warn
+      # Grafana does not start with an empty token
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-nao-configurado}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-0}
+      ALERT_RECEIVER: aviso${ALERT_TELEGRAM_CHAT_ID:+-telegram}
+      HTTPS_PROXY: ${ALERT_HTTPS_PROXY:-}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
@@ -150,6 +206,7 @@ services:
       start_period: 60s
     depends_on:
       - loki
+      - prometheus
     deploy:
       resources:
         limits:
@@ -161,6 +218,9 @@ services:
 
 networks:
   monitoring:
+  app-net:
+    name: ${DOCKER_NETWORK:-app-net}
+    external: true
   docker-api:
     internal: true
 
@@ -168,3 +228,4 @@ volumes:
   loki_data:
   alloy_data:
   grafana_data:
+  prometheus_data:

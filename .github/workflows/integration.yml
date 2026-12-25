@@ -78,7 +78,7 @@ jobs:
           pip install --quiet paho-mqtt==2.1.0
           python3 tests/e2e/e2e.py --zap-session zap.env
 
-      - name: Log screens
+      - name: Monitoring
         run: |
           make monitoring-up
           python3 tests/monitoring/check.py
