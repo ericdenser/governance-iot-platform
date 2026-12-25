@@ -13,6 +13,7 @@ on:
       - deploy/keycloak/**
       - monitoring/**
       - scripts/*.sh
+      - .github/scripts/**
       - tests/**
       - docker-compose.yml
       - init-databases.sql
@@ -43,7 +44,7 @@ jobs:
       - id: broker
         name: Broker image name
         run: |
-          echo "image=$(sed -n 's/^ *image: \(iot-mosquitto:.*\)/\1/p' docker-compose.yml)" >> "$GITHUB_OUTPUT"
+          echo "image=$(scripts/images.sh own | grep mosquitto)" >> "$GITHUB_OUTPUT"
       # The broker is compiled from source (Mosquitto, libwebsockets, go-auth): kept between runs
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: broker-cache
@@ -93,9 +94,26 @@ jobs:
       - name: OWASP ZAP, logged in as a farm user (a High alert fails)
         run: tests/zap/run.sh zap.env zap-out
 
-      - name: Vulnerabilities in the images (reported only)
-        if: always()
-        run: .github/scripts/trivy-images.sh
+      - name: Vulnerabilities in our images (a CRITICAL with a fix fails)
+        env:
+          BLOCK_ON_CRITICAL: "1"
+        run: |
+          mapfile -t images < <(scripts/images.sh own)
+          .github/scripts/trivy-images.sh "Our images" "${images[@]}"
+
+      # The very images that passed are the ones published
+      - name: Pack the images
+        if: github.event_name != 'pull_request'
+        run: |
+          mapfile -t images < <(scripts/images.sh own)
+          docker save "${images[@]}" | zstd -q -T0 -o images.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: images
+          path: images.tar.zst
+          compression-level: 0
+          retention-days: 3
 
       - name: Logs of the stack
         if: failure()
@@ -112,3 +130,34 @@ jobs:
             zap-out
           if-no-files-found: ignore
           retention-days: 7
+
+  # Apart from the tests: only this job can write to the registry, and it runs nothing from the repository but these scripts
+  publish:
+    needs: stack
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alt/oauth2-jwt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    env:
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CI and Security of this commit must be green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-green.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+      - name: Publish on ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zstd -dc images.tar.zst | docker load
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          REPO="ghcr.io/${GITHUB_REPOSITORY,,}" .github/scripts/publish-images.sh

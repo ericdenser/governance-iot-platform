@@ -12,6 +12,7 @@ x-security: &default-security
 
 services:
   mqtt-auth:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-mqtt-auth:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile

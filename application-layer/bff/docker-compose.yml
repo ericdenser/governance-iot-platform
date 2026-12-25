@@ -12,6 +12,7 @@ x-security: &default-security
 
 services:
   bff:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-bff:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -21,6 +22,8 @@ services:
         PROXY_PORT: ${PROXY_PORT:-}
         PROXY_USER: ${PROXY_USER:-}
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
     container_name: ${BFF_CONTAINER_NAME:-bff}
     ports:
       - "${BFF_HOST_BIND:-0.0.0.0}:${BFF_HOST_PORT:-8083}:8083"

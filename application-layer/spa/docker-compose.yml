@@ -18,18 +18,20 @@ x-security: &default-security
 
 services:
   spa:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-spa:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile
       args:
         PROXY_URL: ${NPM_PROXY_URL:-}
         NPM_NO_PROXY: ${NPM_NO_PROXY:-localhost,127.0.0.1}
-        VITE_BFF_URL: ${BFF_PUBLIC_URL:-http://localhost:8083}
-        VITE_BASE_PATH: ${SPA_BASE_PATH:-/}
-        VITE_CARTO_API_KEY: ${CARTO_API_KEY:-}
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
     container_name: ${SPA_CONTAINER_NAME:-spa}
     environment:
       TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
+      SPA_BASE_PATH: ${SPA_BASE_PATH:-/}
+      CARTO_API_KEY: ${CARTO_API_KEY:-}
     ports:
       - "${SPA_HOST_BIND:-0.0.0.0}:${SPA_HOST_PORT:-5173}:80"
     healthcheck:

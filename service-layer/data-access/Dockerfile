@@ -29,6 +29,8 @@ RUN --mount=type=cache,target=/root/.m2/repository \
     mvn clean package -DskipTests -B -Dmaven.artifact.threads=1
 
 FROM eclipse-temurin:21-jre-alpine
+# The base image is rebuilt less often than its packages get security fixes
+RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
 USER app
 WORKDIR /app

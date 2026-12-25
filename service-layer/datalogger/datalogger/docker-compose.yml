@@ -12,6 +12,7 @@ x-security: &default-security
 
 services:
   datalogger:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-datalogger:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -21,6 +22,8 @@ services:
         PROXY_PORT: ${PROXY_PORT:-}
         PROXY_USER: ${PROXY_USER:-}
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
     container_name: ${DATALOGGER_CONTAINER_NAME:-iot-datalogger}
     environment:
       LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}

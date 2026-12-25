@@ -14,6 +14,9 @@ DATA_ACCESS_NETWORK := $(or $(shell grep -E '^DATA_ACCESS_NETWORK=' $(ENV_FILE) 
 KEYCLOAK_WAIT_S ?= 300
 SERVICE_WAIT_S  ?= 180
 
+# Set by make version: the images come ready from the registry instead of being built here
+IMAGE_VERSION := $(shell grep -E '^IMAGE_VERSION=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r')
+
 # Backups go to a folder of whoever runs make; the container writes with the same uid (Postgres refuses root)
 BACKUP_DIR := $(or $(shell grep -E '^BACKUP_DIR=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'),$(HOME)/governance-iot-backup)
 export BACKUP_UID := $(shell u=$$(id -u); [ $$u -eq 0 ] && echo 1000 || echo $$u)
@@ -46,7 +49,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
+.PHONY: help check-env init-secrets init-minio net build version up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -158,11 +161,19 @@ influx-read-token:  ## Cria o token so de leitura do InfluxDB do data-access, gr
 		fi; \
 	elif [ $$rc -ne 0 ]; then exit $$rc; fi
 
-build: check-env  ## Rebuilda imagens dos servicos (use quando codigo mudou)
-	@for f in $(SERVICE_COMPOSES); do \
+build: check-env  ## Compila as imagens dos servicos; com make version, baixa as publicadas
+	@if [ -n "$(IMAGE_VERSION)" ]; then \
+		printf "$(CYAN)=== imagens publicadas, versao $(IMAGE_VERSION) ===$(RESET)\n"; \
+		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) pull -q mosquitto || exit 1; \
+		for f in $(SERVICE_COMPOSES); do docker compose --env-file $(ENV_FILE) -f $$f pull -q || exit 1; done; \
+	else for f in $(SERVICE_COMPOSES); do \
 		printf "$(CYAN)=== build: $$f ===$(RESET)\n"; \
-		docker compose --env-file $(ENV_FILE) -f $$f build; \
-	done
+		docker compose --env-file $(ENV_FILE) -f $$f build || exit 1; \
+	done; fi
+
+version: check-env  ## Usa as imagens prontas do GitHub. Uso: make version (a mais nova), VERSION=abc1234, ou VERSION=local para voltar a compilar
+	@bash $(REPO_ROOT)/scripts/version.sh "$(VERSION)"
+	@$(MAKE) --no-print-directory up-build
 
 up: check-env net backup-dir  ## Sobe infra + servicos SEM rebuild (usa imagens existentes)
 	@printf "$(CYAN)=== infra ===$(RESET)\n"
@@ -252,6 +263,9 @@ rebuild: check-env net backup-dir  ## Rebuild + recria so os servicos citados. U
 	@if [ -z "$(SVC)" ]; then \
 		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (mqtt-auth, govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa, backup)\n"; \
 		exit 1; \
+	fi
+	@if [ -n "$(IMAGE_VERSION)" ]; then \
+		printf "$(RED)ERRO:$(RESET) esta maquina usa as imagens publicadas ($(IMAGE_VERSION)). Para compilar aqui: $(CYAN)make version VERSION=local$(RESET)\n"; exit 1; \
 	fi
 	@for svc in $(SVC); do \
 		found=; \

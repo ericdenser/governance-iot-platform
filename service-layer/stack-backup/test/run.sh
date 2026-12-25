@@ -27,7 +27,7 @@ sb() { docker exec sbt-backup stack-backup "$@"; }
 # start <password>: the container idles, each command is run by the test
 start() {
   docker rm -f sbt-backup >/dev/null 2>&1 || true
-  docker run -d --init --name sbt-backup --network $NET --read-only --tmpfs /tmp --cap-drop ALL --memory 384m \
+  docker run -d --init --name sbt-backup --user "$(id -u):$(id -g)" --network $NET --read-only --tmpfs /tmp --cap-drop ALL --memory 384m \
     -v "$DIR/repo":/repo -v "$DIR/stack":/stack:ro -v sbt-work:/work \
     -e BACKUP_PASSWORD="$1" -e PGHOST=sbt-pg -e PGUSER=admin -e PGPASSWORD=pw \
     -e MINIO_ENDPOINT=http://sbt-minio:9000 -e MINIO_BUCKET=firmware -e MINIO_ACCESS_KEY=admin -e MINIO_SECRET_KEY=password1 \
@@ -37,7 +37,7 @@ start() {
 }
 readings() { flux query 'from(bucket:"tb") |> range(start:0) |> count()' 2>/dev/null | grep -oE '[0-9]+ *$' | tr -d ' ' || true; }
 
-docker build -q --build-arg BACKUP_UID="$(id -u)" -t $IMAGE . >/dev/null
+docker build -q -t $IMAGE . >/dev/null
 docker network create $NET >/dev/null
 docker run -d --name sbt-pg --network $NET --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=cmdb_iot postgres:15-alpine >/dev/null
 docker run -d --name sbt-minio --network $NET -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD=password1 "$MINIO_IMAGE" server /data >/dev/null

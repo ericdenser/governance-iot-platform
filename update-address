@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Moves a local installation to another IP: .env, containers, SPA and the realm that already exists. Keeps all data.
+# Moves a local installation to another IP: .env, containers and the realm that already exists. Keeps all data.
 # Usage: ./update-address [IP] [--env-only]     without IP, uses this machine's address on the current network
 
 set -euo pipefail
@@ -46,8 +46,7 @@ done < <(grep -E "$literal" .env | grep -vE '^[A-Z_]+=[a-z]+://127\.' | cut -d= 
 
 [ "$env_only" -eq 1 ] && exit 0
 
-# The SPA is built with the BFF address inside; the others only need to be recreated, which up does
-docker compose --env-file .env -f application-layer/spa/docker-compose.yml build
+# No image holds an address: up recreates the containers whose variables changed
 make --no-print-directory up
 bash scripts/keycloak-address.sh
 

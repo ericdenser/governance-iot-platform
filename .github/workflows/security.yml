@@ -121,3 +121,23 @@ jobs:
         with:
           sarif_file: trivy.sarif
           category: trivy
+
+  # What we run but do not build. The rest of the infra only warns: its fixes depend on each vendor
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Monitoring (a CRITICAL with a fix fails)
+        env:
+          BLOCK_ON_CRITICAL: "1"
+        run: |
+          mapfile -t images < <(scripts/images.sh monitoring)
+          .github/scripts/trivy-images.sh "Monitoring images" "${images[@]}"
+      - name: Databases, Keycloak and MinIO (reported only)
+        if: always()
+        run: |
+          mapfile -t images < <(scripts/images.sh infra)
+          .github/scripts/trivy-images.sh "Infra images" "${images[@]}"

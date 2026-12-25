@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Counts the fixable vulnerabilities of every running image into the job summary. Reports only, never fails
+# Known vulnerabilities in the given images, in the job summary. BLOCK_ON_CRITICAL=1 fails on a fixable CRITICAL
+# Usage: trivy-images.sh <title> <image>...
 set -euo pipefail
 
 if ! command -v trivy >/dev/null; then
@@ -10,13 +11,18 @@ if ! command -v trivy >/dev/null; then
   export PATH="$tmp:$PATH"
 fi
 
-{
-  echo "### Images: vulnerabilities with a fix available"
-  echo "| Image | CRITICAL | HIGH |"
-  echo "|---|---|---|"
-  for image in $(docker ps --format '{{.Image}}' | sort -u); do
-    json=$(trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json "$image" || echo '{}')
-    jq -r --arg i "$image" '[.Results[]?.Vulnerabilities[]?.Severity] as $s
-      | "| \($i) | \($s | map(select(. == "CRITICAL")) | length) | \($s | map(select(. == "HIGH")) | length) |"' <<<"$json"
-  done
-} | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+title=$1; shift
+summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+printf '### %s: vulnerabilities with a fix available\n| Image | CRITICAL | HIGH | CRITICAL ones |\n|---|---|---|---|\n' "$title" | tee -a "$summary"
+total=0
+for image in "$@"; do
+  json=$(trivy image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json "$image")
+  row=$(jq -r --arg i "$image" '[.Results[]?.Vulnerabilities[]?] as $v | ($v | map(select(.Severity == "CRITICAL"))) as $c
+    | "| \($i) | \($c | length) | \(($v | length) - ($c | length)) | \($c | map("\(.PkgName) \(.VulnerabilityID)") | unique | join(", ")) |"' <<<"$json")
+  echo "$row" | tee -a "$summary"
+  total=$((total + $(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL")] | length' <<<"$json")))
+done
+if [ "$total" -gt 0 ]; then
+  if [ "${BLOCK_ON_CRITICAL:-0}" = 1 ]; then echo "::error title=$title::$total CRITICAL with a fix available"; exit 1; fi
+  echo "::warning title=$title::$total CRITICAL with a fix available, see the job summary"
+fi

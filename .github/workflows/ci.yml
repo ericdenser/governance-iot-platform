@@ -19,6 +19,9 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       java: ${{ steps.pick.outputs.java }}
       go: ${{ steps.pick.outputs.go }}
@@ -31,9 +34,17 @@ jobs:
           persist-credentials: false
       - id: pick
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
-        run: .github/scripts/changed-services.sh
+          GH_TOKEN: ${{ github.token }}
+        # On a push, compares with the last green one: what broke before stays tested until it passes
+        run: |
+          export BASE
+          if [ "$EVENT" = push ]; then
+            BASE=$(gh run list --workflow ci.yml --branch "$GITHUB_REF_NAME" --event push --status success --limit 1 \
+              --json headSha --jq '.[0].headSha // ""')
+          fi
+          .github/scripts/changed-services.sh
 
   java:
     needs: changes

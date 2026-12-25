@@ -6,18 +6,17 @@ x-logging: &default-logging
 
 services:
   backup:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-backup:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        BACKUP_UID: ${BACKUP_UID:-1000}
-        PROXY_ACTIVE: ${PROXY_ACTIVE:-false}
-        PROXY_HOST: ${PROXY_HOST:-}
-        PROXY_PORT: ${PROXY_PORT:-}
-        PROXY_USER: ${PROXY_USER:-}
-        PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
     container_name: iot-backup
     init: true
+    # Whoever owns the backup folder on the host
+    user: "${BACKUP_UID:-1000}:${BACKUP_UID:-1000}"
     environment:
       TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
       BACKUP_PASSWORD: ${BACKUP_PASSWORD:?BACKUP_PASSWORD missing in .env (make init-secrets)}

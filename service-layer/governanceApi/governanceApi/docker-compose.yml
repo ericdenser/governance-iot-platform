@@ -12,6 +12,7 @@ x-security: &default-security
 
 services:
   govapi:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-govapi:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile

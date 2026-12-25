@@ -1,7 +1,7 @@
 # Pipeline de CI/CD
 
 GitHub Actions, na branch `alt/oauth2-jwt`: em todo push, em todo pull request para ela e à mão (**Run workflow**).
-Hoje é só CI. A publicação das imagens e o deploy na VM ainda não existem (tracejado no diagrama).
+O que passa em tudo vira imagem pronta no GitHub. O deploy na VM ainda não existe (tracejado no diagrama).
 
 ```mermaid
 flowchart LR
@@ -24,29 +24,30 @@ flowchart LR
     codeql[CodeQL]
     semgrep[Semgrep]
     gitleaks[Gitleaks]
-    trivy[Trivy]
+    trivy[Trivy: bibliotecas e Dockerfiles]
+    trimg[Trivy: monitoramento e infra]
   end
 
   subgraph int["integration.yml (cerca de 17 min)"]
-    setup[make setup do zero] --> e2e[ponta a ponta] --> mon[telas de log] --> bkp[backup, restauração e ponta a ponta de novo] --> zap[OWASP ZAP] --> img[Trivy nas imagens]
+    setup[make setup do zero] --> e2e[ponta a ponta] --> mon[telas de log] --> bkp[backup, restauração e ponta a ponta de novo] --> zap[OWASP ZAP] --> img[Trivy nas nossas imagens]
   end
 
-  subgraph cd["CD (a fazer)"]
+  subgraph cd["publish (no integration.yml)"]
     ghcr[imagens no GHCR] -.-> vm[deploy na VM]
   end
 
   push --> changes & infra
-  push --> codeql & semgrep & gitleaks & trivy
+  push --> codeql & semgrep & gitleaks & trivy & trimg
   push --> setup
-  ok -.-> ghcr
-  sec -.-> ghcr
-  int -.-> ghcr
+  ok --> ghcr
+  sec --> ghcr
+  int --> ghcr
 
   classDef todo stroke-dasharray: 5 5
-  class ghcr,vm todo
+  class vm todo
 ```
 
-- No `ci.yml`, cada serviço só roda quando os arquivos dele mudam; mudança em `.github/` roda tudo.
+- No `ci.yml`, cada serviço só roda quando os arquivos dele mudaram desde a última execução verde; mudança em `.github/` roda tudo.
 - O `integration.yml` só roda quando muda algo que a stack usa (serviços, SPA, broker, Keycloak, compose, scripts, testes).
 - Um push novo cancela a execução anterior da mesma branch.
 
@@ -55,11 +56,24 @@ flowchart LR
 | Workflow | Reprova | Só avisa |
 |---|---|---|
 | `ci.yml` | Qualquer falha, inclusive corrida entre tasks no core do firmware (TSan) | Nada |
-| `security.yml` | Semgrep com ERROR, segredo em qualquer commit do histórico, Dockerfile com HIGH ou CRITICAL, biblioteca com CVE crítica que já tem correção | CodeQL, avisos do Semgrep e as outras bibliotecas, na aba **Security** |
-| `integration.yml` | Falha no `make setup`, no ponta a ponta, no monitoramento (telas, números, alertas) ou na volta de um backup, alerta High do ZAP | Vulnerabilidades das imagens, no resumo |
+| `security.yml` | Semgrep com ERROR, segredo em qualquer commit do histórico, Dockerfile com HIGH ou CRITICAL, biblioteca ou imagem do monitoramento com CVE crítica que já tem correção | CodeQL, avisos do Semgrep e as outras bibliotecas, na aba **Security**; imagens dos bancos, Keycloak e MinIO, no resumo |
+| `integration.yml` | Falha no `make setup`, no ponta a ponta, no monitoramento (telas, números, alertas) ou na volta de um backup, alerta High do ZAP, CVE crítica com correção nas nossas imagens | As CVEs HIGH delas, no resumo |
 
 Para proteger a branch, exija o `ci-ok` e os jobs do `security.yml` (o `ci-ok` só cobre o `ci.yml`). Não exija o
 `integration.yml`: quando os arquivos dele não mudam ele não roda, e o PR ficaria esperando.
+
+## Imagens publicadas
+
+O job `publish` leva para `ghcr.io/ericdenser/governance-iot-platform` as mesmas imagens que passaram nos testes (não
+compila de novo), e só com `ci.yml` e `security.yml` verdes no mesmo commit. A versão é o commit, com 7 letras. Push que
+não mexe na stack não publica nada: vale a versão anterior. Não há `latest`.
+
+Na máquina: `make version` usa a mais nova, `make version VERSION=abc1234` uma específica (também serve para voltar) e
+`make version VERSION=local` volta a compilar. Nenhuma imagem tem senha, endereço ou chave: tudo vem do `.env` ao subir.
+
+Publicação que falhou por um teste instável: rode de novo o workflow que falhou e depois o job `publish`.
+
+Imagem nova nasce privada no GitHub: torne pública uma vez, em **Packages**, **Package settings**, **Change visibility**.
 
 ## Ferramentas
 

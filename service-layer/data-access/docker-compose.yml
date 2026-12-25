@@ -12,6 +12,7 @@ x-security: &default-security
 
 services:
   data-access:
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-data-access:${IMAGE_VERSION:-local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -21,6 +22,8 @@ services:
         PROXY_PORT: ${PROXY_PORT:-}
         PROXY_USER: ${PROXY_USER:-}
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
     container_name: ${DATA_ACCESS_CONTAINER_NAME:-iot-data-access}
     # No ports: the platform BFF reaches it on app-net; consumer projects only on data-access-net
     environment:

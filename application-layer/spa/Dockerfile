@@ -10,15 +10,12 @@ RUN HTTP_PROXY="$PROXY_URL" HTTPS_PROXY="$PROXY_URL" NO_PROXY="$NPM_NO_PROXY" np
 
 COPY . .
 
-ARG VITE_BFF_URL
-ARG VITE_BASE_PATH=/
-ARG VITE_CARTO_API_KEY=
-ENV VITE_BFF_URL=$VITE_BFF_URL
-ENV VITE_BASE_PATH=$VITE_BASE_PATH
-ENV VITE_CARTO_API_KEY=$VITE_CARTO_API_KEY
+# Markers: spa-config.sh puts the values of each installation in their place when the container starts
+RUN VITE_BASE_PATH=/__SPA_BASE_PATH__/ VITE_CARTO_API_KEY=__CARTO_API_KEY__ npm run build
 
-RUN npm run build
-
-FROM nginx:1.27-alpine
-COPY --from=build /app/dist /usr/share/nginx/html
+FROM nginx:1.30-alpine
+# The base image is rebuilt less often than its packages get security fixes
+RUN apk upgrade --no-cache
+COPY --from=build /app/dist /usr/share/spa
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=755 spa-config.sh /docker-entrypoint.d/40-spa-config.sh

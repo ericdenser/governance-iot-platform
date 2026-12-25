@@ -117,13 +117,13 @@ check() {
   restic check -q --read-data || fail "repositório com defeito"
   restic restore -q --tag stack latest --target "$dir/files" || fail "leitura do último backup"
   local files=$dir/files$CUR
-  initdb -D "$dir/pg" -U "$PGUSER" --auth=trust >/dev/null
+  cp -R /usr/share/pg-empty "$dir/pg"; chmod -R go= "$dir/pg"
   pg_ctl -s -D "$dir/pg" -l "$dir/pg.log" -o "-k $dir -c listen_addresses='' -c shared_buffers=16MB -c fsync=off" -w start \
     || { cat "$dir/pg.log" >&2; fail "Postgres temporário"; }
   for db in "${DBS[@]}"; do
-    PGHOST=$dir createdb "$db"
-    PGHOST=$dir pg_restore --no-owner --no-acl --exit-on-error -d "$db" "$files/postgres/$db.dump" || fail "restauração de $db"
-    PGHOST=$dir psql -qXAt -d "$db" -c "$COUNTS" | diff "$files/postgres/$db.counts" - || fail "$db voltou diferente"
+    PGHOST=$dir PGUSER=postgres createdb "$db"
+    PGHOST=$dir PGUSER=postgres pg_restore --no-owner --no-acl --exit-on-error -d "$db" "$files/postgres/$db.dump" || fail "restauração de $db"
+    PGHOST=$dir PGUSER=postgres psql -qXAt -d "$db" -c "$COUNTS" | diff "$files/postgres/$db.counts" - || fail "$db voltou diferente"
     [ -s "$files/postgres/$db.counts" ] || fail "$db está sem tabelas no backup"
     log "$db: $(wc -l < "$files/postgres/$db.counts") tabelas iguais"
   done

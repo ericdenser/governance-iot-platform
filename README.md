@@ -283,7 +283,7 @@ Ao final de qualquer setup, assumindo as portas padrões: **`http://<HOST_IP>:51
 ./update-address 192.168.0.10 # ou informe um
 ```
 
-Troca o `HOST_IP` no `.env`, reconstrói a SPA, recria os containers e atualiza o client de login no Keycloak que já existe.
+Troca o `HOST_IP` no `.env`, recria os containers e atualiza o client de login no Keycloak que já existe.
 Não apaga dados (dispensa `make clean`). Device já gravado mantém o endereço antigo: gere o pacote de novo e regrave por cabo.
 
 ---
@@ -368,6 +368,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make setup` | todas | Wrapper: encadeia bootstrap + `up-build` (varia por branch) |
 | `make up` | todas | Sobe stack sem rebuild (imagens em cache) |
 | `make up-build` | todas | Rebuild imagens + sobe |
+| `make version` | **B** | Baixa as imagens prontas, publicadas pelo CI, em vez de compilar (`VERSION=abc1234` escolhe uma, `VERSION=local` volta a compilar) |
 | `make down` | todas | Para todos containers, mantém volumes |
 | `make restart` | todas | Restart sem rebuild |
 | `make status` | todas | Health + restart count de todos containers |

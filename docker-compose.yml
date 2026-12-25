@@ -16,7 +16,7 @@ services:
       args:
         MOSQUITTO_VERSION: "2.0.23"
         LWS_VERSION: "4.3.10"
-    image: iot-mosquitto:2.0.23-goauth3.0.0
+    image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-mosquitto:2.0.23-goauth3.0.0
     container_name: iot-broker
     command: /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
     environment:

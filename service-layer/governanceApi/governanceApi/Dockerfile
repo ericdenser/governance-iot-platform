@@ -32,7 +32,7 @@ FROM eclipse-temurin:21-jre-alpine
 
 # HTTP_PROXY/HTTPS_PROXY are predefined build args: visible to RUN, not saved in the image
 # Python venv isolado pros geradores do pacote de flash: NVS (ESP32) e LittleFS (ESP8266)
-RUN apk add --no-cache python3 py3-pip py3-cryptography && \
+RUN apk upgrade --no-cache && apk add --no-cache python3 py3-pip py3-cryptography && \
     python3 -m venv --system-site-packages /opt/nvs-venv && \
     /opt/nvs-venv/bin/pip install --no-cache-dir esp-idf-nvs-partition-gen==0.3.0 littlefs-python==0.19.0
 

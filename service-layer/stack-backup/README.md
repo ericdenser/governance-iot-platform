@@ -39,7 +39,7 @@ provisionado de novo.
      restic/restic -r /repo --no-lock dump --tag stack latest /work/current/env > .env
    ```
 
-3. `./update-address` se o IP mudou, e `make up-build`.
+3. `./update-address` se o IP mudou, e `make up-build` (com `IMAGE_VERSION` no `.env`, ele baixa as imagens em vez de compilar).
 4. `make restore SNAPSHOT=<id> INFLUX=1`. A stack nova já gravou um backup dela mesma, vazio: escolha em `make backup-list`
    o último de antes.
 
