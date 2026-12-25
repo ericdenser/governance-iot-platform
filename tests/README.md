@@ -13,6 +13,9 @@ pip install paho-mqtt==2.1.0
 python3 tests/e2e/e2e.py            # lê o .env e a pasta secrets/ da raiz
 ```
 
+Os endereços são os públicos do `.env`: atrás de um proxy HTTPS ele também confere o que o proxy deve deixar fechado, o segundo
+fator dos administradores e o login do Grafana. Com o segundo fator ligado, rode `make keycloak-reset-otp USUARIO=admin` antes de repetir.
+
 Cria usuários, grupos, firmware e devices com nome `e2e-*` e não apaga: use numa stack descartável.
 
 ## Senhas (`secrets/run.sh`)

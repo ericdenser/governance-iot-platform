@@ -46,7 +46,7 @@ docker run -d --name sbt-minio --network $NET -e MINIO_ROOT_USER=admin -e MINIO_
 docker run -d --name sbt-influx --network $NET -e DOCKER_INFLUXDB_INIT_MODE=setup -e DOCKER_INFLUXDB_INIT_USERNAME=admin -e DOCKER_INFLUXDB_INIT_PASSWORD=password1 \
   -e DOCKER_INFLUXDB_INIT_ORG=o -e DOCKER_INFLUXDB_INIT_BUCKET=tb -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$TOKEN influxdb:2.10-alpine >/dev/null
 mkdir -p "$DIR/repo" "$DIR/stack" "$DIR/secrets"; echo "SETTING=one" > "$DIR/stack/.env"
-secret POSTGRES_PASSWORD pw; secret INFLUX_TOKEN $TOKEN; secret BACKUP_HTTPS_PROXY ""
+secret POSTGRES_PASSWORD pw; secret INFLUX_TOKEN $TOKEN; secret OUTBOUND_PROXY ""
 secret MINIO_ACCESS_KEY admin; secret MINIO_SECRET_KEY password1; secret BACKUP_REMOTE_ACCESS_KEY admin; secret BACKUP_REMOTE_SECRET_KEY password1
 start right-password
 for _ in $(seq 60); do

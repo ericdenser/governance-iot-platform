@@ -11,7 +11,7 @@ EVERY_S="${BACKUP_INTERVAL_S:-3600}"
 KEEP=(--keep-hourly 24 --keep-daily 7 --keep-weekly 4 --keep-monthly 6)
 
 for secret in BACKUP_PASSWORD POSTGRES_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY INFLUX_TOKEN \
-  BACKUP_REMOTE_ACCESS_KEY BACKUP_REMOTE_SECRET_KEY BACKUP_HTTPS_PROXY; do
+  BACKUP_REMOTE_ACCESS_KEY BACKUP_REMOTE_SECRET_KEY OUTBOUND_PROXY; do
   printf -v "$secret" %s "$(cat "/secrets/$secret")"
 done
 export PGHOST PGUSER PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=10
@@ -79,7 +79,7 @@ backup_influx() {
 
 # Everything that goes out to the remote: only these commands use the proxy. restic alone insists for 15 min
 # on a remote that is down; what a stopped copy already sent is not sent again
-remote() { local limit=$1; shift; timeout "$limit" env ${BACKUP_HTTPS_PROXY:+HTTPS_PROXY="$BACKUP_HTTPS_PROXY"} \
+remote() { local limit=$1; shift; timeout "$limit" env ${OUTBOUND_PROXY:+HTTPS_PROXY="$OUTBOUND_PROXY"} \
   AWS_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" AWS_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
   RESTIC_FROM_PASSWORD="$RESTIC_PASSWORD" restic -r "$BACKUP_REMOTE_REPOSITORY" "$@"; }
 

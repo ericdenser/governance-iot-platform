@@ -5,9 +5,14 @@
 #   pip install paho-mqtt==2.1.0
 #   python3 tests/e2e/e2e.py [--env .env] [--zap-session FILE]
 #
+# Uses the public addresses of the .env, so it also runs behind an HTTPS proxy on a sub-path
+# (SSL_CERT_FILE for a private certificate).
 # Creates users, groups and a device with an "e2e-" name: run it on a disposable stack (the CI one).
 
 import argparse
+import base64
+import hashlib
+import hmac
 import html
 import http.cookiejar
 import json
@@ -79,11 +84,18 @@ def send(opener, method, url, body=None, form=None, headers=None, timeout=20, ra
 PLAIN = urllib.request.build_opener(NoRedirect)
 
 
+def one_time_code(secret):
+    digest = hmac.new(secret.encode(), struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[at:at + 4])[0] & 0x7FFFFFFF) % 1000000:06d}"
+
+
 class Browser:
     """One person logged in through the SPA, the way a browser does it (session cookie, CSRF token)."""
 
     def __init__(self, front, bff):
         self.front, self.bff = front, bff
+        self.second_factor = None
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
@@ -92,12 +104,31 @@ class Browser:
 
     def login(self, user, password):
         _, page, _ = send(self.opener, "GET", self.front + "/oauth2/authorization/keycloak")
-        action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', str(page))
-        if not action:
+        page = self.submit(page, "kc-form-login", username=user, password=password)
+        if page is None:
             return False
-        send(self.opener, "POST", html.unescape(action.group(1)), form={"username": user, "password": password})
+        secret = re.search(r'id="totpSecret"[^>]*value="([^"]+)"', page)
+        if secret:
+            self.second_factor = html.unescape(secret.group(1))
+            self.submit(page, "kc-totp-settings-form", totp=one_time_code(self.second_factor),
+                        totpSecret=self.second_factor, userLabel="e2e")
+        self.last = page
         _, me, _ = self.api("GET", "/me")
         return isinstance(me, dict) and me.get("authenticated") is True and me.get("username") == user
+
+    def answer_code(self, secret):
+        if self.submit(self.last, "kc-otp-login-form", otp=one_time_code(secret)) is None:
+            return False
+        _, me, _ = self.api("GET", "/me")
+        return isinstance(me, dict) and me.get("authenticated") is True
+
+    def submit(self, page, form_id, **fields):
+        """Sends a Keycloak form of the page; what comes back, or None without that form."""
+        form = next((f for f in re.findall(r"<form[^>]*>", str(page)) if f'id="{form_id}"' in f), None)
+        if not form:
+            return None
+        action = html.unescape(re.search(r'action="([^"]+)"', form).group(1))
+        return str(send(self.opener, "POST", action, form=fields)[1])
 
     def api(self, method, path, body=None, base=None, raw=None, content_type=None):
         headers = {"X-Requested-With": "XMLHttpRequest"}
@@ -169,11 +200,17 @@ class Device:
             result.append(not reason.is_failure)
             done.set()
 
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id or self.client_id)
+        broker = self.cfg.mqtt
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id or self.client_id,
+                        transport="websockets" if broker.scheme in ("ws", "wss") else "tcp")
+        if broker.scheme in ("ws", "wss"):
+            c.ws_set_options(path=broker.path or "/")
+        if broker.scheme in ("wss", "mqtts"):
+            c.tls_set()
         c.username_pw_set(jwt, "unused")
         c.on_connect = on_connect
         c.on_message = lambda client, userdata, m: self.commands.append(json.loads(m.payload))
-        c.connect(self.cfg.host, self.cfg.mqtt_port, keepalive=30)
+        c.connect(broker.hostname, broker.port or (443 if broker.scheme == "wss" else 1883), keepalive=30)
         c.loop_start()
         done.wait(15)
         if result[:1] == [True]:
@@ -197,13 +234,18 @@ class Cfg:
                 if sep and not k.startswith("#"):
                     env[k] = v
         self.host = env["HOST_IP"]
-        self.front = f"http://{self.host}:{env.get('SPA_HOST_PORT', '5173')}"
-        self.bff = f"http://{self.host}:{env.get('BFF_HOST_PORT', '8083')}"
-        self.keycloak = f"http://{self.host}:{env.get('KEYCLOAK_HOST_PORT', '8080')}"
-        self.mqtt_port = int(env.get("MQTT_TCP_HOST_PORT", "1883"))
+        # The addresses people and devices use
+        front, bff, self.keycloak, device_api, broker, self.grafana = (
+            env.get(k, "").replace("${HOST_IP}", self.host).rstrip("/")
+            for k in ("FRONTEND_URL", "BFF_PUBLIC_URL", "DEVICE_KEYCLOAK_URL", "DEVICE_API_URL", "DEVICE_MQTT_URI", "GRAFANA_PUBLIC_URL"))
+        self.front, self.bff, self.device_api, self.mqtt = front, bff, device_api, urllib.parse.urlsplit(broker)
+        self.session_cookie = env.get("APP_SESSION_COOKIE_NAME") or "SESSION"
+        self.second_factor = env.get("ADMIN_SECOND_FACTOR") == "true"
         folder = env.get("SECRETS_DIR") or os.path.join(os.path.dirname(os.path.abspath(path)), "secrets")
         with open(os.path.join(folder, "IOT_ADMIN_PASSWORD")) as f:
             self.admin_password = f.read()
+        with open(os.path.join(folder, "GRAFANA_ADMIN_PASSWORD")) as f:
+            self.grafana_password = f.read()
 
 
 def surface(cfg):
@@ -213,13 +255,41 @@ def surface(cfg):
     check("frame-ancestors 'none'" in headers.get("Content-Security-Policy", ""), "the SPA sends its CSP")
     code, _, _ = send(PLAIN, "GET", cfg.front + "/api/devices", headers={"X-Requested-With": "XMLHttpRequest"})
     check(code == 401, "the API asks for a login", code)
-    code, _, _ = send(PLAIN, "GET", cfg.front + "/provisioning/activate")
+    code, _, _ = send(PLAIN, "GET", cfg.device_api + "/provisioning/activate")
     check(code == 403, "device activation only takes POST", code)
+    # Behind a proxy the login is public but the administration of Keycloak is not, however the address is written
+    if cfg.keycloak.startswith("https"):
+        for path in ("/admin/", "/admin/master/console/", "/%61dmin/master/console/", "/realms/master", "/realms/%6Daster",
+                     "/realms/master;x/protocol/openid-connect/certs", "/realms;x/master", "//realms//master",
+                     "/realms/IOT-REALM/..;/master", "/realms/IOT-REALM/..%2fmaster", "/realms/IOT-REALM/protocol/..;/..;/master",
+                     "/realms/IOT-REALM/protocol/%2e%2e;/%2e%2e/master", "/realms/IOT-REALM/clients-registrations/default",
+                     "/realms/IOT-REALM/account", "/health", "/metrics", "/"):
+            code, body, _ = send(PLAIN, "GET", cfg.keycloak + path)
+            check(code in (400, 404), f"Keycloak {path} is closed", (code, body))
     try:
         send(PLAIN, "GET", f"http://{cfg.host}:8082/livez", timeout=3)
         check(False, "the govApi is not published to the network")
     except OSError:
         check(True, "the govApi is not published to the network")
+
+
+def grafana(cfg, admin, user):
+    print("Grafana, open to the internet only for administrators")
+    code, _, _ = send(PLAIN, "GET", cfg.grafana + "/api/search")
+    check(code == 401, "asks for a login", code)
+    code, body, _ = send(PLAIN, "GET", cfg.grafana + "/metrics")
+    check(code != 200 and "# HELP" not in str(body), "its own numbers are closed", code)
+    basic = {"Authorization": "Basic " + base64.b64encode(f"conta-local:{cfg.grafana_password}".encode()).decode()}
+    code, _, _ = send(PLAIN, "GET", cfg.grafana + "/api/user", headers=basic)
+    check(code == 401, "the local password opens nothing", code)
+    code, body, _ = send(PLAIN, "GET", cfg.grafana + "/api/frontend/settings")
+    check(not re.search(r'"version": "\d', json.dumps(body)), "nobody sees its version without a login", code)
+    send(admin.opener, "GET", cfg.grafana + "/login/generic_oauth")
+    _, me, _ = send(admin.opener, "GET", cfg.grafana + "/api/user/orgs")
+    check(isinstance(me, list) and me[0]["role"] == "Admin", "an administrator enters with the session of the platform", me)
+    send(user.opener, "GET", cfg.grafana + "/login/generic_oauth")
+    code, body, _ = send(user.opener, "GET", cfg.grafana + "/api/user")
+    check(code == 401, "a farm user does not", (code, body))
 
 
 def person(cfg, admin, name, group_id, role):
@@ -271,10 +341,10 @@ def provision(cfg, admin, group_id, name):
     device_id = next(d["deviceId"] for d in data(body) if d["name"] == name)
     mac = "02:" + ":".join(f"{b:02X}" for b in secrets.token_bytes(5))
     activation = {"deviceId": device_id, "macAddress": mac, "provisioningToken": token, "hardwareModel": "e2e"}
-    code, body, _ = send(PLAIN, "POST", cfg.front + "/provisioning/activate", activation)
+    code, body, _ = send(PLAIN, "POST", cfg.device_api + "/provisioning/activate", activation)
     need(code == 200, "the device activates through the public route", (code, body))
     cred = data(body)
-    code, _, _ = send(PLAIN, "POST", cfg.front + "/provisioning/activate", activation)
+    code, _, _ = send(PLAIN, "POST", cfg.device_api + "/provisioning/activate", activation)
     check(code >= 400, "the activation token works only once", code)
     return Device(cfg, device_id, cred["clientId"], cred["clientSecret"], mac)
 
@@ -304,9 +374,21 @@ def main():
     print("people and farms")
     admin = Browser(cfg.front, cfg.bff)
     need(admin.login("admin", cfg.admin_password), "admin logs in through Keycloak")
+    if cfg.second_factor:
+        check(admin.second_factor is not None, "the first login of an administrator registers a second factor")
+        again = Browser(cfg.front, cfg.bff)
+        check(not again.login("admin", cfg.admin_password), "after that the password alone does not enter")
+        # A code works only once: this one is from the next half minute
+        time.sleep(31 - time.time() % 30)
+        check(again.answer_code(admin.second_factor), "the password and the code do")
     farm1, farm2 = group(admin, f"e2e-farm1-{RUN}"), group(admin, f"e2e-farm2-{RUN}")
     ana = person(cfg, admin, f"e2e-ana-{RUN}", farm1, "MEMBER")
     bob = person(cfg, admin, f"e2e-bob-{RUN}", farm2, "OWNER")
+
+    if cfg.second_factor:
+        check(ana.second_factor is None, "a farm user is not asked for one")
+    if cfg.grafana:
+        grafana(cfg, admin, ana)
 
     print("a device's life")
     provisioning_firmware(admin)
@@ -371,7 +453,9 @@ def main():
 
     print("people who are not admin")
     intruder = {"username": f"e2e-x-{RUN}", "email": "x@example.com"}
-    for base, path in ((None, "/users"), (cfg.bff, "/users"), (cfg.bff, "/%75sers")):
+    # Behind a proxy the BFF has no address of its own
+    direct = [(cfg.bff, "/users"), (cfg.bff, "/%75sers")] if cfg.bff != cfg.front else [(None, "/%75sers")]
+    for base, path in [(None, "/users"), *direct]:
         code, _, _ = bob.api("POST", path, intruder, base=base)
         check(code == 403, f"cannot create users ({'BFF' if base else 'SPA'} {path})", code)
     code, _, _ = bob.api("GET", "/data-clients")
@@ -413,7 +497,7 @@ def main():
 
     if args.zap_session:
         with open(args.zap_session, "w") as f:
-            f.write(f"ZAP_FRONT={cfg.front}\nZAP_SESSION={ana.cookie('SESSION')}\n"
+            f.write(f"ZAP_FRONT={cfg.front}\nZAP_SESSION={ana.cookie(cfg.session_cookie)}\n"
                     f"ZAP_DEVICE={dev.id}\nZAP_GROUP={farm1}\n")
         os.chmod(args.zap_session, 0o644)
 

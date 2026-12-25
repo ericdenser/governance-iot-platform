@@ -38,7 +38,7 @@ MINIO_ROOT_PASSWORD='simples'
 GOVAPI_CLIENT_SECRET=changeme
 IOT_ADMIN_PASSWORD=senha com $cifrao e #
 KEYCLOAK_ADMIN_PASSWORD=velha-do-master
-ALERT_HTTPS_PROXY=http://u:p@proxy:8080
+OUTBOUND_PROXY=http://u:p@proxy:8080
 INFLUX_READ_TOKEN=
 MQTT_JWT_REFRESH_MARGIN_S=90
 OLD
@@ -48,7 +48,7 @@ ok "senha do banco é a mesma" "$($S get POSTGRES_PASSWORD)" velha-do-banco
 ok "aspas saem, o resto fica" "$($S get INFLUX_TOKEN)" 'com=igual&aspas=='
 ok "aspas simples" "$($S get MINIO_ROOT_PASSWORD)" simples
 ok "espaço, cifrão e cerquilha" "$($S get IOT_ADMIN_PASSWORD)" 'senha com $cifrao e #'
-ok "proxy com senha" "$($S get ALERT_HTTPS_PROXY)" http://u:p@proxy:8080
+ok "proxy com senha" "$($S get OUTBOUND_PROXY)" http://u:p@proxy:8080
 ok "changeme vira senha de verdade" "$($S get GOVAPI_CLIENT_SECRET | wc -c)" 48
 ok "no .env fica só o que não é segredo" "$(xargs < "$ENV_FILE")" "HOST_IP=10.0.0.5 POSTGRES_USER=admin MQTT_JWT_REFRESH_MARGIN_S=90"
 ok "e a stack pode subir" "$($S check && echo sim)" sim

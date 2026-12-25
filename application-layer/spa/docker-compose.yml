@@ -33,7 +33,7 @@ services:
       SPA_BASE_PATH: ${SPA_BASE_PATH:-/}
       CARTO_API_KEY: ${CARTO_API_KEY:-}
     ports:
-      - "${SPA_HOST_BIND:-0.0.0.0}:${SPA_HOST_PORT:-5173}:80"
+      - "${SPA_HOST_BIND:-${PUBLIC_HOST_BIND:-0.0.0.0}}:${SPA_HOST_PORT:-5173}:80"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 10s

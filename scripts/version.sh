@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 
 REPO="${IMAGE_REPO:-ghcr.io/ericdenser/governance-iot-platform}"
 version="${1:-}"
+# Docker pulls with the proxy of its own service; the question below leaves from this command
+HTTPS_PROXY="${HTTPS_PROXY:-$(scripts/secrets.sh get OUTBOUND_PROXY)}"
+[ -z "$HTTPS_PROXY" ] || export HTTPS_PROXY
 
 forget() {
   sed -i '/^IMAGE_REPO=/d; /^IMAGE_VERSION=/d' .env

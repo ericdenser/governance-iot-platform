@@ -17,7 +17,8 @@ x-common: &common
 secrets:
   GRAFANA_ADMIN_PASSWORD: {file: "${SECRETS_DIR:-../secrets}/GRAFANA_ADMIN_PASSWORD"}
   ALERT_TELEGRAM_BOT_TOKEN: {file: "${SECRETS_DIR:-../secrets}/ALERT_TELEGRAM_BOT_TOKEN"}
-  ALERT_HTTPS_PROXY: {file: "${SECRETS_DIR:-../secrets}/ALERT_HTTPS_PROXY"}
+  GRAFANA_CLIENT_SECRET: {file: "${SECRETS_DIR:-../secrets}/GRAFANA_CLIENT_SECRET"}
+  OUTBOUND_PROXY: {file: "${SECRETS_DIR:-../secrets}/OUTBOUND_PROXY"}
 
 services:
   # Filtered door to the Docker API: the socket itself is equivalent to root on the machine
@@ -173,20 +174,17 @@ services:
     <<: *common
     image: grafana/grafana:13.4.1
     container_name: iot-monitoring-grafana
-    # The two that Grafana only takes as variables. It does not start with an empty token
-    entrypoint:
-      - sh
-      - -c
-      - >-
-        token=$$(cat /run/secrets/ALERT_TELEGRAM_BOT_TOKEN);
-        export ALERT_TELEGRAM_BOT_TOKEN="$${token:-nao-configurado}" HTTPS_PROXY="$$(cat /run/secrets/ALERT_HTTPS_PROXY)";
-        exec /run.sh
-    secrets: [GRAFANA_ADMIN_PASSWORD, ALERT_TELEGRAM_BOT_TOKEN, ALERT_HTTPS_PROXY]
+    entrypoint: ["/etc/grafana/entrypoint.sh"]
+    secrets: [GRAFANA_ADMIN_PASSWORD, ALERT_TELEGRAM_BOT_TOKEN, GRAFANA_CLIENT_SECRET, OUTBOUND_PROXY]
     # Only this machine by default; from another one, an SSH tunnel
     ports:
       - "${GRAFANA_HOST_BIND:-127.0.0.1}:${GRAFANA_HOST_PORT:-3300}:3000"
     environment:
-      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/GRAFANA_ADMIN_PASSWORD
+      # Empty = local password, on this machine only. With an address, login by Keycloak (entrypoint.sh)
+      GRAFANA_PUBLIC_URL: ${GRAFANA_PUBLIC_URL:-}
+      GRAFANA_LOGIN: ${GRAFANA_LOGIN:-}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
+      KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_USERS_DEFAULT_LANGUAGE: pt-BR
       GF_USERS_DEFAULT_THEME: dark
@@ -201,6 +199,7 @@ services:
       ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-0}
       ALERT_RECEIVER: aviso${ALERT_TELEGRAM_CHAT_ID:+-telegram}
     volumes:
+      - ./grafana/entrypoint.sh:/etc/grafana/entrypoint.sh:ro
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
@@ -224,6 +223,7 @@ services:
           pids: 256
     networks:
       - monitoring
+      - app-net
 
 networks:
   monitoring:

@@ -100,6 +100,9 @@ keycloak-admin-password:  ## Troca as senhas dos dois admins (master e admin da 
 keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de senha, eventos, admin-cli sem senha; idempotente)
 	@bash scripts/keycloak-hardening.sh
 
+keycloak-reset-otp:  ## Celular perdido: o usuario cadastra outro segundo fator no proximo login. Uso: make keycloak-reset-otp USUARIO=admin
+	@bash scripts/keycloak-reset-otp.sh "$(USUARIO)"
+
 keycloak-device-roles:  ## Tira a role padrao do realm (ROLE_USER) dos clients de device ja existentes (idempotente)
 	@bash scripts/keycloak-device-roles.sh
 
@@ -261,8 +264,14 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 
 monitoring-up: init-secrets net  ## Sobe as telas de logs e numeros e os alertas (Grafana). A plataforma funciona igual sem elas
 	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) up -d --wait --wait-timeout 180
-	@port=$$(grep -E '^GRAFANA_HOST_PORT=' $(ENV_FILE) | tail -1 | cut -d= -f2-); \
-	printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}  usuario $(CYAN)admin$(RESET), senha: $(CYAN)scripts/secrets.sh get GRAFANA_ADMIN_PASSWORD$(RESET)\n"
+	@value() { grep -E "^$$1=" $(ENV_FILE) | tail -1 | cut -d= -f2-; }; \
+	url=$$(value GRAFANA_PUBLIC_URL); port=$$(value GRAFANA_HOST_PORT); \
+	user=admin; path=; [ -z "$$url" ] || { user=conta-local; path=/$$(echo "$$url" | cut -d/ -f4-)/; }; \
+	if [ -n "$$url" ] && [ "$$(value GRAFANA_LOGIN)" != senha ]; then \
+		printf "$(GREEN)OK$(RESET) $$url/  login de administrador da plataforma (Keycloak)\n"; \
+	else \
+		printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}$$path  usuario $(CYAN)$$user$(RESET), senha: $(CYAN)scripts/secrets.sh get GRAFANA_ADMIN_PASSWORD$(RESET)\n"; \
+	fi
 
 alerts-telegram:  ## Liga os alertas a um bot do Telegram (pede o token, acha o chat, manda um teste)
 	@$(REPO_ROOT)/scripts/alerts-telegram.sh $(ENV_FILE)

@@ -48,7 +48,7 @@ services:
     ports:
       # INTERNAL_* = only for local debugging (127.0.0.1 on a shared VM);
       # PUBLIC_* = what the host reverse proxy (nginx) forwards to
-      - "${MQTT_TCP_HOST_BIND:-${INTERNAL_HOST_BIND:-0.0.0.0}}:${MQTT_TCP_HOST_PORT:-1883}:1883"
+      - "${MQTT_TCP_HOST_BIND:-${INTERNAL_HOST_BIND:-${PUBLIC_HOST_BIND:-0.0.0.0}}}:${MQTT_TCP_HOST_PORT:-1883}:1883"
       - "${PUBLIC_HOST_BIND:-0.0.0.0}:${MQTT_WS_HOST_PORT:-8884}:8884"
     volumes:
       # Read-only: the broker only reads it, and nothing may change files of the repository
@@ -232,6 +232,8 @@ services:
       # Behind a reverse proxy on a sub-path: KEYCLOAK_PUBLIC_URL=https://host/path/auth
       # and KEYCLOAK_RELATIVE_PATH=/path/auth.
       KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://${HOST_IP}:8080}
+      # Address of the admin console when it is not the public one (SSH tunnel)
+      KC_HOSTNAME_ADMIN: ${KEYCLOAK_CONSOLE_URL:-}
       KC_HTTP_RELATIVE_PATH: ${KEYCLOAK_RELATIVE_PATH:-/}
       KC_PROXY_HEADERS: xforwarded
       KC_HOSTNAME_STRICT: "false"

@@ -15,7 +15,7 @@ save() {
   printf '%s\n' "$new" > "$ENV_FILE"
 }
 
-proxy=$("$SECRETS" get ALERT_HTTPS_PROXY)
+proxy=$("$SECRETS" get OUTBOUND_PROXY)
 [ -z "$proxy" ] || export https_proxy="$proxy"
 
 # The address holds the token, so curl reads it from its input

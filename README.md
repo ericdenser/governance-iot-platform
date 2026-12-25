@@ -343,6 +343,8 @@ printf %s 'valor' | scripts/secrets.sh set BACKUP_REMOTE_SECRET_KEY  # gravar um
 
 O Docker não percebe que um arquivo mudou: depois de gravar, recrie o serviço que usa a senha (`docker rm -f <container>` e `make up`). Trocar o arquivo não troca a senha dentro de um banco que já existe.
 
+**Aberto na internet:** o bloco "Atrás de um proxy HTTPS" do `.env.example` tem as variáveis. Com `ADMIN_SECOND_FACTOR=true` e `make keycloak-hardening`, administradores passam a usar senha e código do celular: o primeiro login de cada um mostra o QR code, então cadastre o seu logo depois de ligar. Celular perdido: `make keycloak-reset-otp USUARIO=admin`.
+
 Bootloader e tabela de partições do ESP32 vão pela tela Hardware da SPA, um par por perfil. Sem eles, gerar o pacote de instalação responde "Envie o arquivo na tela de Hardware".
 
 

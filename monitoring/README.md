@@ -11,6 +11,15 @@ make alerts-telegram    # liga os alertas a um bot do Telegram
 
 A porta só abre nesta máquina. De outra: `ssh -L 3300:127.0.0.1:3300 usuario@maquina` e abra `http://localhost:3300`.
 
+**Aberto na internet:** com `GRAFANA_PUBLIC_URL` no `.env` (e `make keycloak-hardening` antes do `make monitoring-up`), entra quem é
+administrador da plataforma, com o login do Keycloak. A senha local deixa de valer, `/metrics` fecha e a versão some. O endereço
+precisa ser HTTPS, e o proxy na frente repassa para a porta do Grafana mantendo o caminho. Com o Keycloak fora do ar, os alertas do
+Telegram continuam; para olhar as telas, `GRAFANA_LOGIN=senha` no `.env`, `make monitoring-up` e o túnel acima, com o usuário `conta-local` e o caminho do endereço
+público (`http://localhost:3300/governance/grafana/`).
+
+Se este Grafana já foi usado com a senha local, a conta `admin` dele impede a entrada do `admin` do Keycloak: antes de ligar o
+endereço público, apague o volume `governance-monitoring_grafana_data`. Telas e alertas vêm do repositório; só os silêncios se perdem.
+
 ## As telas
 
 | Tela | Para quê |
@@ -52,7 +61,7 @@ São oito, de propósito: alerta demais deixa de ser lido.
 
 Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enquanto durar, e outra avisa quando resolve.
 
-**Ligar ao Telegram** (gratuito): `make alerts-telegram`. O comando pede o token que o @BotFather dá, espera você escrever para o bot (ou para o grupo onde ele está), pergunta se é aquele chat e manda um teste. Sem isso os alertas aparecem só na tela **Plataforma**. Máquina que só sai por proxy: grave o endereço dele em `secrets/ALERT_HTTPS_PROXY`.
+**Ligar ao Telegram** (gratuito): `make alerts-telegram`. O comando pede o token que o @BotFather dá, espera você escrever para o bot (ou para o grupo onde ele está), pergunta se é aquele chat e manda um teste. Sem isso os alertas aparecem só na tela **Plataforma**. Máquina que só sai por proxy: grave o endereço dele em `secrets/OUTBOUND_PROXY`.
 
 `make down` também dispara "Serviço parado": para parar tudo de propósito, rode `make monitoring-down` antes.
 

@@ -36,6 +36,7 @@ def other_ip(url):
     m = re.match(r"[a-z]+://((?:\d{1,3}\.){3}\d{1,3})(?=[:/]|$)", url)
     return bool(m) and not m.group(1).startswith("127.")
 def merged(now, wanted):
+    wanted = list(dict.fromkeys(wanted))
     return wanted + [u for u in now if u not in wanted and not other_ip(u)]
 client["rootUrl"] = client["adminUrl"] = bff
 client["baseUrl"] = spa
