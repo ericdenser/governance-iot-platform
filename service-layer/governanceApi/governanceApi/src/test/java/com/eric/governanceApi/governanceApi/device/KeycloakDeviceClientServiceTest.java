@@ -50,6 +50,7 @@ class KeycloakDeviceClientServiceTest {
 
     private void expectClientAndSecret() {
         server.expect(requestTo(ADMIN + "/clients")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"fullScopeAllowed\":false}"))
                 .andRespond(withCreatedEntity(URI.create(ADMIN + "/clients/int-9")));
         server.expect(requestTo(ADMIN + "/clients/int-9/client-secret")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("{\"value\":\"dev-secret\"}", MediaType.APPLICATION_JSON));

@@ -57,6 +57,7 @@ class DataClientKeycloakTest {
                 .andExpect(jsonPath("$.publicClient").value(false))
                 .andExpect(jsonPath("$.standardFlowEnabled").value(false))
                 .andExpect(jsonPath("$.directAccessGrantsEnabled").value(false))
+                .andExpect(jsonPath("$.fullScopeAllowed").value(false))
                 .andRespond(withCreatedEntity(URI.create(ADMIN + "/clients/int-1")));
         server.expect(requestTo(ADMIN + "/clients/int-1/client-secret")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("{\"value\":\"s3cr3t\"}", MediaType.APPLICATION_JSON));
@@ -70,6 +71,9 @@ class DataClientKeycloakTest {
     void createMakesAConfidentialServiceClientWithOnlyTheDataReaderRole() {
         expectClientCreated();
         server.expect(requestTo(ADMIN + "/users/sub-1/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("[{\"id\":\"r1\",\"name\":\"ROLE_DATA_READER\"}]"))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(ADMIN + "/clients/int-1/scope-mappings/realm")).andExpect(method(HttpMethod.POST))
                 .andExpect(content().json("[{\"id\":\"r1\",\"name\":\"ROLE_DATA_READER\"}]"))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
         // the default role name comes from the realm, not from a constant

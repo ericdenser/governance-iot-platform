@@ -46,4 +46,29 @@ if [ -n "$SCOPE_ID" ]; then
         echo "OK $REALM/$c com escopo kc-admin-api (Admin API)"
     done
 fi
+# Each client's token carries only the roles it uses. "Full scope allowed" is deprecated and logs a warning per token.
+# The roles go in first, so no token is ever issued without them.
+client_id() { kcadm get clients -r "$REALM" -q clientId="$1" --fields id --format csv --noquotes; }
+# allow <client> <owner client of the roles, or "realm"> <role>...
+allow() {
+    local client=$1 owner=$2 path source body; shift 2
+    if [ "$owner" = realm ]; then
+        source="roles"; path="scope-mappings/realm"
+    else
+        source="clients/$(client_id "$owner")/roles"; path="scope-mappings/clients/$(client_id "$owner")"
+    fi
+    body=$(kcadm get "$source" -r "$REALM" --fields id,name | python3 -I -c '
+import sys, json
+print(json.dumps([r for r in json.load(sys.stdin) if r["name"] in sys.argv[1:]]))' "$@")
+    docker exec -i "$KC_CONTAINER" /opt/keycloak/bin/kcadm.sh create "clients/$(client_id "$client")/$path" -r "$REALM" -f - <<<"$body" >/dev/null
+}
+GOV="${GOVAPI_CLIENT_ID:-gov-api}"; BFF="${BFF_CLIENT_ID:-iot-bff}"
+allow "$BFF" realm ROLE_USER
+allow "$BFF" realm-management manage-users view-users query-users
+allow "$GOV" realm-management manage-clients manage-users view-realm
+allow "$GOV" agent-mqtt GOV_API
+for c in "$BFF" "$GOV" agent-mqtt; do
+    kcadm update "clients/$(client_id "$c")" -r "$REALM" -s fullScopeAllowed=false
+done
+echo "OK $BFF, $GOV e agent-mqtt com token so com os papeis que usam"
 echo "Senhas atuais fora da politica continuam valendo ate a proxima troca."

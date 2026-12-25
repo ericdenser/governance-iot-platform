@@ -5,7 +5,6 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -47,7 +46,10 @@ public class DataClientKeycloak {
         try {
             String secret = (String) get(token, "/clients/{id}/client-secret", internalId).get("value");
             String sub = (String) get(token, "/clients/{id}/service-account-user", internalId).get("id");
-            mapRealmRole(token, HttpMethod.POST, sub, get(token, "/roles/{name}", DATA_READER_ROLE));
+            Map<?, ?> reader = get(token, "/roles/{name}", DATA_READER_ROLE);
+            postRole(token, "/users/{id}/role-mappings/realm", sub, reader);
+            // and the client may carry it in the token
+            postRole(token, "/clients/{id}/scope-mappings/realm", internalId, reader);
             roles.dropDefaultRoleOfUser(token, sub);
             log.info("Data client created in Keycloak: clientId={} internalId={}", clientId, internalId);
             return new CreatedServiceClient(clientId, internalId, sub, secret);
@@ -126,6 +128,7 @@ public class DataClientKeycloak {
                         "serviceAccountsEnabled", true,
                         "standardFlowEnabled", false,
                         "directAccessGrantsEnabled", false,
+                        "fullScopeAllowed", false,
                         "attributes", Map.of("access.token.lifespan", String.valueOf(TOKEN_LIFESPAN_S))
                     ))
                     .retrieve()
@@ -153,9 +156,9 @@ public class DataClientKeycloak {
         return body;
     }
 
-    private void mapRealmRole(String token, HttpMethod method, String userId, Map<?, ?> role) {
-        restClient.method(method)
-                .uri(adminUrl + "/users/{id}/role-mappings/realm", userId)
+    private void postRole(String token, String path, String id, Map<?, ?> role) {
+        restClient.post()
+                .uri(adminUrl + path, id)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(List.of(Map.of("id", role.get("id"), "name", role.get("name"))))

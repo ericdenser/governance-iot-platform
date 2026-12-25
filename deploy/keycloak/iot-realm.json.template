@@ -503,6 +503,12 @@
   "webAuthnPolicyPasswordlessExtraOrigins": [],
   "scopeMappings": [
     {
+      "client": "iot-bff",
+      "roles": [
+        "ROLE_USER"
+      ]
+    },
+    {
       "clientScope": "offline_access",
       "roles": [
         "offline_access"
@@ -510,6 +516,32 @@
     }
   ],
   "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "iot-bff",
+        "roles": [
+          "manage-users",
+          "view-users",
+          "query-users"
+        ]
+      },
+      {
+        "client": "gov-api",
+        "roles": [
+          "manage-clients",
+          "manage-users",
+          "view-realm"
+        ]
+      }
+    ],
+    "agent-mqtt": [
+      {
+        "client": "gov-api",
+        "roles": [
+          "GOV_API"
+        ]
+      }
+    ],
     "account": [
       {
         "client": "account-console",
@@ -709,7 +741,7 @@
         "backchannel.logout.revoke.offline.tokens": "false"
       },
       "authenticationFlowBindingOverrides": {},
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "nodeReRegistrationTimeout": -1,
       "defaultClientScopes": [
         "web-origins",
@@ -810,7 +842,7 @@
         "backchannel.logout.revoke.offline.tokens": "false"
       },
       "authenticationFlowBindingOverrides": {},
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "nodeReRegistrationTimeout": -1,
       "defaultClientScopes": [
         "web-origins",
@@ -873,7 +905,7 @@
         "backchannel.logout.revoke.offline.tokens": "false"
       },
       "authenticationFlowBindingOverrides": {},
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "nodeReRegistrationTimeout": -1,
       "defaultClientScopes": [
         "web-origins",

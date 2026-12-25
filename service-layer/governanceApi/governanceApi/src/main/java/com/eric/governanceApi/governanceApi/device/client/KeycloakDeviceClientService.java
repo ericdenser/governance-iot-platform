@@ -60,6 +60,8 @@ public class KeycloakDeviceClientService {
                         "serviceAccountsEnabled", true,
                         "standardFlowEnabled", false,
                         "directAccessGrantsEnabled", false,
+                        // the token carries no role: only the client id matters
+                        "fullScopeAllowed", false,
                         "attributes", Map.of("access.token.lifespan", String.valueOf(deviceTokenLifespanS))
                     ))
                     .retrieve()
