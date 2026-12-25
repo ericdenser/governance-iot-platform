@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <atomic>
 #include <string>
 
 #include <curl/curl.h>
@@ -339,8 +340,8 @@ static const char* p_net_fail_reason() { return "no network interface with an ad
 
 static struct mosquitto*   s_mosq = nullptr;
 static gov_mqtt_event_cb_t s_mqtt_cb = nullptr;
-static volatile bool       s_mqtt_run = false;
-static volatile bool       s_mqtt_linked = false;   // socket open, loop may run
+static std::atomic<bool>   s_mqtt_run{false};
+static std::atomic<bool>   s_mqtt_linked{false};   // socket open, loop may run
 static std::string         s_host;
 static int                 s_port = 1883;
 static bool                s_tls = false;

@@ -54,7 +54,7 @@ flowchart LR
 
 | Workflow | Reprova | Só avisa |
 |---|---|---|
-| `ci.yml` | Qualquer falha | Corridas do TSan, no resumo da execução |
+| `ci.yml` | Qualquer falha, inclusive corrida entre tasks no core do firmware (TSan) | Nada |
 | `security.yml` | Semgrep com ERROR, segredo em qualquer commit do histórico, Dockerfile com HIGH ou CRITICAL, biblioteca com CVE crítica que já tem correção | CodeQL, avisos do Semgrep e as outras bibliotecas, na aba **Security** |
 | `integration.yml` | Falha no `make setup`, no ponta a ponta, no monitoramento (telas, números, alertas) ou na volta de um backup, alerta High do ZAP | Vulnerabilidades das imagens, no resumo |
 

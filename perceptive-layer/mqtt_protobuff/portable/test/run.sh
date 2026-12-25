@@ -35,7 +35,8 @@ run_all() {
 }
 
 fail=0
-run_all "$OUT/test_units" sensor_kernel sensor_flags slot_ring identity_copy
+run_all "$OUT/test_units" sensor_kernel sensor_flags slot_ring identity_copy \
+         threads_token threads_stored_errors threads_sensors
 run_all "$OUT/test_core" badport full minimal nohttp cycle platform platform_overlap platform_dedupe \
          boot_timeout_operational boot_timeout_stuck watched locks_at_start buffer_outage \
          reading_time no_clock no_clock_age backup_fallback backup_unused backup_resolved no_backup \

@@ -13,8 +13,8 @@ namespace posix_port {
 
 static Sim                  s_sim;
 static std::recursive_mutex s_lock;      // guards s_sim
-static gov_mqtt_event_cb_t  s_mqtt_cb = nullptr;
-static bool                 s_mqtt_connected = false;
+static std::atomic<gov_mqtt_event_cb_t> s_mqtt_cb{nullptr};
+static std::atomic<bool>    s_mqtt_connected{false};
 static int                  s_msg_id = 0;
 
 Sim& sim() { return s_sim; }
@@ -240,7 +240,7 @@ static void mqtt_emit(gov_mqtt_event_id_t id, int msg_id = 0) {
     ev.id = id;
     ev.msg_id = msg_id;
     ev.connect_rc = -1;
-    if (s_mqtt_cb) s_mqtt_cb(&ev);
+    if (gov_mqtt_event_cb_t cb = s_mqtt_cb) cb(&ev);
 }
 
 // Events come from another thread, like a real client
@@ -337,7 +337,7 @@ void broker_send(const std::string& topic, const std::string& payload) {
     ev.id = GOV_MQTT_DATA;
     ev.topic = topic.data();     ev.topic_len = topic.size();
     ev.data  = payload.data();   ev.data_len  = payload.size();
-    if (s_mqtt_cb) s_mqtt_cb(&ev);
+    if (gov_mqtt_event_cb_t cb = s_mqtt_cb) cb(&ev);
 }
 
 // ── optional ────────────────────────────────────────────────────────────────
@@ -360,7 +360,7 @@ static bool p_http(const gov_http_request_t* req, gov_http_body_cb_t on_body, vo
         if (!s_sim.secret_ok) { *status_out = 401; return true; }
     }
     char body[160];
-    int n = snprintf(body, sizeof(body), "{\"access_token\":\"jwt-%d\",\"expires_in\":%d}", s_sim.http_requests, ttl);
+    int n = snprintf(body, sizeof(body), "{\"access_token\":\"jwt-%d\",\"expires_in\":%d}", (int)s_sim.http_requests, ttl);
     on_body(body, (size_t)n, ctx);
     *status_out = 200;
     return true;

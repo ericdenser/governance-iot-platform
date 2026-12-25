@@ -1390,7 +1390,7 @@ static void scenario_update_while_downloading() {
     usleep(1000000);
     broker_send("commands/dev-1/update", UPDATE_CMD);
     usleep(2000000);
-    printf("    downloads at once: %d\n", sim().ota_max_parallel);
+    printf("    downloads at once: %d\n", (int)sim().ota_max_parallel);
     CHECK(sim().ota_max_parallel == 1, "never two downloads at once");
 }
 

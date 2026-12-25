@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # thread: data races; reported but not blocking until the known ones in MqttManager are fixed
+        # thread: data races between the core tasks
         sanitizer: ["", "address,undefined", "thread"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,14 +144,13 @@ jobs:
           CJSON_DIR: ${{ github.workspace }}/.cjson
           SAN: ${{ matrix.sanitizer }}
           JOBS: "8"
-          TSAN_OPTIONS: exitcode=0
         run: |
-          setarch -R sh perceptive-layer/mqtt_protobuff/portable/test/run.sh > run.log 2>&1 || rc=$?
+          setarch -R sh perceptive-layer/mqtt_protobuff/portable/test/run.sh >> run.log 2>&1 || rc=$?
           grep -vE '^(I|W|E|D) \[' run.log | tail -400
           races=$(grep 'SUMMARY: ThreadSanitizer' run.log | sed -E 's#[^ ]*/portable/##' | sort | uniq -c | sort -rn || true)
           if [ -n "$races" ]; then
             { echo '### Data races (ThreadSanitizer)'; echo '```'; echo "$races"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning title=Data races in the core::see the job summary"
+            echo "::error title=Data races in the core::see the job summary"
           fi
           exit "${rc:-0}"
 

@@ -3,6 +3,7 @@
 #include "AppState.h"
 #include "WatchdogManager.h"
 #include "gov_rt.h"
+#include <atomic>
 #include <vector>
 #include <utility>
 #include <algorithm>
@@ -19,30 +20,32 @@
 #define LOW_MEM_MAX_FAILS       3
 
 static const char *TAG = "MqttManager";
-static bool s_started = false;
+// Shared by the main loop, the worker, the publishers and the client's event thread
+static std::atomic<bool> s_started{false};
 static MqttManager::MessageCallback s_message_callback = nullptr;
 
 static std::string s_current_jwt;
 static std::string s_device_id;
 
-static int           s_reconnect_count = 0;
-static bool          s_worker_started  = false;
+static std::atomic<int>     s_reconnect_count{0};
+static std::atomic<bool>    s_worker_started{false};
 // Deadlines read by the worker, 0 = not armed
-static volatile int64_t s_reconnect_at_us = 0;
-static volatile int64_t s_refresh_at_us   = 0;
-static int64_t          s_refresh_period_us = 0;
-static bool          s_is_connected    = false;
-static bool          s_error_reported  = false;
-static bool          s_boot_audited    = false;
-static volatile bool s_jwt_pending     = false;
-static volatile bool s_connect_failed  = false;
-static volatile bool s_audit_pending   = false;
-static volatile bool s_planned_drop    = false;   // the refresh dropped the connection itself
-static int           s_low_mem_fails   = 0;
-static gov::Sem      s_ack_sem;
-static volatile int  s_last_acked_id   = -1;
+static std::atomic<int64_t> s_reconnect_at_us{0};
+static std::atomic<int64_t> s_refresh_at_us{0};
+static std::atomic<int64_t> s_refresh_period_us{0};
+static std::atomic<bool>    s_is_connected{false};
+static std::atomic<bool>    s_error_reported{false};
+static std::atomic<bool>    s_boot_audited{false};
+static std::atomic<bool>    s_jwt_pending{false};
+static std::atomic<bool>    s_connect_failed{false};
+static std::atomic<bool>    s_audit_pending{false};
+static std::atomic<bool>    s_planned_drop{false};   // the refresh dropped the connection itself
+static std::atomic<int>     s_low_mem_fails{0};
+static gov::Sem             s_ack_sem;
+static std::atomic<int>     s_last_acked_id{-1};
 
 static std::vector<std::pair<std::string, int>> s_subscriptions;
+static gov::Mutex           s_subscriptions_mutex;   // never held while calling the client, which has its own lock
 
 static gov_mqtt_config_t make_config() {
     gov_mqtt_config_t cfg = {};
@@ -55,7 +58,12 @@ static gov_mqtt_config_t make_config() {
 }
 
 static void resubscribe_all() {
-    for (const auto& [topic, qos] : s_subscriptions) {
+    std::vector<std::pair<std::string, int>> topics;
+    {
+        gov::Lock l(s_subscriptions_mutex);
+        topics = s_subscriptions;
+    }
+    for (const auto& [topic, qos] : topics) {
         int msg_id = gov::port().mqtt_subscribe(topic.c_str(), qos);
         if (msg_id >= 0) {
             GLOGI(TAG, "Re-inscrito no tópico: %s (msg_id=%d)", topic.c_str(), msg_id);
@@ -84,9 +92,8 @@ static void do_refresh() {
 // Runs on the worker RECONNECT_DELAY_MS after a disconnect
 static void do_reconnect() {
     if (!s_started) return;
-    s_reconnect_count++;
-    GLOGW(TAG, "[%d/%d] Tentando reconectar ao broker MQTT...",
-             s_reconnect_count, MAX_RECONNECT_ATTEMPTS);
+    int attempt = ++s_reconnect_count;
+    GLOGW(TAG, "[%d/%d] Tentando reconectar ao broker MQTT...", attempt, MAX_RECONNECT_ATTEMPTS);
 
     s_current_jwt = AuthManager::getJwt();
     if (s_current_jwt.empty()) {
@@ -96,7 +103,7 @@ static void do_reconnect() {
             size_t largest = gov::port().largest_free_block();
             if (largest < LOW_MEM_BLOCK_BYTES && ++s_low_mem_fails >= LOW_MEM_MAX_FAILS) {
                 GLOGE(TAG, "Sem memoria para TLS apos %d tentativas (maior bloco %u). Reiniciando.",
-                      s_low_mem_fails, (unsigned)largest);
+                      s_low_mem_fails.load(), (unsigned)largest);
                 gov::port().restart();
             }
         }
@@ -106,6 +113,12 @@ static void do_reconnect() {
 
     gov_mqtt_config_t cfg = make_config();
     gov::port().mqtt_reconnect(&cfg);
+}
+
+// Takes a deadline that has passed; one set again meanwhile by another thread stays
+static bool take_due(std::atomic<int64_t>& at_us, int64_t now, int64_t next = 0) {
+    int64_t at = at_us;
+    return at != 0 && now >= at && at_us.compare_exchange_strong(at, next);
 }
 
 static void mqtt_worker_task(void*) {
@@ -119,22 +132,15 @@ static void mqtt_worker_task(void*) {
             continue;
         }
         int64_t now = gov::now_us();
-        if (s_refresh_at_us != 0 && now >= s_refresh_at_us) {
-            s_refresh_at_us = now + s_refresh_period_us;
-            do_refresh();
-        }
-        if (s_reconnect_at_us != 0 && now >= s_reconnect_at_us) {
-            s_reconnect_at_us = 0;
-            do_reconnect();
-        }
+        if (take_due(s_refresh_at_us, now, now + s_refresh_period_us)) do_refresh();
+        if (take_due(s_reconnect_at_us, now)) do_reconnect();
     }
 }
 
 // Agenda próxima tentativa ou seta erro se esgotou as tentativas
 static void schedule_reconnect() {
     if (s_reconnect_count >= MAX_RECONNECT_ATTEMPTS) {
-        if (!s_error_reported) {
-            s_error_reported = true;
+        if (!s_error_reported.exchange(true)) {
             GLOGE(TAG, "Broker inacessível após %d tentativas. Setando erro.", MAX_RECONNECT_ATTEMPTS);
             AppState::setError(
                 ErrorCode::MQTT_DISCONNECTED,
@@ -149,7 +155,7 @@ static void schedule_reconnect() {
     int delay_ms = RECONNECT_DELAY_MS + (int)(mix % RECONNECT_JITTER_MS);
     s_reconnect_at_us = gov::now_us() + (int64_t)delay_ms * 1000;
     GLOGW(TAG, "Reconexão agendada em %d ms (tentativa %d/%d).",
-             delay_ms, s_reconnect_count + 1, MAX_RECONNECT_ATTEMPTS);
+             delay_ms, s_reconnect_count.load() + 1, MAX_RECONNECT_ATTEMPTS);
 }
 
 static void mqtt_event_handler(const gov_mqtt_event_t* event) {
@@ -167,8 +173,7 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
             // primeira conexao do boot sempre passa pelo BOOT_AUDIT (subscribe + validacao do fw),
             // mesmo que o broker tenha caido antes e o estado ja esteja em ERROR
             // the main loop runs it: a transition from here could be overwritten by the state it is in
-            if (!s_boot_audited) {
-                s_boot_audited  = true;
+            if (!s_boot_audited.exchange(true)) {
                 s_audit_pending = true;
             } else {
                 resubscribe_all();
@@ -180,8 +185,7 @@ static void mqtt_event_handler(const gov_mqtt_event_t* event) {
         case GOV_MQTT_DISCONNECTED:
             GLOGW(TAG, "Desconectado do Broker MQTT.");
             s_is_connected   = false;
-            if (s_planned_drop) {
-                s_planned_drop    = false;
+            if (s_planned_drop.exchange(false)) {
                 s_reconnect_at_us = gov::now_us();
                 break;
             }
@@ -327,13 +331,16 @@ void MqttManager::subscribe(const std::string& topic, int qos) {
         return;
     }
 
-    for (const auto& [t, q] : s_subscriptions) {
-        if (t == topic) {
-            GLOGW(TAG, "Tópico já registrado: %s", topic.c_str());
-            return;
-        }
+    bool known = false;
+    {
+        gov::Lock l(s_subscriptions_mutex);
+        for (const auto& [t, q] : s_subscriptions) known = known || t == topic;
+        if (!known) s_subscriptions.emplace_back(topic, qos);
     }
-    s_subscriptions.emplace_back(topic, qos);
+    if (known) {
+        GLOGW(TAG, "Tópico já registrado: %s", topic.c_str());
+        return;
+    }
 
     int msg_id = gov::port().mqtt_subscribe(topic.c_str(), qos);
     if (msg_id >= 0) {
@@ -368,9 +375,7 @@ bool MqttManager::waitingToken() { return s_jwt_pending; }
 bool MqttManager::bootAuditPending() { return s_audit_pending; }
 
 bool MqttManager::takeBootAudit() {
-    if (!s_audit_pending) return false;
-    s_audit_pending = false;
-    return true;
+    return s_audit_pending.exchange(false);
 }
 
 void MqttManager::setCallback(MessageCallback cb) {
@@ -381,12 +386,12 @@ void MqttManager::setCallback(MessageCallback cb) {
 void MqttManager::destroy() {
 
     s_jwt_pending = false;   // about to sleep: no more token requests
-    if (!s_started) { return; }
-
+    // closed to the other tasks first: a publish must not reach a client being destroyed
+    if (!s_started.exchange(false)) { return; }
+    s_is_connected    = false;
     s_reconnect_at_us = 0;
     s_refresh_at_us   = 0;
     gov::port().mqtt_stop();
-    s_started      = false;
-    s_is_connected = false;
+    s_is_connected    = false;
     GLOGI(TAG, "MQTT_CLIENT destruído.");
 }

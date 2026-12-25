@@ -44,30 +44,39 @@ static const char* HIBERNATION_REASON_TIMEOUT = "TIMEOUT_SLEEP";
 // =============================================================================
 //  State compartilhado
 // =============================================================================
-static std::string        g_macAddress;
+// Text the main loop may replace while a task is encoding it: readers get a copy
+class SharedText {
+public:
+    void set(const std::string& s) { gov::Lock l(mutex_); text_ = s; }
+    std::string get()              { gov::Lock l(mutex_); return text_; }
+private:
+    std::string text_;
+    gov::Mutex  mutex_;
+};
+static SharedText         g_macAddress;
 static std::string        g_deviceId;
 static gov_reset_reason_t g_reset_reason;
-static std::string        firmware_version;
+static SharedText         firmware_version;
 static int                crashCount = 0;
 static bool               boot_part_changed = false;
-static bool               valid_firmware = false;
+static std::atomic<bool>  valid_firmware{false};
 static bool               mqtt_started   = false;
 static std::string        g_activeSensors;   // populado via hook sensor_discovery()
 static governance_hooks_t s_hooks = {};
 static gov_config_t       s_config = {};
 
 // set by the publisher after a real publish, used by the deep sleep cycle
-static bool               telemetryPublished = false;
+static std::atomic<bool>  telemetryPublished{false};
 static std::atomic<bool>  s_tasks_started{false};   // sensors discovered and operational tasks running
 static bool               s_net_failed = false;      // the last network attempt failed (primary and backup)
 enum class Link { NONE, PRIMARY, BACKUP };
 static Link               s_link = Link::NONE;       // network of the last connection, main loop only
 static bool               s_skip_primary = false;    // the driver just gave up on it: the backup goes first, once
 // Deep sleep cycle
-static volatile bool      s_cycle_reading = false;   // this wake's reading went to the buffer
-static volatile bool      s_offline = false;         // no network or platform this wake
-static volatile int64_t   s_last_progress_us = 0;    // last publish or buffered reading confirmed
-static bool               statusPublished = false;
+static std::atomic<bool>    s_cycle_reading{false};   // this wake's reading went to the buffer
+static std::atomic<bool>    s_offline{false};         // no network or platform this wake
+static std::atomic<int64_t> s_last_progress_us{0};    // last publish or buffered reading confirmed
+static std::atomic<bool>    statusPublished{false};
 static std::atomic<bool>  s_platform_trial{false};  // PLATFORM_SET: this boot tries the new address
 
 // Deep sleep cycle and battery hibernation need the port to be able to sleep
@@ -268,8 +277,8 @@ static void enter_low_battery_deep_sleep(uint32_t battery_mv) {
 
     std::string topic = "status/" + g_deviceId;
     publish_proto_status(topic.c_str(),
-                        g_macAddress.c_str(),
-                        firmware_version.c_str(),
+                        g_macAddress.get().c_str(),
+                        firmware_version.get().c_str(),
                         ssid.c_str(),
                         (uint32_t)DeviceState::CRITICAL_BATTERY,
                         detail);
@@ -459,10 +468,11 @@ static void status_task(void* /*pvParameters*/) {
         msg = {};
         snprintf(msg.topic, sizeof(msg.topic), "status/%s", g_deviceId.c_str());
         std::string ssid = NetManager::getSSID();
+        std::string mac = g_macAddress.get(), version = firmware_version.get();
 
         proto = DeviceStatus_init_zero;
-        proto.mac.funcs.encode        = encode_string; proto.mac.arg        = (void*)g_macAddress.c_str();
-        proto.fw_version.funcs.encode = encode_string; proto.fw_version.arg = (void*)firmware_version.c_str();
+        proto.mac.funcs.encode        = encode_string; proto.mac.arg        = (void*)mac.c_str();
+        proto.fw_version.funcs.encode = encode_string; proto.fw_version.arg = (void*)version.c_str();
         proto.ssid.funcs.encode       = encode_string; proto.ssid.arg       = (void*)ssid.c_str();
         proto.state                   = (uint32_t)AppState::get();
         proto.timestamp               = (uint64_t)(clock_ms() / 1000);
@@ -654,7 +664,7 @@ static void handle_nvs_init() {
     boot_part_changed = boot_partition_changed();
     load_platform();
 
-    firmware_version = gov::kv::get_str(NVS_NAMESPACE, "fw_version");
+    firmware_version.set(gov::kv::get_str(NVS_NAMESPACE, "fw_version"));
     std::string saved_ssid  = gov::kv::get_str("crypto_store", "wifi_ssid");
     std::string saved_token = gov::kv::get_str("crypto_store", "prov_token");
     g_deviceId              = gov::kv::get_str("crypto_store", "device_id");
@@ -667,7 +677,7 @@ static void handle_nvs_init() {
     SLOG_I("Diagnóstico NVS — WiFi:%s | Token:%s | KC Credential:%s | DeviceId:%s | Version:%s",
            hasWifi ? "SIM" : "NÃO", hasToken ? "SIM" : "NÃO",
            isProvisioned ? "SIM" : "NÃO", hasDeviceId ? "SIM" : "NÃO",
-           firmware_version.c_str());
+           firmware_version.get().c_str());
 
     if (!hasDeviceId) {
         SLOG_E("Device_ID nao encontrado na NVS.");
@@ -682,13 +692,13 @@ static void handle_nvs_init() {
         AppState::setError(ErrorCode::CERT_MISSING, "Keycloak credentials ausente na NVS", {TAG, "handle_nvs_init"});
         return;
     }
-    if (firmware_version.empty()) {
+    if (firmware_version.get().empty()) {
         AppState::setError(ErrorCode::FIRMWARE_VERSION_MISSING, "Firmware Version not found in NVS", {TAG, "handle_nvs_init"});
         return;
     }
 
     sync_identity();
-    SLOG_I(">>>>>>>>>>>>> FIRMWARE VERSION [v%s] <<<<<<<<<<<<<<<", firmware_version.c_str());
+    SLOG_I(">>>>>>>>>>>>> FIRMWARE VERSION [v%s] <<<<<<<<<<<<<<<", firmware_version.get().c_str());
     AppState::transition(DeviceState::WIFI_CONNECTING, {TAG, "handle_nvs_init"});
 }
 
@@ -701,7 +711,7 @@ static bool connect_slot(const std::string& ssid, const std::string& pass) {
 // Network is up: on the primary (or a switch target) the backup warning is over
 static void after_wifi_connected(bool onPrimary) {
     gov_net_info_t net = NetManager::info();
-    g_macAddress = net.mac;
+    g_macAddress.set(net.mac);
     SLOG_I("Rede conectada. IP:%s | MAC:%s | SSID:%s | RSSI:%d dBm", net.ip, net.mac, net.ssid, net.rssi);
     s_net_failed = false;
     s_link       = onPrimary ? Link::PRIMARY : Link::BACKUP;
@@ -960,7 +970,7 @@ static void publish_command_complete() {
     SLOG_I("Notificando comando concluído [%s].", commandName.c_str());
     AppState::transition(DeviceState::COMMAND_COMPLETE, {TAG, "publish_command_complete"});
 
-    publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+    publish_proto_status(topic, g_macAddress.get().c_str(), firmware_version.get().c_str(),
                          ssid.c_str(), (uint32_t)AppState::get(), detail);
 
     gov::kv::set_int("command_store", "commandNotified", 1);
@@ -982,7 +992,7 @@ static void handle_boot_audit() {
 
     // ports that activate without a separate provisioning firmware announce it here, once
     if (gov::kv::get_int("crypto_store", "prov_announce", 0) == 1) {
-        publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+        publish_proto_status(topic, g_macAddress.get().c_str(), firmware_version.get().c_str(),
                              ssid.c_str(), (uint32_t)DeviceState::PROVISIONING_SUCCESS);
         gov::kv::set_int("crypto_store", "prov_announce", 0);
     }
@@ -998,13 +1008,13 @@ static void handle_boot_audit() {
             snprintf(detail, sizeof(detail), "{\"command\":\"FIRMWARE_ROLLBACK\"}");
             AppState::transition(DeviceState::COMMAND_COMPLETE, {TAG, "handle_boot_audit"});
             SLOG_I("Rollback comandado concluído — publicando COMMAND_COMPLETE.");
-            publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+            publish_proto_status(topic, g_macAddress.get().c_str(), firmware_version.get().c_str(),
                                  ssid.c_str(), (uint32_t)AppState::get(), detail);
             gov::kv::set_int("command_store", "commandNotified", 1);
         } else {
             AppState::transition(DeviceState::OTA_SUCCESSFUL, {TAG, "handle_boot_audit"});
             SLOG_I("OTA_SUCCESSFUL detectado, publicando status.");
-            publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+            publish_proto_status(topic, g_macAddress.get().c_str(), firmware_version.get().c_str(),
                                  ssid.c_str(), (uint32_t)AppState::get());
         }
         gov::kv::set_int("ota_store", "ota_notified", 1);
@@ -1047,7 +1057,7 @@ static void handle_boot_audit() {
     if (!lastTarget.empty() && OtaManager::verify_rollback(rollback_msg, invalidVer)) {
         SLOG_W("Rollback detectado. Versao invalida: %s", invalidVer.c_str());
 
-        firmware_version = gov::kv::get_str(NVS_NAMESPACE, "fw_version");
+        firmware_version.set(gov::kv::get_str(NVS_NAMESPACE, "fw_version"));
         std::string reason = gov::kv::get_str("ota_store", "rollbackReason");
         // empty = this image did not invalidate it: the bootloader reverted an image that never validated
         if (reason.empty()) {
@@ -1061,7 +1071,7 @@ static void handle_boot_audit() {
                  invalidVer.c_str(), invalidSha.c_str(), reason.c_str());
 
         AppState::transition(DeviceState::FIRMWARE_ROLLBACK, {TAG, "verify_rollback"});
-        publish_proto_status(topic, g_macAddress.c_str(), firmware_version.c_str(),
+        publish_proto_status(topic, g_macAddress.get().c_str(), firmware_version.get().c_str(),
                              ssid.c_str(), (uint32_t)AppState::get(), detail);
         clear_ota_running();
 
@@ -1070,11 +1080,11 @@ static void handle_boot_audit() {
     } else if (!lastTarget.empty()) {
         SLOG_W("OTA v%s abortado (download incompleto)", lastTarget.c_str());
 
-        firmware_version = gov::kv::get_str(NVS_NAMESPACE, "fw_version");
+        firmware_version.set(gov::kv::get_str(NVS_NAMESPACE, "fw_version"));
 
         AppState::setError(ErrorCode::OTA_FAIL, "Error while updating to new firmware.",
             {TAG, "verify_and_update"},
-            {{"attempted_version", lastTarget}, {"current_version", firmware_version}});
+            {{"attempted_version", lastTarget}, {"current_version", firmware_version.get()}});
 
         gov::kv::erase("ota_store", "target_ver");
         clear_ota_running();
@@ -1089,7 +1099,7 @@ static void handle_boot_audit() {
             std::string("OTA interrupted by reset (") + why + ")",
             {TAG, "handle_boot_audit"},
             {{"attempted_version", runningVer},
-             {"current_version", firmware_version},
+             {"current_version", firmware_version.get()},
              {"reset_reason", why}});
         clear_ota_running();
     }
@@ -1335,8 +1345,8 @@ static void handle_error() {
 
         publish_proto_error(topicErr,
                             g_deviceId.c_str(),
-                            g_macAddress.c_str(),
-                            firmware_version.c_str(),
+                            g_macAddress.get().c_str(),
+                            firmware_version.get().c_str(),
                             ssid.c_str(),
                             (uint32_t)e.code,
                             e.msg.c_str(),

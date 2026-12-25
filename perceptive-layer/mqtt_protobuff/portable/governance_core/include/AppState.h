@@ -1,6 +1,7 @@
 #ifndef APPSTATE_H
 #define APPSTATE_H
 
+#include <atomic>
 #include <string>
 #include <deque>
 #include <map>
@@ -139,7 +140,7 @@ public:
 private:
     static DeviceState        _current;
     static DeviceState        _previous;
-    static bool               _ready;
+    static std::atomic<bool>  _ready;
     static StateListener      _listener;
 
     static std::deque<AppError> _errorQueue;

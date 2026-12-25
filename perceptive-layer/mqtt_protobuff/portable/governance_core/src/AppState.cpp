@@ -10,8 +10,9 @@ static const char* NVS_MASK_HI    = "active_mask_hi";   // codes 32..63
 
 DeviceState           AppState::_current          = DeviceState::NVS_INIT;
 DeviceState           AppState::_previous         = DeviceState::NVS_INIT;
-bool                  AppState::_ready            = false;
+std::atomic<bool>     AppState::_ready{false};
 static gov::Mutex     s_mutex;
+static gov::Mutex     s_store_mutex;   // one mask write at a time, always with the latest value
 AppState::StateListener AppState::_listener       = nullptr;
 std::deque<AppError>  AppState::_errorQueue;
 uint64_t              AppState::_activeErrorMask  = 0;
@@ -24,7 +25,12 @@ static uint64_t error_bit(ErrorCode code) {
     return (1ull << idx);
 }
 
-static void nvs_save_mask(uint64_t mask) {
+// Reads the mask only once it has the turn to write: an older one never lands after a newer one
+static void nvs_save_mask(const uint64_t& active) {
+    gov::Lock store(s_store_mutex);
+    s_mutex.lock();
+    uint64_t mask = active;
+    s_mutex.unlock();
     gov::kv::set_int(NVS_ERR_NS, NVS_MASK_KEY, (int32_t)(uint32_t)mask);
     gov::kv::set_int(NVS_ERR_NS, NVS_MASK_HI, (int32_t)(uint32_t)(mask >> 32));
 }
@@ -58,15 +64,16 @@ void AppState::transition(DeviceState next, const Source& source) {
     if (!_ready) return;
 
     s_mutex.lock();
-    _previous = _current;
+    DeviceState before = _current;
+    _previous = before;
     _current  = next;
     s_mutex.unlock();
 
     GLOGI(TAG, "[%s::%s] %s --> %s",
              source.className.c_str(),
              source.method.c_str(),
-             toString(_previous),
-             toString(_current));
+             toString(before),
+             toString(next));
 
     if (_listener) _listener(toString(next), nullptr, false);
 }
@@ -84,7 +91,6 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
     evt.details  = details;
     evt.resolved = false;
 
-    uint64_t maskToSave;
     size_t   droppedCount = 0;
     bool     duplicate    = false;
     s_mutex.lock();
@@ -107,7 +113,6 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
     if (bit) _activeErrorMask |= bit;
     _previous = _current;
     _current  = DeviceState::ERROR;
-    maskToSave = _activeErrorMask;
     s_mutex.unlock();
 
     // Log fora do mutex pra nao bloquear outras tasks
@@ -115,7 +120,7 @@ void AppState::setError(ErrorCode code, const std::string& msg, const Source& so
         GLOGW(TAG, "Error queue overflow: dropped %u oldest entries", (unsigned)droppedCount);
     }
 
-    nvs_save_mask(maskToSave); // fora do mutex para não bloquear a task
+    nvs_save_mask(_activeErrorMask); // fora do mutex para não bloquear a task
 
     if (duplicate) {
         GLOGD(TAG, "[%s::%s] ERRO (%s) repetido, ja na fila", source.className.c_str(), source.method.c_str(), toString(code));
@@ -134,7 +139,6 @@ void AppState::resolveError(ErrorCode code) {
     uint64_t bit = error_bit(code);
     if (!bit) return;
 
-    uint64_t maskToSave;
     bool wasActive;
 
     s_mutex.lock();
@@ -146,11 +150,10 @@ void AppState::resolveError(ErrorCode code) {
         _errorQueue.push_back(evt);
         _activeErrorMask &= ~bit;
     }
-    maskToSave = _activeErrorMask;
     s_mutex.unlock();
 
     if (wasActive) {
-        nvs_save_mask(maskToSave);
+        nvs_save_mask(_activeErrorMask);
         GLOGI(TAG, "Erro [%s] marcado como resolvido — evento enfileirado.", toString(code));
     }
 }

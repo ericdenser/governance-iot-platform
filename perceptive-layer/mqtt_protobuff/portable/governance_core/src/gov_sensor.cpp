@@ -224,10 +224,14 @@ int gov_sensors_collect(sensor_reading_t* out, int max) {
 
     for (int i = 0; i < s_count && n < max; i++) {
         Slot& slot = s_slots[i];
-        if (!slot.active || (slot.flags & GOV_SENSOR_NO_TELEMETRY)) continue;
-
-        if (slot.sensor->sample_period_ms == 0) sample(slot, now);
-        else if (is_stale(slot, now)) continue;
+        if (slot.flags & GOV_SENSOR_NO_TELEMETRY) continue;
+        bool on_demand = slot.sensor->sample_period_ms == 0;
+        // the sampler thread may be updating the slot
+        lock();
+        bool skip = !slot.active || (!on_demand && is_stale(slot, now));
+        unlock();
+        if (skip) continue;
+        if (on_demand) sample(slot, now);
 
         lock();
         for (int r = 0; r < slot.count && n < max; r++) {
@@ -242,16 +246,20 @@ int gov_sensors_collect(sensor_reading_t* out, int max) {
 
 bool gov_sensor_is_active(const char* code) {
     Slot* slot = find(code);
-    return slot != nullptr && slot->active;
+    if (slot == nullptr) return false;
+    lock();
+    bool active = slot->active;
+    unlock();
+    return active;
 }
 
 bool gov_sensor_get(const char* code, const char* metric, float* value, int64_t* age_ms) {
     Slot* slot = find(code);
-    if (slot == nullptr || !slot->active) return false;
+    if (slot == nullptr) return false;
 
     bool found = false;
     lock();
-    if (slot->sampled_us != 0) {
+    if (slot->active && slot->sampled_us != 0) {
         for (int r = 0; r < slot->count; r++) {
             if (strcmp(slot->readings[r].metric, metric) != 0) continue;
             if (value) *value = slot->readings[r].value;

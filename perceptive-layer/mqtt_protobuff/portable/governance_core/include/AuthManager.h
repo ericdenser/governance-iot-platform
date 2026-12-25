@@ -45,7 +45,8 @@ class AuthManager {
 
 
         static bool fetchJwt(std::string& jwtOut, int& expiresInOut, std::string& errOut);
-        static bool fetchAndStore();
+        // out gets the new token even when another thread invalidates the cache meanwhile
+        static bool fetchAndStore(std::string* out = nullptr);
 
 
 };

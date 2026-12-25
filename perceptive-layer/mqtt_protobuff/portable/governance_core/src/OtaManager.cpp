@@ -6,19 +6,14 @@ static const char *TAG = "OtaManager";
 static const char *OTA_NS  = "ota_store";
 static const char *MAIN_NS = "main_store";
 
-static std::string current_version;
-static std::string current_version_sha;
-
 // Falha ja reportada pelo ota_task_routine: tira o alvo pra o boot audit nao reportar de novo
 static void clear_ota_target() {
     gov::kv::erase(OTA_NS, "target_ver");
     gov::kv::erase(OTA_NS, "target_sha");
 }
 
-static void load_current() {
-    current_version     = gov::kv::get_str(MAIN_NS, "fw_version");
-    current_version_sha = gov::kv::get_str(MAIN_NS, "fw_sha");
-}
+static std::string running_version() { return gov::kv::get_str(MAIN_NS, "fw_version"); }
+static std::string running_sha()     { return gov::kv::get_str(MAIN_NS, "fw_sha"); }
 
 bool OtaManager::available() { return gov::port().ota != nullptr; }
 
@@ -30,7 +25,7 @@ bool OtaManager::verify_and_update(const std::string& newVersion, std::string &u
         return false;
     }
 
-    load_current();
+    std::string current_version_sha = running_sha();
 
     if (current_version_sha == newVersionSHA) {
         GLOGE(TAG, "Stopping OTA download due same firmware SHA256.");
@@ -98,7 +93,8 @@ void OtaManager::set_invalid_version(std::string& reason) {
         return;
     }
 
-    load_current();
+    std::string current_version     = running_version();
+    std::string current_version_sha = running_sha();
     GLOGE(TAG, "ROLLBACK ATIVADO, REASON: [%s].", reason.c_str());
 
     // invalid_ver = payload pro backend; invalid_sha = validacao interna.
@@ -192,8 +188,8 @@ bool OtaManager::download_OTA(std::string &urlBin, const std::string& newVersion
     }
 
     // So agora a imagem atual vira a anterior (alvo do rollback)
-    gov::kv::set_str(OTA_NS, "prev_ver", current_version.c_str());
-    gov::kv::set_str(OTA_NS, "prev_sha", current_version_sha.c_str());
+    gov::kv::set_str(OTA_NS, "prev_ver", running_version().c_str());
+    gov::kv::set_str(OTA_NS, "prev_sha", running_sha().c_str());
     gov::kv::set_int(OTA_NS, "crash_count", 0);
 
     gov::kv::set_str(MAIN_NS, "fw_version", newVersion.c_str());

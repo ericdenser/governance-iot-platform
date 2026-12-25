@@ -5,6 +5,7 @@
 #include "gov_rt.h"
 #include <string.h>
 #include <time.h>
+#include <atomic>
 
 
 static const char* TAG = "AuthManager";
@@ -17,6 +18,9 @@ struct JwtCache {
     time_t expires_at;   // epoch de expiracao
     int32_t lifetime_s;  // expires_in of the token in the cache
 };
+
+// The event thread invalidates it while the worker reads or renews it; never held during the token request
+static gov::Mutex s_cache_mutex;
 
 // Survives deep sleep when the port has retained RAM, so a wake does not need a new token
 static JwtCache& cache() {
@@ -31,6 +35,14 @@ static JwtCache& cache() {
 #define s_jwt        (cache().jwt)
 #define s_jwt_len    (cache().len)
 #define s_expires_at (cache().expires_at)
+
+// s_cache_mutex held
+static int margin_locked() {
+    int margin = gov::config().token_margin_s;
+    int lifetime = cache().lifetime_s;
+    if (lifetime > 0 && lifetime / 5 < margin) margin = lifetime / 5;
+    return margin < 30 ? 30 : margin;
+}
 
 bool AuthManager::isProvisioned() {
     return !gov::kv::get_str(NVS_NAMESPACE, "client_id").empty();
@@ -96,12 +108,16 @@ bool AuthManager::handleProvisioningResponse(const std::string& responseBuffer, 
 }
 
 void AuthManager::invalidateCache() {
-    s_jwt_len = 0;
-    s_expires_at = 0;
+    {
+        gov::Lock l(s_cache_mutex);
+        s_jwt_len = 0;
+        s_expires_at = 0;
+    }
     GLOGI(TAG, "JWT cache invalidated");
 }
 
 int AuthManager::getJwtRemainingSeconds() {
+    gov::Lock l(s_cache_mutex);
     if (s_jwt_len == 0 || s_expires_at == 0) return 0;
     int remaining = (int)(s_expires_at - time(NULL));
     return remaining > 0 ? remaining : 0;
@@ -111,15 +127,16 @@ std::string AuthManager::getDeviceId() {
     return loadFromNVS("client_id");
 }
 
-static int64_t s_last_fail_us = 0;   // monotonic time of the last failed token request, 0 = none
+static std::atomic<int64_t> s_last_fail_us{0};   // monotonic time of the last failed token request, 0 = none
 
 bool AuthManager::retryAllowed() {
-    return s_last_fail_us == 0 ||
-           gov::now_us() - s_last_fail_us >= (int64_t)gov::config().jwt_retry_s * 1000000LL;
+    int64_t failed_at = s_last_fail_us;
+    return failed_at == 0 ||
+           gov::now_us() - failed_at >= (int64_t)gov::config().jwt_retry_s * 1000000LL;
 }
 
 // One token request; on failure the next one waits jwt_retry_s
-bool AuthManager::fetchAndStore() {
+bool AuthManager::fetchAndStore(std::string* out) {
     std::string newJwt;
     int expiresIn = 0;
     std::string err;
@@ -141,20 +158,22 @@ bool AuthManager::fetchAndStore() {
                            {TAG, "getJwt"});
         return false;
     }
-    memcpy(s_jwt, newJwt.data(), newJwt.length());
-    s_jwt[newJwt.length()] = '\0';
-    s_jwt_len    = newJwt.length();
-    s_expires_at = time(NULL) + expiresIn;
-    cache().lifetime_s = expiresIn;
+    {
+        gov::Lock l(s_cache_mutex);
+        memcpy(s_jwt, newJwt.data(), newJwt.length());
+        s_jwt[newJwt.length()] = '\0';
+        s_jwt_len    = newJwt.length();
+        s_expires_at = time(NULL) + expiresIn;
+        cache().lifetime_s = expiresIn;
+    }
+    if (out) *out = newJwt;
     GLOGI(TAG, "JWT renovado (expires_in=%ds)", expiresIn);
     return true;
 }
 
 int AuthManager::renewalMarginSeconds() {
-    int margin = gov::config().token_margin_s;
-    int lifetime = cache().lifetime_s;
-    if (lifetime > 0 && lifetime / 5 < margin) margin = lifetime / 5;
-    return margin < 30 ? 30 : margin;
+    gov::Lock l(s_cache_mutex);
+    return margin_locked();
 }
 
 bool AuthManager::renew() {
@@ -163,25 +182,28 @@ bool AuthManager::renew() {
 
 std::string AuthManager::getJwt() {
     time_t now = time(NULL);
+    {
+        gov::Lock l(s_cache_mutex);
+        // Safeguard: se o cache mostra tempo fora da curva, invalida e força fetch novo.
+        const time_t MAX_SANE_TTL = 24 * 3600;   // 24h
+        if (s_expires_at > 0 && (s_expires_at - now) > MAX_SANE_TTL) {
+            GLOGW(TAG, "Cache com TTL absurdo (%llds) — provavel RTC reset. Invalidando.",
+                     (long long)(s_expires_at - now));
+            s_jwt_len = 0;
+            s_expires_at = 0;
+        }
 
-    // Safeguard: se o cache mostra tempo fora da curva, invalida e força fetch novo.
-    const time_t MAX_SANE_TTL = 24 * 3600;   // 24h
-    if (s_expires_at > 0 && (s_expires_at - now) > MAX_SANE_TTL) {
-        GLOGW(TAG, "Cache com TTL absurdo (%llds) — provavel RTC reset. Invalidando.",
-                 (long long)(s_expires_at - now));
-        s_jwt_len = 0;
-        s_expires_at = 0;
+        // same margin as the preventive refresh: a margin as long as the token would never reuse it
+        if (s_jwt_len > 0 && s_expires_at > 0 && (s_expires_at - now) > margin_locked()) {
+            return std::string(s_jwt, s_jwt_len);
+        }
     }
 
-    // same margin as the preventive refresh: a margin as long as the token would never reuse it
-    if (s_jwt_len > 0 && s_expires_at > 0 &&
-        (s_expires_at - now) > renewalMarginSeconds()) {
-        return std::string(s_jwt, s_jwt_len);
-    }
-
-    if (retryAllowed() && fetchAndStore()) return std::string(s_jwt, s_jwt_len);
+    std::string fresh;
+    if (retryAllowed() && fetchAndStore(&fresh)) return fresh;
 
     // Keycloak away: a token inside the renewal margin still connects
+    gov::Lock l(s_cache_mutex);
     if (s_jwt_len > 0 && s_expires_at > time(NULL)) {
         GLOGW(TAG, "Usando o token atual (%llds restantes)", (long long)(s_expires_at - time(NULL)));
         return std::string(s_jwt, s_jwt_len);

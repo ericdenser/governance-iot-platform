@@ -3,9 +3,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <atomic>
 #include <map>
 #include <string>
+#include <thread>
 
+#include "AppState.h"
+#include "AuthManager.h"
 #include "gov_sensor.h"
 #include "SlotRing.h"
 #include "gov_rt.h"
@@ -434,6 +438,98 @@ static void identity_copy() {
 }
 }  // namespace identity
 
+// What the core threads share, used from two threads at once; SAN=thread also reports what no check sees
+namespace threads {
+static void bind_real_port() {
+    static gov_config_t cfg;
+    gov_config_defaults(&cfg);
+    cfg.keycloak_url = "http://kc:8080";
+    gov::bind(posix_port::get(), &cfg);
+    AppState::init();
+}
+
+// The broker refuses the old token (event thread) while the worker gets a new one
+static void token() {
+    posix_port::kv_set("crypto_store", "client_id", "dev-1");
+    posix_port::kv_set("crypto_store", "client_secret", "secret");
+    bind_real_port();
+    std::atomic<bool> done{false};
+    std::thread events([&] { while (!done) AuthManager::invalidateCache(); });
+    int empty = 0, broken = 0;
+    for (int i = 0; i < 5000; i++) {
+        std::string jwt = AuthManager::getJwt();
+        if (jwt.empty()) empty++;
+        else if (jwt.rfind("jwt-", 0) != 0) broken++;
+    }
+    done = true;
+    events.join();
+    printf("    empty: %d, broken: %d\n", empty, broken);
+    CHECK(empty == 0);
+    CHECK(broken == 0);
+}
+
+// Two threads report errors at once: what is stored for the next boot matches what is active
+static void stored_errors() {
+    bind_real_port();
+    int wrong = 0;
+    for (int i = 0; i < 1500; i++) {
+        std::atomic<int> ready{0};
+        auto flip = [&](ErrorCode code) {
+            ready++;
+            while (ready < 2) {}
+            if (i % 2) AppState::resolveError(code);
+            else       AppState::setError(code, "x", {"test", "flip"});
+        };
+        std::thread a(flip, ErrorCode::OTA_FAIL), b(flip, ErrorCode::WIFI_TIMEOUT);
+        a.join();
+        b.join();
+        long stored = atol(posix_port::kv_get("error_store", "active_mask").c_str());
+        long active = (AppState::isErrorActive(ErrorCode::OTA_FAIL)     ? 1L << (int)ErrorCode::OTA_FAIL     : 0) |
+                      (AppState::isErrorActive(ErrorCode::WIFI_TIMEOUT) ? 1L << (int)ErrorCode::WIFI_TIMEOUT : 0);
+        if (stored != active) wrong++;
+        while (AppState::hasQueuedErrors()) AppState::popError();
+    }
+    printf("    stored differs from active: %d of 1500\n", wrong);
+    CHECK(wrong == 0);
+}
+
+static std::atomic<bool> plugged{true};
+static bool probe_yes(void)  { return true; }
+static bool probe_plug(void) { return plugged; }
+static int  read_one(gov_reading_t* out, int) { out[0] = { "level", 7.0f }; return 1; }
+static const gov_sensor_t fixed   = { "fixed_s", 1, probe_yes,  nullptr, read_one };
+static const gov_sensor_t movable = { "plug_s",  1, probe_plug, nullptr, read_one, nullptr, true };
+
+// The sampler plugs, unplugs and samples while telemetry and status read
+static void sensors() {
+    bind_test_port();
+    g_fake_now_us = 1000000;
+    CHECK(gov_sensor_register(&fixed) == GOV_OK);
+    CHECK(gov_sensor_register(&movable) == GOV_OK);
+    gov_sensors_discover();
+    std::atomic<bool> done{false};
+    std::thread sampler([&] {
+        for (int i = 0; i < 3000; i++) {
+            plugged = i % 3 != 0;
+            gov_sensors_rescan(1000000);
+            gov_sensors_sample_due(1000000 + i);
+        }
+        done = true;
+    });
+    while (!done) {
+        sensor_reading_t out[8];
+        char csv[64];
+        float v = 7.0f;
+        int n = gov_sensors_collect(out, 8);
+        for (int i = 0; i < n; i++) CHECK(out[i].value == 7.0f);
+        gov_sensors_active_csv(csv, sizeof(csv));
+        if (gov_sensor_is_active("plug_s")) gov_sensor_get("plug_s", "level", &v, nullptr);
+        CHECK(v == 7.0f);
+    }
+    sampler.join();
+}
+}  // namespace threads
+
 int main(int argc, char** argv) {
     std::string name = argc > 1 ? argv[1] : "";
     printf("%s\n", name.c_str());
@@ -441,6 +537,9 @@ int main(int argc, char** argv) {
     else if (name == "sensor_flags")  { bind_test_port(); flags::sensor_flags(); }
     else if (name == "slot_ring")     ring::slot_ring();
     else if (name == "identity_copy") identity::identity_copy();
+    else if (name == "threads_token")         threads::token();
+    else if (name == "threads_stored_errors") threads::stored_errors();
+    else if (name == "threads_sensors")       threads::sensors();
     else { printf("unknown scenario\n"); return 2; }
     printf("  %s (%d failure(s))\n", failures ? "FAIL" : "ok  ", failures);
     return failures ? 1 : 0;
