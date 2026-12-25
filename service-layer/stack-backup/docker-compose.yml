@@ -1,0 +1,75 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BACKUP_UID: ${BACKUP_UID:-1000}
+        PROXY_ACTIVE: ${PROXY_ACTIVE:-false}
+        PROXY_HOST: ${PROXY_HOST:-}
+        PROXY_PORT: ${PROXY_PORT:-}
+        PROXY_USER: ${PROXY_USER:-}
+        PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+    container_name: iot-backup
+    init: true
+    environment:
+      TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?BACKUP_PASSWORD missing in .env (make init-secrets)}
+      BACKUP_INTERVAL_S: ${BACKUP_INTERVAL_S:-3600}
+      BACKUP_REMOTE_REPOSITORY: ${BACKUP_REMOTE_REPOSITORY:-}
+      BACKUP_REMOTE_ACCESS_KEY: ${BACKUP_REMOTE_ACCESS_KEY:-}
+      BACKUP_REMOTE_SECRET_KEY: ${BACKUP_REMOTE_SECRET_KEY:-}
+      BACKUP_HTTPS_PROXY: ${BACKUP_HTTPS_PROXY:-}
+      PGHOST: ${POSTGRES_HOST:-postgres}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_BUCKET: ${MINIO_BUCKET:-firmware}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      INFLUX_URL: ${INFLUX_URL:-http://influxdb:8086}
+      INFLUX_TOKEN: ${INFLUX_TOKEN}
+    volumes:
+      # Outside the docker volumes: make clean does not reach it
+      - ${BACKUP_DIR:-${HOME}/governance-iot-backup}:/repo
+      - backup_work:/work
+      # The folder, not the file: tools that rewrite the .env create a new file, which a file mount would not see
+      - ../..:/stack:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "stack-backup", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 2
+      start_period: 180s
+      start_interval: 5s
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKUP_MEMORY_LIMIT:-384M}
+          cpus: '0.5'
+          pids: 128
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    networks:
+      - app-net
+
+volumes:
+  backup_work:
+
+networks:
+  app-net:
+    name: ${DOCKER_NETWORK:-app-net}
+    external: ${DOCKER_NETWORK_EXTERNAL:-true}

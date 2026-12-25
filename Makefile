@@ -14,11 +14,15 @@ DATA_ACCESS_NETWORK := $(or $(shell grep -E '^DATA_ACCESS_NETWORK=' $(ENV_FILE) 
 KEYCLOAK_WAIT_S ?= 300
 SERVICE_WAIT_S  ?= 180
 
+# Backups go to a folder of whoever runs make; the container writes with the same uid (Postgres refuses root)
+BACKUP_DIR := $(or $(shell grep -E '^BACKUP_DIR=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'),$(HOME)/governance-iot-backup)
+export BACKUP_UID := $(shell u=$$(id -u); [ $$u -eq 0 ] && echo 1000 || echo $$u)
+
 # Composes de infra e serviços.
 INFRA_COMPOSE := $(REPO_ROOT)/docker-compose.yml
 # down/restart/clean never create containers, so the required admin passwords are not used there:
 # placeholders keep the compose interpolation from blocking them (up still requires the real ones)
-NO_CREATE_ENV := KEYCLOAK_ADMIN_PASSWORD=$${KEYCLOAK_ADMIN_PASSWORD:-unused} IOT_ADMIN_PASSWORD=$${IOT_ADMIN_PASSWORD:-unused}
+NO_CREATE_ENV := KEYCLOAK_ADMIN_PASSWORD=$${KEYCLOAK_ADMIN_PASSWORD:-unused} IOT_ADMIN_PASSWORD=$${IOT_ADMIN_PASSWORD:-unused} BACKUP_PASSWORD=$${BACKUP_PASSWORD:-unused}
 SERVICE_COMPOSES := \
 	$(REPO_ROOT)/service-layer/mqtt-auth/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/governanceApi/governanceApi/docker-compose.yml \
@@ -27,7 +31,8 @@ SERVICE_COMPOSES := \
 	$(REPO_ROOT)/service-layer/datalogger/datalogger/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/data-access/docker-compose.yml \
 	$(REPO_ROOT)/application-layer/bff/docker-compose.yml \
-	$(REPO_ROOT)/application-layer/spa/docker-compose.yml
+	$(REPO_ROOT)/application-layer/spa/docker-compose.yml \
+	$(REPO_ROOT)/service-layer/stack-backup/docker-compose.yml
 
 # Cores ANSI pra outputs.
 CYAN   := \033[36m
@@ -38,7 +43,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token
+.PHONY: help check-env init-secrets init-minio net build up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -67,6 +72,10 @@ check-env:  ## Valida que .env existe e tem os campos obrigatorios
 			exit 1; \
 		fi; \
 	done
+	@if ! grep -qE "^BACKUP_PASSWORD=..+$$" "$(ENV_FILE)"; then \
+		printf "$(RED)ERRO:$(RESET) BACKUP_PASSWORD nao setada em .env. Rode $(CYAN)make init-secrets$(RESET) (so preenche o que falta).\n"; \
+		exit 1; \
+	fi
 	@printf "$(GREEN)OK$(RESET) .env valido\n"
 
 init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotente)
@@ -79,7 +88,7 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 	@for var in GOVAPI_CLIENT_SECRET BFF_CLIENT_SECRET AGENT_MQTT_CLIENT_SECRET \
 	            POSTGRES_PASSWORD INFLUX_PASSWORD INFLUX_TOKEN \
             REDIS_SESSION_PASSWORD REDIS_STREAMS_PASSWORD \
-	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY; do \
+	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY BACKUP_PASSWORD; do \
 		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
 		if [ -z "$$current" ] || [ "$$current" = "changeme" ] || [ "$$current" = "changeme-influx-token" ]; then \
 			case $$var in \
@@ -93,6 +102,7 @@ init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotent
 				echo "$$var=$$new" >> "$(ENV_FILE)"; \
 			fi; \
 			printf "$(GREEN)OK$(RESET) $$var gerado\n"; \
+			[ $$var != BACKUP_PASSWORD ] || printf "$(YELLOW)IMPORTANTE:$(RESET) guarde a BACKUP_PASSWORD tambem fora desta maquina; sem ela o backup nao abre.\n"; \
 		else \
 			printf "$(YELLOW)SKIP$(RESET) $$var ja setado (nao sobrescreve)\n"; \
 		fi; \
@@ -151,7 +161,7 @@ build: check-env  ## Rebuilda imagens dos servicos (use quando codigo mudou)
 		docker compose --env-file $(ENV_FILE) -f $$f build; \
 	done
 
-up: check-env net  ## Sobe infra + servicos SEM rebuild (usa imagens existentes)
+up: check-env net backup-dir  ## Sobe infra + servicos SEM rebuild (usa imagens existentes)
 	@printf "$(CYAN)=== infra ===$(RESET)\n"
 	@docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) up -d
 	@printf "$(CYAN)Aguardando postgres healthy...$(RESET)\n"
@@ -215,7 +225,7 @@ ps:  ## Lista status dos containers do stack
 status:  ## Status detalhado (health + restarts) de todos containers do stack
 	@printf "$(CYAN)Health + restart count por container:$(RESET)\n"
 	@# Aceita tanto `govapi` quanto `iot-govapi` (varia por CONTAINER_NAME no .env).
-	@for base in postgres keycloak redis redis-streams broker minio influxdb govapi agent-mqtt event-handler datalogger bff spa; do \
+	@for base in postgres keycloak redis redis-streams broker minio influxdb govapi agent-mqtt event-handler datalogger data-access mqtt-auth bff spa backup; do \
 		c=$$(docker ps -a --format '{{.Names}}' | grep -x "iot-$$base" | head -1); \
 		[ -z "$$c" ] && c=$$(docker ps -a --format '{{.Names}}' | grep -x "$$base" | head -1); \
 		if [ -n "$$c" ]; then \
@@ -232,9 +242,9 @@ status:  ## Status detalhado (health + restarts) de todos containers do stack
 		fi; \
 	done
 
-rebuild: check-env net  ## Rebuild + recria so os servicos citados. Uso: make rebuild SVC=spa (ou SVC="bff spa")
+rebuild: check-env net backup-dir  ## Rebuild + recria so os servicos citados. Uso: make rebuild SVC=spa (ou SVC="bff spa")
 	@if [ -z "$(SVC)" ]; then \
-		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (mqtt-auth, govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa)\n"; \
+		printf "$(RED)ERRO:$(RESET) especifique o servico. Ex: $(CYAN)make rebuild SVC=spa$(RESET) (mqtt-auth, govapi, agent-mqtt, event-handler, datalogger, data-access, bff, spa, backup)\n"; \
 		exit 1; \
 	fi
 	@for svc in $(SVC); do \
@@ -255,6 +265,22 @@ rebuild: check-env net  ## Rebuild + recria so os servicos citados. Uso: make re
 		printf "$(GREEN)OK$(RESET) $$svc no ar\n"; \
 	done
 
+backup-dir:
+	@mkdir -p "$(BACKUP_DIR)" && chmod 700 "$(BACKUP_DIR)"
+	@if [ "$$(id -u)" -eq 0 ]; then chown $(BACKUP_UID) "$(BACKUP_DIR)"; fi
+
+backup:  ## Faz um backup agora (use antes de atualizar a stack)
+	@docker exec iot-backup stack-backup run
+
+backup-list:  ## Lista os backups guardados
+	@docker exec iot-backup stack-backup list
+
+backup-test:  ## Restaura o ultimo backup num banco temporario e compara (nao toca no banco real)
+	@docker exec iot-backup stack-backup check
+
+restore:  ## Volta a stack a um backup. Uso: make restore SNAPSHOT=latest (INFLUX=1 inclui a telemetria)
+	@SNAPSHOT="$(SNAPSHOT)" INFLUX="$(INFLUX)" CONFIRM="$(CONFIRM)" SKIP_SAFETY="$(SKIP_SAFETY)" bash $(REPO_ROOT)/scripts/restore.sh
+
 logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 	@if [ -z "$(SVC)" ]; then \
 		printf "$(RED)ERRO:$(RESET) especifique o container. Ex: $(CYAN)make logs SVC=iot-govapi$(RESET)\n"; \
@@ -264,6 +290,7 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 
 clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	@printf "$(RED)ATENCAO:$(RESET) isso vai apagar TODOS os volumes (postgres, minio, influx, redis).\n"
+	@printf "Os backups em $(BACKUP_DIR) ficam.\n"
 	@printf "Voce vai perder devices, firmwares, telemetria, sessoes.\n"
 	@read -p "Tem certeza? Digite 'sim' pra continuar: " confirm; \
 	if [ "$$confirm" != "sim" ]; then printf "$(YELLOW)Cancelado.$(RESET)\n"; exit 1; fi

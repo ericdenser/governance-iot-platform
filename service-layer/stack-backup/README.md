@@ -1,0 +1,48 @@
+# Backup da stack
+
+O container `iot-backup` guarda, cifrado com o [restic](https://restic.net):
+
+| O quê | Quando |
+|---|---|
+| Bancos `cmdb_iot`, `keycloak` e `event_handler`, binários do MinIO e o `.env` | De hora em hora |
+| Telemetria (InfluxDB) | Uma vez por dia |
+| Teste: restaura o último backup num Postgres temporário e compara a contagem de cada tabela | Uma vez por semana |
+
+Ficam 24 backups de hora em hora, 7 diários, 4 semanais e 6 mensais, em `BACKUP_DIR` (padrão `~/governance-iot-backup`),
+fora dos volumes do Docker. Com `BACKUP_REMOTE_REPOSITORY` no `.env`, cada backup vai também para um S3.
+
+**Guarde a `BACKUP_PASSWORD` do `.env` também fora da máquina. Sem ela nenhum backup abre.**
+
+## Comandos
+
+```bash
+make backup                       # agora; use antes de atualizar
+make backup-list
+make backup-test                  # não toca no banco real
+make restore SNAPSHOT=latest      # ou o id da lista; INFLUX=1 inclui a telemetria
+```
+
+`make status` mostra o `iot-backup` como `unhealthy` se o último backup bom estiver atrasado, se o teste de restauração
+falhar ou se a cópia remota atrasar. O motivo: `docker exec iot-backup stack-backup health`.
+
+O `make restore` guarda o estado atual, para quem escreve nos bancos, restaura cada banco ao lado do atual e só troca
+quando todos estiverem completos. O que mudou depois do backup se perde, e um device provisionado depois dele precisa ser
+provisionado de novo.
+
+## A máquina se perdeu
+
+1. Clone o repositório e copie a pasta do backup para a máquina nova.
+2. Recupere o `.env`, com a `BACKUP_PASSWORD` que você guardou:
+
+   ```bash
+   docker run --rm -v ~/governance-iot-backup:/repo -e RESTIC_PASSWORD=... \
+     restic/restic -r /repo --no-lock dump --tag stack latest /work/current/env > .env
+   ```
+
+3. `./update-address` se o IP mudou, e `make up-build`.
+4. `make restore SNAPSHOT=<id> INFLUX=1`. A stack nova já gravou um backup dela mesma, vazio: escolha em `make backup-list`
+   o último de antes.
+
+## Testes
+
+`test/run.sh` cria uma stack pequena só dele, copia, destrói e restaura. Precisa apenas do Docker.

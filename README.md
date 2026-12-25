@@ -372,6 +372,10 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make restart` | todas | Restart sem rebuild |
 | `make status` | todas | Health + restart count de todos containers |
 | `make logs SVC=iot-govapi` | todas | Tail -f de um container específico |
+| `make backup` | **B** | Backup agora: bancos, MinIO, `.env` e telemetria (também roda sozinho de hora em hora) |
+| `make backup-list` | **B** | Lista os backups guardados |
+| `make backup-test` | **B** | Restaura o último backup num banco temporário e compara; não toca no banco real |
+| `make restore SNAPSHOT=latest` | **B** | Volta a stack a um backup, pede confirmação (`INFLUX=1` inclui a telemetria). Detalhes em [`service-layer/stack-backup`](service-layer/stack-backup/README.md) |
 | `make clean` | todas | Para tudo E apaga volumes (postgres, minio, influx, redis) — **destrutivo**, pede confirmação |
 | `make clean-certs` | **A** | Apaga PKI local (força regeneração no próximo `init-certs`) |
 
@@ -379,6 +383,13 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 
 ### Troubleshooting comum
 
+- **Erro com código na tela** (`código 9f3a1c...`): é o identificador do pedido, igual em todos os serviços. Para ver o caminho dele:
+
+  ```bash
+  for c in $(docker ps --format '{{.Names}}'); do docker logs "$c" 2>&1 | grep 9f3a1c | sed "s/^/$c  /"; done
+  ```
+
+  A mensagem de um device também ganha um `trace` ao chegar no `agent-mqtt`. O horário dos logs segue `LOG_TIMEZONE` do `.env` (padrão `America/Sao_Paulo`).
 - **Portas em conflito**: `SPA_HOST_PORT`, `GOVAPI_HOST_PORT`, etc no `.env`.
 - **Container fica restarting**: `make status` mostra restart count. `docker logs <container>` pra causa raiz.
 - **`make up` demora ou trava**: healthcheck sequencial aguarda cada serviço ficar healthy. Timeout de 120s por serviço — se estourar, cheque logs.

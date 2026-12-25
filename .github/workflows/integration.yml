@@ -77,6 +77,13 @@ jobs:
           pip install --quiet paho-mqtt==2.1.0
           python3 tests/e2e/e2e.py --zap-session zap.env
 
+      # Everything goes back to a snapshot and the same flows must still work
+      - name: Backup, restore and end to end again
+        run: |
+          make backup backup-test
+          make restore SNAPSHOT=latest INFLUX=1 CONFIRM=restaurar
+          python3 tests/e2e/e2e.py --zap-session zap.env
+
       - name: OWASP ZAP, logged in as a farm user (a High alert fails)
         run: tests/zap/run.sh zap.env zap-out
 
