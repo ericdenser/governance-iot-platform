@@ -1,12 +1,16 @@
 package com.eric.governanceApi.governanceApi.access;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -68,15 +72,18 @@ class AccessProjectorTest {
         verify(writer, times(2)).write(snap);
     }
 
+    // Waits on a semaphore: verify(timeout) can block the very call it waits for in a JVM that has just started
     @Test
-    void aChangeIsFlushedByTheProjectorsOwnThread() {
+    void aChangeIsFlushedByTheProjectorsOwnThread() throws InterruptedException {
+        Semaphore writes = new Semaphore(0);
         when(snapshots.build()).thenReturn(snap);
+        doAnswer(call -> { writes.release(); return null; }).when(writer).write(snap);
         AccessProjector running = new AccessProjector(snapshots, writer, 50, 3_600_000);
         running.start();
         try {
-            org.mockito.Mockito.clearInvocations(writer);
+            assertThat(writes.tryAcquire(5, TimeUnit.SECONDS)).as("full rebuild at startup").isTrue();
             running.onChange(new AccessChanged("a"));
-            verify(writer, org.mockito.Mockito.timeout(2000).atLeastOnce()).write(snap);
+            assertThat(writes.tryAcquire(5, TimeUnit.SECONDS)).as("rebuild after the change").isTrue();
         } finally {
             running.stop();
         }
