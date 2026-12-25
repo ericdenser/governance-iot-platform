@@ -207,11 +207,14 @@ up: check-env net backup-dir  ## Sobe infra + servicos SEM rebuild (usa imagens 
 
 up-build: build up  ## Build + up (usar primeira vez ou apos mudar codigo)
 
-down:  ## Para todos os containers (mantem volumes)
+down:  ## Para todos os containers (mantem volumes); a tela de logs para com monitoring-down
 	@for f in $(SERVICE_COMPOSES) $(INFRA_COMPOSE); do \
 		printf "$(YELLOW)=== down: $$f ===$(RESET)\n"; \
 		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f down; \
 	done
+	@if [ -n "$$(docker ps -q --filter name=iot-monitoring-)" ]; then \
+		printf "A tela de logs continua no ar. Para parar: $(CYAN)make monitoring-down$(RESET)\n"; \
+	fi
 
 restart: check-env  ## Reinicia todos os containers sem rebuild
 	@for f in $(INFRA_COMPOSE) $(SERVICE_COMPOSES); do \

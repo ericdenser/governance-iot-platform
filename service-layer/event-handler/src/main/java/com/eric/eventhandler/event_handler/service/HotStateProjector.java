@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.RedisStreamCommands.XClaimOptions;
@@ -155,7 +156,9 @@ public class HotStateProjector {
             publishLive(deviceId);
             redisTemplate.opsForStream().acknowledge(GROUP, record);
         } catch (Exception e) {
-            log.error("Estado ao vivo não atualizado pelo status, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.error("Estado ao vivo não atualizado pelo status, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
             // sem ACK -> reentrega
         }
     }
@@ -237,7 +240,8 @@ public class HotStateProjector {
             }
             redisTemplate.opsForStream().acknowledge(GROUP, record);
         } catch (Exception e) {
-            log.error("Estado ao vivo não atualizado pela telemetria, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage());
+            log.error("Estado ao vivo não atualizado pela telemetria, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
         }
     }
 
@@ -380,7 +384,7 @@ public class HotStateProjector {
             String json = objectMapper.writeValueAsString(payload);
             redisTemplate.convertAndSend(CHANNEL_DEVICE_LIVE, json);
         } catch (Exception e) {
-            log.warn("Tempo real: estado do device não publicado: {}", e.getMessage());
+            log.warn("Tempo real: estado do device não publicado: {}", e.getMessage(), e instanceof NestedRuntimeException ? null : e);
         }
     }
 

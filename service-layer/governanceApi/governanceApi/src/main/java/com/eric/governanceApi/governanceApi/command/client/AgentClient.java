@@ -11,9 +11,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.util.List;
 import java.util.Map;
@@ -75,7 +77,9 @@ public class AgentClient {
         } catch (InfrastructureException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Comando {} não enviado: o agent-mqtt recusou ou falhou: {}", command, e.getMessage());
+            // a refusal or Keycloak out is one line; anything else is a bug and keeps its stack trace
+            boolean known = e instanceof RestClientException || e instanceof OAuth2AuthorizationException;
+            log.error("Comando {} não enviado: o agent-mqtt recusou ou falhou: {}", command, e.getMessage(), known ? null : e);
             throw new InfrastructureException(ErrorCode.AGENT_UNREACHABLE,
                 "Falha na comunicação com o Agent: " + e.getMessage());
         }

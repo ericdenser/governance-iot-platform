@@ -26,6 +26,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
+import com.google.protobuf.InvalidProtocolBufferException;
 
 // Decodes one device message and forwards it; the device is the one in the topic (the broker ACL vouches for it)
 @Slf4j
@@ -143,9 +144,13 @@ public class DeviceMessageHandler {
             }
         } catch (StreamPublishException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (InvalidProtocolBufferException e) {
             discarded.incrementAndGet();
             log.warn("Mensagem ilegível em {}, descartada: {}", topic, e.getMessage());
+        } catch (Exception e) {
+            // unexpected (a bug), not the device's fault
+            discarded.incrementAndGet();
+            log.error("Falha ao tratar a mensagem de {}, descartada", topic, e);
         }
     }
 

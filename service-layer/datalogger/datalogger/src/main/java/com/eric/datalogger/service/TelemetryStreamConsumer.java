@@ -37,6 +37,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.lettuce.core.RedisBusyException;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import com.influxdb.exceptions.InfluxException;
 
 @Service
 @Slf4j
@@ -206,7 +207,9 @@ public class TelemetryStreamConsumer {
                     return;
                 } catch (Exception e) {
                     discarded.incrementAndGet();
-                    log.error("Leitura recusada pelo InfluxDB, descartada ({}), device {}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage());
+                    // a refused value is one line; anything else is a bug and keeps its stack trace
+                    log.error("Leitura não gravada, descartada ({}), device {}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage(),
+                            e instanceof InfluxException ? null : e);
                 }
             }
         } finally {

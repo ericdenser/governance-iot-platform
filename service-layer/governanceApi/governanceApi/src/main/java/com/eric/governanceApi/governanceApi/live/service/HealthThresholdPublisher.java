@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -73,7 +74,9 @@ public class HealthThresholdPublisher {
             redis.rename(TEMP_HIGH_TMP, TEMP_HIGH_KEY);
             log.debug("Health thresholds published for {} device(s)", limits.size());
         } catch (RuntimeException e) {
-            log.warn("Limites de temperatura não publicados no Redis: {}", e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.warn("Limites de temperatura não publicados no Redis: {}", e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
         }
     }
 }

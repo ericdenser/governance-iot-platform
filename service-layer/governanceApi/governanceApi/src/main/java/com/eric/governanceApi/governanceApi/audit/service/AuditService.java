@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.audit.service;
 
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -36,7 +37,9 @@ public class AuditService {
             entry.setErrorMessage(errorMessage);
             auditLogRepository.save(entry);
         } catch (Exception e) {
-            log.warn("Falha ao registrar audit log para acao {}: {}", action, e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.warn("Falha ao registrar audit log para acao {}: {}", action, e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
         }
     }
 }

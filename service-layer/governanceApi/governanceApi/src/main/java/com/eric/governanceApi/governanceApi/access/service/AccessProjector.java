@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -76,7 +77,9 @@ public class AccessProjector {
             writer.write(snapshots.build());
         } catch (RuntimeException e) {
             dirty.set(true);
-            log.warn("Projeção de acesso não atualizada, nova tentativa em seguida: {}", e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.warn("Projeção de acesso não atualizada, nova tentativa em seguida: {}", e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
         }
     }
 }

@@ -136,7 +136,7 @@ loki.process "platform" {
 
 	// Start-up remarks that ask for nothing, or the normal life of a stack over HTTP
 	stage.match {
-		selector = "{level=~\"WARN|ERROR\"} |~ \"Memory overcommit must be enabled|nats-port argument|no usable system locales|Non-secure context detected|relation .(migration_model|public.databasechangeloglock). does not exist\""
+		selector = "{level=~\"WARN|ERROR\"} |~ \"Memory overcommit must be enabled|nats-port argument|no usable system locales|Non-secure context detected|Deprecated features |shouldAttachRoute|Request received during bootstrapping|is now ready to exit|relation .(migration_model|public.databasechangeloglock). does not exist\""
 
 		stage.static_labels {
 			values = {level = "INFO"}

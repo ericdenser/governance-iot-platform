@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.connection.stream.MapRecord;
@@ -226,7 +227,8 @@ public class LiveHub {
         try {
             version = scope.version();
         } catch (RuntimeException e) {
-            log.warn("Tempo real: acesso dos conectados não foi conferido: {}", e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.warn("Tempo real: acesso dos conectados não foi conferido: {}", e.getMessage(), e instanceof NestedRuntimeException ? null : e);
             return;
         }
         if (version.equals(seenVersion)) return;
@@ -243,7 +245,7 @@ public class LiveHub {
                 else s.allow(now);
             } catch (RuntimeException e) {
                 complete = false;
-                log.warn("Tempo real: acesso de {} não foi conferido: {}", s.caller().sub(), e.getMessage());
+                log.warn("Tempo real: acesso de {} não foi conferido: {}", s.caller().sub(), e.getMessage(), e instanceof NestedRuntimeException ? null : e);
             }
         }
         if (complete) seenVersion = version;

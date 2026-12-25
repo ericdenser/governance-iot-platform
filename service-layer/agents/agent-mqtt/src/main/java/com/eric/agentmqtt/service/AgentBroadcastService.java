@@ -14,6 +14,7 @@ import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.eclipse.paho.client.mqttv3.MqttException;
 
 @Slf4j
 @Service
@@ -98,7 +99,9 @@ public class AgentBroadcastService {
                 mqttAgent.publish(topic, json, 1, false);
                 published.add(targetDev);
             } catch (Exception e) {
-                log.error("Comando não publicado no broker: {}", e.getMessage());
+                // an outage is one line; anything else is a bug and keeps its stack trace
+                boolean outage = e instanceof IllegalStateException || e.getCause() instanceof MqttException;
+                log.error("Comando não publicado no broker: {}", e.getMessage(), outage ? null : e);
                 failed.add(targetDev);
             }
         }

@@ -3,6 +3,7 @@ package com.eric.governanceApi.governanceApi.live.service;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -50,7 +51,9 @@ public class LiveStateSubscriber implements MessageListener{
 
             sseRegistry.broadcast(deviceId, objectMapper.writeValueAsString(parsed));
         } catch (Exception e) {
-            log.warn("Tempo real: mensagem descartada: {}", e.getMessage());
+            // an outage is one line; anything else is a bug and keeps its stack trace
+            log.warn("Tempo real: mensagem descartada: {}", e.getMessage(),
+                    e instanceof NestedRuntimeException ? null : e);
         }
     }
 

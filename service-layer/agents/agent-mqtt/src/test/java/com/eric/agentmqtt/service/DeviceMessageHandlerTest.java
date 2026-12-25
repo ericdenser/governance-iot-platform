@@ -1,6 +1,7 @@
 package com.eric.agentmqtt.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
@@ -13,7 +14,10 @@ import static org.mockito.Mockito.verify;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import com.eric.agent.proto.DeviceError;
 import com.eric.agent.proto.DeviceTelemetry;
@@ -22,6 +26,7 @@ import com.eric.agentmqtt.model.ErrorDTO;
 import com.eric.agentmqtt.model.TelemetryDTO;
 
 // The broker ACL only proves who owns the topic, so the topic decides which device a message belongs to
+@ExtendWith(OutputCaptureExtension.class)
 class DeviceMessageHandlerTest {
 
     static final String MINE = "11111111-1111-1111-1111-111111111111";
@@ -82,6 +87,19 @@ class DeviceMessageHandlerTest {
     void undecodablePayloadIsDropped() {
         handler.handle("telemetry/" + MINE, new byte[]{(byte) 0xff, 0x01, 0x02});
         verify(telemetry, never()).forwardTelemetryToDataLogger(any());
+    }
+
+    // Garbage from a device is one line; an error of ours keeps the line of code and is not blamed on the message
+    @Test
+    void onlyAnUnexpectedErrorCarriesAStackTrace(CapturedOutput out) {
+        handler.handle("telemetry/" + MINE, new byte[]{(byte) 0xff, 0x01, 0x02});
+        assertTrue(out.getOut().contains("Mensagem ilegível"), out.getOut());
+        assertFalse(out.getOut().contains("\tat "), out.getOut());
+
+        doThrow(new IllegalArgumentException("a bug")).when(telemetry).forwardTelemetryToDataLogger(any());
+        handler.handle("telemetry/" + MINE, telemetryOf(MINE));
+        assertTrue(out.getOut().contains("IllegalArgumentException: a bug"), out.getOut());
+        assertTrue(out.getOut().contains("\tat "), out.getOut());
     }
 
     private TelemetryDTO forwarded(DeviceTelemetry.Builder b) {

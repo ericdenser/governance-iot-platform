@@ -2,6 +2,7 @@ package com.eric.eventhandler.event_handler.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -17,7 +18,11 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.RecordId;
@@ -29,6 +34,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 // A status redelivered late by the PEL sweep must not bring back an old status or an old last_seen
+@ExtendWith(OutputCaptureExtension.class)
 class HotStateStatusTest {
 
     static final Instant SENT = Instant.parse("2026-12-14T12:40:00Z");
@@ -85,6 +91,20 @@ class HotStateStatusTest {
         projector.handleStatus(status(15, SENT, ARRIVED));
         verify(hash, never()).putAll(anyString(), any());
         verify(stream).acknowledge(eq("hotstate-group"), any(MapRecord.class));
+    }
+
+    // A bug needs the line of code; a known outage needs only the sentence
+    @Test
+    void onlyAnUnexpectedErrorCarriesAStackTrace(CapturedOutput out) {
+        when(hash.multiGet(anyString(), anyCollection())).thenThrow(new RedisConnectionFailureException("redis down"));
+        projector.handleStatus(status(8, SENT, ARRIVED));
+        assertTrue(out.getOut().contains("redis down"), out.getOut());
+        assertFalse(out.getOut().contains("\tat "), out.getOut());
+
+        when(redis.opsForHash()).thenThrow(new IllegalArgumentException("a bug"));
+        projector.handleStatus(status(8, SENT, ARRIVED));
+        assertTrue(out.getOut().contains("IllegalArgumentException: a bug"), out.getOut());
+        assertTrue(out.getOut().contains("\tat "), out.getOut());
     }
 
     @Test
