@@ -69,7 +69,7 @@ compila de novo), e só com `ci.yml` e `security.yml` verdes no mesmo commit. A 
 não mexe na stack não publica nada: vale a versão anterior. Não há `latest`.
 
 Na máquina: `make version` usa a mais nova, `make version VERSION=abc1234` uma específica (também serve para voltar) e
-`make version VERSION=local` volta a compilar. Nenhuma imagem tem senha, endereço ou chave: tudo vem do `.env` ao subir.
+`make version VERSION=local` volta a compilar. Nenhuma imagem tem senha, endereço ou chave: tudo vem do `.env` e de `secrets/` ao subir.
 
 Publicação que falhou por um teste instável: rode de novo o workflow que falhou e depois o job `publish`.
 

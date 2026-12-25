@@ -19,27 +19,21 @@ services:
     user: "${BACKUP_UID:-1000}:${BACKUP_UID:-1000}"
     environment:
       TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
-      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?BACKUP_PASSWORD missing in .env (make init-secrets)}
       BACKUP_INTERVAL_S: ${BACKUP_INTERVAL_S:-3600}
       BACKUP_REMOTE_REPOSITORY: ${BACKUP_REMOTE_REPOSITORY:-}
-      BACKUP_REMOTE_ACCESS_KEY: ${BACKUP_REMOTE_ACCESS_KEY:-}
-      BACKUP_REMOTE_SECRET_KEY: ${BACKUP_REMOTE_SECRET_KEY:-}
-      BACKUP_HTTPS_PROXY: ${BACKUP_HTTPS_PROXY:-}
       PGHOST: ${POSTGRES_HOST:-postgres}
       PGUSER: ${POSTGRES_USER}
-      PGPASSWORD: ${POSTGRES_PASSWORD}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_BUCKET: ${MINIO_BUCKET:-firmware}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
       INFLUX_URL: ${INFLUX_URL:-http://influxdb:8086}
-      INFLUX_TOKEN: ${INFLUX_TOKEN}
     volumes:
       # Outside the docker volumes: make clean does not reach it
       - ${BACKUP_DIR:-${HOME}/governance-iot-backup}:/repo
       - backup_work:/work
       # The folder, not the file: tools that rewrite the .env create a new file, which a file mount would not see
       - ../..:/stack:ro
+      # Every password: it reads the ones it uses and copies all of them, or a restored stack would not open
+      - ${SECRETS_DIR:-../../secrets}:/secrets:ro
     read_only: true
     tmpfs:
       - /tmp

@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Connects the alerts to a Telegram bot: checks the token, finds the chat, saves both in .env, sends a test message
+# Connects the alerts to a Telegram bot: checks the token, finds the chat, saves both, sends a test message
 set -euo pipefail
 
 ENV_FILE="${1:-.env}"
+SECRETS="$(dirname "$0")/secrets.sh"
 [ -f "$ENV_FILE" ] || { echo "ERRO: $ENV_FILE não encontrado" >&2; exit 1; }
-
-value_of() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- || true; }
 
 # Same file and permissions; the value never goes in a process argument
 save() {
@@ -16,7 +15,7 @@ save() {
   printf '%s\n' "$new" > "$ENV_FILE"
 }
 
-proxy=$(value_of ALERT_HTTPS_PROXY)
+proxy=$("$SECRETS" get ALERT_HTTPS_PROXY)
 [ -z "$proxy" ] || export https_proxy="$proxy"
 
 # The address holds the token, so curl reads it from its input
@@ -26,7 +25,7 @@ api() {
   curl -sS --max-time 20 -K - "$@" <<< "url = \"https://api.telegram.org/bot$token/$method\""
 }
 
-token=$(value_of ALERT_TELEGRAM_BOT_TOKEN)
+token=$("$SECRETS" get ALERT_TELEGRAM_BOT_TOKEN)
 if [ -z "$token" ]; then
   echo "1. No Telegram, abra o @BotFather, mande /newbot e siga as perguntas. Ele devolve um token."
   read -rsp "   Cole o token aqui (não aparece na tela): " token
@@ -62,6 +61,6 @@ done
 
 sent=$(api sendMessage --data-urlencode "chat_id=$chat" --data-urlencode "text=Governance IoT: os alertas vão chegar aqui.")
 [[ "$sent" == *'"ok":true'* || "$sent" == *'"ok": true'* ]] || { echo "ERRO: o Telegram não entregou a mensagem de teste" >&2; exit 1; }
-save ALERT_TELEGRAM_BOT_TOKEN "$token"
+printf %s "$token" | "$SECRETS" set ALERT_TELEGRAM_BOT_TOKEN
 save ALERT_TELEGRAM_CHAT_ID "$chat"
-echo "OK: mensagem de teste enviada, dados salvos no .env"
+echo "OK: mensagem de teste enviada, dados salvos"

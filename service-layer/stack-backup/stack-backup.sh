@@ -10,7 +10,11 @@ read -ra DBS <<<"${BACKUP_DATABASES:-cmdb_iot keycloak event_handler}"
 EVERY_S="${BACKUP_INTERVAL_S:-3600}"
 KEEP=(--keep-hourly 24 --keep-daily 7 --keep-weekly 4 --keep-monthly 6)
 
-export PGHOST PGUSER PGPASSWORD PGCONNECT_TIMEOUT=10
+for secret in BACKUP_PASSWORD POSTGRES_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY INFLUX_TOKEN \
+  BACKUP_REMOTE_ACCESS_KEY BACKUP_REMOTE_SECRET_KEY BACKUP_HTTPS_PROXY; do
+  printf -v "$secret" %s "$(cat "/secrets/$secret")"
+done
+export PGHOST PGUSER PGPASSWORD="$POSTGRES_PASSWORD" PGCONNECT_TIMEOUT=10
 export RESTIC_REPOSITORY=/repo RESTIC_PASSWORD="${BACKUP_PASSWORD:?}" RESTIC_CACHE_DIR=$WORK/cache RESTIC_HOST=stack
 export RCLONE_CONFIG=/dev/null RCLONE_CONFIG_MINIO_TYPE=s3 RCLONE_CONFIG_MINIO_PROVIDER=Minio \
   RCLONE_CONFIG_MINIO_ENDPOINT="$MINIO_ENDPOINT" RCLONE_CONFIG_MINIO_ACCESS_KEY_ID="$MINIO_ACCESS_KEY" \
@@ -56,15 +60,15 @@ dump_db() {
 }
 
 backup_stack() {
-  rm -rf "$CUR/postgres"; mkdir -p "$CUR/postgres" "$CUR/minio"
+  rm -rf "$CUR/postgres" "$CUR/secrets"; mkdir -p "$CUR/postgres" "$CUR/minio"
   local db
   for db in "${DBS[@]}"; do dump_db "$db" || fail "dump do banco $db"; done
   rclone sync -q "minio:$MINIO_BUCKET" "$CUR/minio" || fail "cópia do MinIO"
   find "$CUR/minio" -type f | wc -l > "$CUR/minio.count"
-  cp /stack/.env "$CUR/env"
+  cp /stack/.env "$CUR/env"; cp -R /secrets "$CUR/secrets"
   restic backup -q --tag stack "$CUR" || fail "gravação no repositório"
   # The clear copies hold every secret of the stack: they live only while the snapshot is written
-  rm -rf "$CUR/postgres" "$CUR/env"
+  rm -rf "$CUR/postgres" "$CUR/env" "$CUR/secrets"
 }
 
 backup_influx() {
@@ -129,6 +133,8 @@ check() {
   done
   [ "$(find "$files/minio" -type f | wc -l)" = "$(cat "$files/minio.count")" ] || fail "arquivos do MinIO faltando"
   [ -s "$files/env" ] || fail ".env ausente do backup"
+  # A backup from before the passwords left the .env has them there
+  [ -s "$files/secrets/POSTGRES_PASSWORD" ] || grep -q '^POSTGRES_PASSWORD=.' "$files/env" || fail "senhas ausentes do backup"
   mark check; echo ok > "$STATE/check_result"
   log "teste de restauração: ok"
 }

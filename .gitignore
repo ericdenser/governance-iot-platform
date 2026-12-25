@@ -49,6 +49,8 @@ tips.txt
 service-layer/governanceApi/governanceApi/data/
 .venv-nvs/
 
+# Passwords, one file each (make init-secrets)
+/secrets/
 # Keycloak realm renderizado 
 deploy/keycloak/iot-realm.json
 

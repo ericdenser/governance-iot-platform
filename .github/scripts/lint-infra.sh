@@ -38,9 +38,8 @@ run "shellcheck" shellcheck --severity=warning "${scripts[@]}"
 # DL3064: the proxy build args are used only in the builder stage; DL3018: apk versions leave the mirror within weeks
 run "hadolint (Dockerfiles)" hadolint --failure-threshold warning --ignore DL3064 --ignore DL3018 "${dockerfiles[@]}"
 
-# Placeholders for the variables compose refuses to start without
 env_file=$(mktemp)
-sed -E 's/^(HOST_IP)=.*/\1=127.0.0.1/; s/^([A-Z_]*(PASSWORD|SECRET|TOKEN|KEY))=$/\1=lint-placeholder/' .env.example > "$env_file"
+sed -E 's/^(HOST_IP)=.*/\1=127.0.0.1/' .env.example > "$env_file"
 compose_ok() {
   for f in "${composes[@]}"; do
     docker compose --env-file "$env_file" -f "$f" config --quiet || { echo "$f"; return 1; }

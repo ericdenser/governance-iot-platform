@@ -194,6 +194,8 @@ jobs:
           persist-credentials: false
       - name: Workflows, shell scripts, Dockerfiles, compose files
         run: .github/scripts/lint-infra.sh
+      - name: Password files (scripts/secrets.sh)
+        run: tests/secrets/run.sh
 
   # The one check to require on the branch: skipped jobs count as fine, failed ones do not
   ci-ok:

@@ -6,7 +6,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+source scripts/load-env.sh
 
 KC_CONTAINER="${KEYCLOAK_CONTAINER_NAME:-iot-keycloak}"
 REALM="${KEYCLOAK_REALM:-IOT-REALM}"
@@ -17,8 +17,8 @@ kcadm() { docker exec "$KC_CONTAINER" /opt/keycloak/bin/kcadm.sh "$@"; }
 
 # Keycloak may still be starting right after "up"; wait up to 2 min for the login to work
 for i in $(seq 1 60); do
-    kcadm config credentials --server http://localhost:8080 --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null 2>&1 && break
-    [ "$i" -eq 60 ] && { echo "Keycloak nao respondeu (ou a senha do admin do master no .env esta errada)"; exit 1; }
+    kcadm config credentials --server "$KC_LOCAL" --realm master --user "$KC_USER" --password "$KC_PASS" >/dev/null 2>&1 && break
+    [ "$i" -eq 60 ] && { echo "Keycloak nao respondeu (ou KEYCLOAK_ADMIN_PASSWORD nao e a do admin do master)"; exit 1; }
     sleep 2
 done
 

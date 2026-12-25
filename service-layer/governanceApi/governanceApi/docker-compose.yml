@@ -10,6 +10,14 @@ x-security: &default-security
   cap_drop:
     - ALL
 
+# One file per password, made by make init-secrets; each service sees only its own, in /run/secrets
+secrets:
+  POSTGRES_PASSWORD: {file: "${SECRETS_DIR:-../../../secrets}/POSTGRES_PASSWORD"}
+  REDIS_STREAMS_PASSWORD: {file: "${SECRETS_DIR:-../../../secrets}/REDIS_STREAMS_PASSWORD"}
+  GOVAPI_CLIENT_SECRET: {file: "${SECRETS_DIR:-../../../secrets}/GOVAPI_CLIENT_SECRET"}
+  MINIO_ACCESS_KEY: {file: "${SECRETS_DIR:-../../../secrets}/MINIO_ACCESS_KEY"}
+  MINIO_SECRET_KEY: {file: "${SECRETS_DIR:-../../../secrets}/MINIO_SECRET_KEY"}
+
 services:
   govapi:
     image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-govapi:${IMAGE_VERSION:-local}
@@ -29,18 +37,17 @@ services:
       - "${GOVAPI_HOST_BIND:-127.0.0.1}:${GOVAPI_HOST_PORT:-8082}:8082"
     environment:
       LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
+      # Every file in /run/secrets is a property with its name
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${GOVAPI_DB:-cmdb_iot}
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}
       REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
-      REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
       KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
       KEYCLOAK_ADMIN_URL: ${KEYCLOAK_ADMIN_URL} 
       GOVAPI_CLIENT_ID: ${GOVAPI_CLIENT_ID:-gov-api}
-      GOVAPI_CLIENT_SECRET: ${GOVAPI_CLIENT_SECRET}
       DEVICE_TOKEN_LIFESPAN_S: ${DEVICE_TOKEN_LIFESPAN_S:-300}
       DEVICE_MQTT_URI: ${DEVICE_MQTT_URI:-}
       DEVICE_KEYCLOAK_URL: ${DEVICE_KEYCLOAK_URL:-}
@@ -51,13 +58,12 @@ services:
       GOVAPI_URL: ${GOVAPI_URL:-http://govapi:8082}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET:-firmware}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       NVS_PYTHON_PATH: ${NVS_PYTHON_PATH:-/opt/nvs-venv/bin/python3}
       NVS_SCRIPT_PATH: ${NVS_SCRIPT_PATH:-}
       SPRING_JPA_HIBERNATE_DDL_AUTO: ${SPRING_JPA_HIBERNATE_DDL_AUTO:-validate}
+    secrets: [POSTGRES_PASSWORD, REDIS_STREAMS_PASSWORD, GOVAPI_CLIENT_SECRET, MINIO_ACCESS_KEY, MINIO_SECRET_KEY]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/livez 2>/dev/null | grep -q UP || exit 1"]
       interval: 10s

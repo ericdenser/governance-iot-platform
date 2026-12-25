@@ -201,7 +201,9 @@ class Cfg:
         self.bff = f"http://{self.host}:{env.get('BFF_HOST_PORT', '8083')}"
         self.keycloak = f"http://{self.host}:{env.get('KEYCLOAK_HOST_PORT', '8080')}"
         self.mqtt_port = int(env.get("MQTT_TCP_HOST_PORT", "1883"))
-        self.admin_password = env["IOT_ADMIN_PASSWORD"]
+        folder = env.get("SECRETS_DIR") or os.path.join(os.path.dirname(os.path.abspath(path)), "secrets")
+        with open(os.path.join(folder, "IOT_ADMIN_PASSWORD")) as f:
+            self.admin_password = f.read()
 
 
 def surface(cfg):

@@ -10,6 +10,11 @@ x-security: &default-security
   cap_drop:
     - ALL
 
+# One file per password, made by make init-secrets; each service sees only its own, in /run/secrets
+secrets:
+  REDIS_STREAMS_PASSWORD: {file: "${SECRETS_DIR:-../../secrets}/REDIS_STREAMS_PASSWORD"}
+  INFLUX_READ_TOKEN: {file: "${SECRETS_DIR:-../../secrets}/INFLUX_READ_TOKEN"}
+
 services:
   data-access:
     image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-data-access:${IMAGE_VERSION:-local}
@@ -28,17 +33,18 @@ services:
     # No ports: the platform BFF reaches it on app-net; consumer projects only on data-access-net
     environment:
       LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
+      # Every file in /run/secrets is a property with its name
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
       KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
       REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}
       REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
-      REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
       INFLUX_URL: ${INFLUX_URL:-http://influxdb:8086}
       INFLUX_ORG: ${INFLUX_ORG:-mackenzie}
       INFLUX_BUCKET: ${INFLUX_BUCKET:-telemetry_bucket}
-      # Read-only token (make influx-read-token); empty keeps /devices up and answers 503 on history
-      INFLUX_READ_TOKEN: ${INFLUX_READ_TOKEN:-}
+    # INFLUX_READ_TOKEN (make influx-read-token): empty keeps /devices up and answers 503 on history
+    secrets: [REDIS_STREAMS_PASSWORD, INFLUX_READ_TOKEN]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8091/livez 2>/dev/null | grep -q UP || exit 1"]
       interval: 10s

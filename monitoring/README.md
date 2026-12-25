@@ -4,7 +4,7 @@ Os logs da plataforma num lugar só (30 dias), os números de cada serviço (90 
 É opcional: a plataforma funciona igual sem ela.
 
 ```bash
-make monitoring-up      # http://localhost:3300, usuário admin, senha em GRAFANA_ADMIN_PASSWORD no .env
+make monitoring-up      # http://localhost:3300, usuário admin; senha: scripts/secrets.sh get GRAFANA_ADMIN_PASSWORD
 make monitoring-down    # para; o que já foi guardado fica
 make alerts-telegram    # liga os alertas a um bot do Telegram
 ```
@@ -52,7 +52,7 @@ São oito, de propósito: alerta demais deixa de ser lido.
 
 Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enquanto durar, e outra avisa quando resolve.
 
-**Ligar ao Telegram** (gratuito): `make alerts-telegram`. O comando pede o token que o @BotFather dá, espera você escrever para o bot (ou para o grupo onde ele está), pergunta se é aquele chat e manda um teste. Sem isso os alertas aparecem só na tela **Plataforma**. Máquina que só sai por proxy: `ALERT_HTTPS_PROXY` no `.env`.
+**Ligar ao Telegram** (gratuito): `make alerts-telegram`. O comando pede o token que o @BotFather dá, espera você escrever para o bot (ou para o grupo onde ele está), pergunta se é aquele chat e manda um teste. Sem isso os alertas aparecem só na tela **Plataforma**. Máquina que só sai por proxy: grave o endereço dele em `secrets/ALERT_HTTPS_PROXY`.
 
 `make down` também dispara "Serviço parado": para parar tudo de propósito, rode `make monitoring-down` antes.
 

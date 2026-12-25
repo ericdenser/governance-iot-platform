@@ -63,16 +63,12 @@ jobs:
           if [ "$HIT" = true ]; then
             zstd -dc /tmp/broker.tar.zst | docker load
           else
-            make init-secrets SETUP_FILLS_ADMIN=1
-            KEYCLOAK_ADMIN_PASSWORD=unused IOT_ADMIN_PASSWORD=unused docker compose build mosquitto
+            docker compose build mosquitto
             docker save "$IMAGE" | zstd -q -o /tmp/broker.tar.zst
           fi
 
       - name: Whole stack from scratch (make setup)
-        run: |
-          # The Keycloak container (uid 1000) writes the rendered realm here
-          chmod a+w deploy/keycloak
-          make setup
+        run: make setup
 
       - name: End to end
         run: |

@@ -24,15 +24,17 @@ pg() { docker exec sbt-pg psql -qXAt -U admin -d "$1" -c "$2"; }
 flux() { docker exec sbt-influx influx "$@" --org o --token $TOKEN; }
 rcl() { docker exec sbt-backup sh -c "RCLONE_CONFIG=/dev/null RCLONE_CONFIG_M_TYPE=s3 RCLONE_CONFIG_M_PROVIDER=Minio RCLONE_CONFIG_M_ENDPOINT=http://sbt-minio:9000 RCLONE_CONFIG_M_ACCESS_KEY_ID=admin RCLONE_CONFIG_M_SECRET_ACCESS_KEY=password1 rclone $1"; }
 sb() { docker exec sbt-backup stack-backup "$@"; }
+secret() { printf %s "$2" > "$DIR/secrets/$1"; }
 # start <password>: the container idles, each command is run by the test
 start() {
   docker rm -f sbt-backup >/dev/null 2>&1 || true
+  secret BACKUP_PASSWORD "$1"
   docker run -d --init --name sbt-backup --user "$(id -u):$(id -g)" --network $NET --read-only --tmpfs /tmp --cap-drop ALL --memory 384m \
-    -v "$DIR/repo":/repo -v "$DIR/stack":/stack:ro -v sbt-work:/work \
-    -e BACKUP_PASSWORD="$1" -e PGHOST=sbt-pg -e PGUSER=admin -e PGPASSWORD=pw \
-    -e MINIO_ENDPOINT=http://sbt-minio:9000 -e MINIO_BUCKET=firmware -e MINIO_ACCESS_KEY=admin -e MINIO_SECRET_KEY=password1 \
-    -e INFLUX_URL=http://sbt-influx:8086 -e INFLUX_TOKEN=$TOKEN \
-    -e BACKUP_REMOTE_REPOSITORY=s3:http://sbt-minio:9000/remote/stack -e BACKUP_REMOTE_ACCESS_KEY=admin -e BACKUP_REMOTE_SECRET_KEY=password1 \
+    -v "$DIR/repo":/repo -v "$DIR/stack":/stack:ro -v "$DIR/secrets":/secrets:ro -v sbt-work:/work \
+    -e PGHOST=sbt-pg -e PGUSER=admin \
+    -e MINIO_ENDPOINT=http://sbt-minio:9000 -e MINIO_BUCKET=firmware \
+    -e INFLUX_URL=http://sbt-influx:8086 \
+    -e BACKUP_REMOTE_REPOSITORY=s3:http://sbt-minio:9000/remote/stack \
     --entrypoint sleep $IMAGE infinity >/dev/null
 }
 readings() { flux query 'from(bucket:"tb") |> range(start:0) |> count()' 2>/dev/null | grep -oE '[0-9]+ *$' | tr -d ' ' || true; }
@@ -43,7 +45,9 @@ docker run -d --name sbt-pg --network $NET --tmpfs /var/lib/postgresql/data -e P
 docker run -d --name sbt-minio --network $NET -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD=password1 "$MINIO_IMAGE" server /data >/dev/null
 docker run -d --name sbt-influx --network $NET -e DOCKER_INFLUXDB_INIT_MODE=setup -e DOCKER_INFLUXDB_INIT_USERNAME=admin -e DOCKER_INFLUXDB_INIT_PASSWORD=password1 \
   -e DOCKER_INFLUXDB_INIT_ORG=o -e DOCKER_INFLUXDB_INIT_BUCKET=tb -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$TOKEN influxdb:2.10-alpine >/dev/null
-mkdir -p "$DIR/repo" "$DIR/stack"; echo "SECRET=one" > "$DIR/stack/.env"
+mkdir -p "$DIR/repo" "$DIR/stack" "$DIR/secrets"; echo "SETTING=one" > "$DIR/stack/.env"
+secret POSTGRES_PASSWORD pw; secret INFLUX_TOKEN $TOKEN; secret BACKUP_HTTPS_PROXY ""
+secret MINIO_ACCESS_KEY admin; secret MINIO_SECRET_KEY password1; secret BACKUP_REMOTE_ACCESS_KEY admin; secret BACKUP_REMOTE_SECRET_KEY password1
 start right-password
 for _ in $(seq 60); do
   docker exec sbt-pg psql -qh 127.0.0.1 -U admin -d cmdb_iot -c 'select 1' >/dev/null 2>&1 && flux bucket list >/dev/null 2>&1 && rcl "mkdir m:firmware" >/dev/null 2>&1 && break
@@ -64,14 +68,16 @@ rcl "mkdir m:remote"
 expect "backup com o banco em uso" sb run
 expect "saúde depois do backup" sb health
 expect "teste de restauração" sb check
-expect "nenhuma cópia em claro fica no disco" docker exec sbt-backup sh -c '! ls /work/current/postgres /work/current/env /work/influx /work/check 2>/dev/null | grep -q .'
-expect "cópia remota tem os dois backups" docker exec sbt-backup sh -c 'n=$(AWS_ACCESS_KEY_ID=admin AWS_SECRET_ACCESS_KEY=password1 RESTIC_PASSWORD=$BACKUP_PASSWORD RESTIC_CACHE_DIR=/tmp/c timeout 20 restic -r $BACKUP_REMOTE_REPOSITORY snapshots --json | grep -o "\"short_id\"" | wc -l); [ "$n" = 2 ]'
+expect "nenhuma cópia em claro fica no disco" docker exec sbt-backup sh -c '! ls /work/current/postgres /work/current/env /work/current/secrets /work/influx /work/check 2>/dev/null | grep -q .'
+expect "cópia remota tem os dois backups" docker exec sbt-backup sh -c 'n=$(AWS_ACCESS_KEY_ID=admin AWS_SECRET_ACCESS_KEY=password1 RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/tmp/c timeout 20 restic -r $BACKUP_REMOTE_REPOSITORY snapshots --json | grep -o "\"short_id\"" | wc -l); [ "$n" = 2 ]'
 
 sleep 1; before=$(pg cmdb_iot 'select count(*) from devices')
 # sed -i and mv leave a new file in place of the old one
-echo "SECRET=two" > "$DIR/stack/new"; mv "$DIR/stack/new" "$DIR/stack/.env"
+echo "SETTING=two" > "$DIR/stack/new"; mv "$DIR/stack/new" "$DIR/stack/.env"
 expect "segundo backup" sb run
-expect "o .env copiado é o atual" docker exec sbt-backup sh -c 'RESTIC_PASSWORD=$BACKUP_PASSWORD RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/env | grep -q SECRET=two'
+expect "o .env copiado é o atual" docker exec sbt-backup sh -c 'RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/env | grep -q SETTING=two'
+expect "as senhas estão no backup" docker exec sbt-backup sh -c '[ "$(RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/secrets/POSTGRES_PASSWORD)" = pw ]'
+expect "e fora do docker inspect" sh -c '! docker inspect sbt-backup | grep -q -e right-password -e '"$TOKEN"
 
 pg cmdb_iot 'drop table devices'; pg keycloak 'update client set secret=$$lost$$'; docker exec sbt-pg dropdb -U admin event_handler
 rcl "delete m:firmware"; flux delete --bucket tb --start 1970-01-01T00:00:00Z --stop 2100-01-01T00:00:00Z

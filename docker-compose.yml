@@ -4,6 +4,30 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
+# The password goes in a file only Redis reads: on the command line, docker inspect would show it
+x-redis-entrypoint: &redis-entrypoint
+  - sh
+  - -c
+  - >-
+    umask 077; { printf 'requirepass '; cat /run/secrets/redis_password; echo; } > /tmp/redis.conf;
+    chown redis /tmp/redis.conf; exec docker-entrypoint.sh redis-server /tmp/redis.conf "$$@"
+  - sh
+x-redis-health: &redis-health ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping | grep -q PONG"]
+
+# One file per password, made by make init-secrets; each service sees only its own, in /run/secrets
+secrets:
+  POSTGRES_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/POSTGRES_PASSWORD"}
+  REDIS_SESSION_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/REDIS_SESSION_PASSWORD"}
+  REDIS_STREAMS_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/REDIS_STREAMS_PASSWORD"}
+  INFLUX_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/INFLUX_PASSWORD"}
+  INFLUX_TOKEN: {file: "${SECRETS_DIR:-./secrets}/INFLUX_TOKEN"}
+  MINIO_ROOT_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/MINIO_ROOT_PASSWORD"}
+  KEYCLOAK_ADMIN_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/KEYCLOAK_ADMIN_PASSWORD"}
+  IOT_ADMIN_PASSWORD: {file: "${SECRETS_DIR:-./secrets}/IOT_ADMIN_PASSWORD"}
+  GOVAPI_CLIENT_SECRET: {file: "${SECRETS_DIR:-./secrets}/GOVAPI_CLIENT_SECRET"}
+  BFF_CLIENT_SECRET: {file: "${SECRETS_DIR:-./secrets}/BFF_CLIENT_SECRET"}
+  AGENT_MQTT_CLIENT_SECRET: {file: "${SECRETS_DIR:-./secrets}/AGENT_MQTT_CLIENT_SECRET"}
+
 services:
 
   # ── INFRAESTRUTURA ────────────────────────────────────────────────────────────
@@ -52,8 +76,9 @@ services:
       - "${INTERNAL_HOST_BIND:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/POSTGRES_PASSWORD
       POSTGRES_DB: cmdb_iot
+    secrets: [POSTGRES_PASSWORD]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init-databases.sql:/docker-entrypoint-initdb.d/init.sql
@@ -75,15 +100,15 @@ services:
   redis:
     image: redis:7-alpine
     container_name: iot-redis
-    command: ["redis-server", "--requirepass", "${REDIS_SESSION_PASSWORD:?REDIS_SESSION_PASSWORD missing in .env (make init-secrets)}"]
-    environment:
-      REDISCLI_AUTH: ${REDIS_SESSION_PASSWORD}
+    entrypoint: *redis-entrypoint
+    secrets:
+      - {source: REDIS_SESSION_PASSWORD, target: redis_password}
     ports:
       - "${INTERNAL_HOST_BIND:-127.0.0.1}:${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      test: *redis-health
       interval: 10s
       timeout: 3s
       retries: 5
@@ -100,21 +125,20 @@ services:
   redis-streams:
     image: redis:7-alpine
     container_name: iot-redis-streams
+    entrypoint: *redis-entrypoint
     command: >
-      redis-server
       --appendonly yes
       --appendfsync everysec
       --maxmemory 512mb
       --maxmemory-policy noeviction
-      --requirepass ${REDIS_STREAMS_PASSWORD:?REDIS_STREAMS_PASSWORD missing in .env (make init-secrets)}
-    environment:
-      REDISCLI_AUTH: ${REDIS_STREAMS_PASSWORD}
+    secrets:
+      - {source: REDIS_STREAMS_PASSWORD, target: redis_password}
     ports:
       - "${INTERNAL_HOST_BIND:-127.0.0.1}:${REDIS_STREAMS_HOST_PORT:-6380}:6379"
     volumes:
       - redis_streams_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      test: *redis-health
       interval: 10s
       timeout: 3s
       retries: 5
@@ -139,7 +163,8 @@ services:
       - "${INTERNAL_HOST_BIND:-127.0.0.1}:${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
     environment: 
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/MINIO_ROOT_PASSWORD
+    secrets: [MINIO_ROOT_PASSWORD]
     volumes:
       - minio_data:/data
     healthcheck:
@@ -165,10 +190,11 @@ services:
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_USERNAME}
-      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_PASSWORD}
+      DOCKER_INFLUXDB_INIT_PASSWORD_FILE: /run/secrets/INFLUX_PASSWORD
       DOCKER_INFLUXDB_INIT_ORG: mackenzie
       DOCKER_INFLUXDB_INIT_BUCKET: telemetry_bucket
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN_FILE: /run/secrets/INFLUX_TOKEN
+    secrets: [INFLUX_PASSWORD, INFLUX_TOKEN]
     volumes:
       - influxdb_data:/var/lib/influxdb2
     deploy:
@@ -186,7 +212,7 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     container_name: iot-keycloak
-    # renderiza template do realm com secrets do env
+    # le as senhas de /run/secrets e renderiza o template do realm,
     # depois delega pro kc.sh. --import-realm cria o realm no primeiro boot
     # e ignora silenciosamente nos boots seguintes se ja existir.
     entrypoint: ["/opt/keycloak/data/import/import-entrypoint.sh"]
@@ -199,11 +225,9 @@ services:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: ${POSTGRES_USER}
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
       KC_HTTP_ENABLED: "true"
-      # Master admin, created only on a fresh database. No default: a missing password stops the stack
+      # Master admin, created only on a fresh database; the password is KEYCLOAK_ADMIN_PASSWORD
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?defina KEYCLOAK_ADMIN_PASSWORD no .env (make keycloak-admin-password)}
       # Public URL Keycloak uses for issuer and browser redirects.
       # Behind a reverse proxy on a sub-path: KEYCLOAK_PUBLIC_URL=https://host/path/auth
       # and KEYCLOAK_RELATIVE_PATH=/path/auth.
@@ -214,20 +238,14 @@ services:
       # Habilita endpoint /health/{ready,live,started} na porta 9000 (mgmt).
       KC_HEALTH_ENABLED: "true"
       KC_LOG_CONSOLE_FORMAT: "%z{${LOG_TIMEZONE:-America/Sao_Paulo}}%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p %c{1} : %s%e%n"
-      # Secrets injetados no template do realm pelo entrypoint
-      GOVAPI_CLIENT_SECRET: ${GOVAPI_CLIENT_SECRET}
-      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET}
-      AGENT_MQTT_CLIENT_SECRET: ${AGENT_MQTT_CLIENT_SECRET}
       HOST_IP: ${HOST_IP}
       # iot-bff redirect URIs in the realm template
       FRONTEND_URL: ${FRONTEND_URL:-http://${HOST_IP}:5173}
       BFF_PUBLIC_URL: ${BFF_PUBLIC_URL:-http://${HOST_IP}:8083}
-      # Senha do user "admin" do IOT-REALM criado no bootstrap do template.
-      # Login: admin / <IOT_ADMIN_PASSWORD>. Ele traz ROLE_ADMIN via iot-bff.
-      IOT_ADMIN_PASSWORD: ${IOT_ADMIN_PASSWORD:?defina IOT_ADMIN_PASSWORD no .env (make keycloak-admin-password)}
+    # IOT_ADMIN_PASSWORD e a senha do user "admin" do IOT-REALM (ROLE_ADMIN via iot-bff)
+    secrets: [POSTGRES_PASSWORD, KEYCLOAK_ADMIN_PASSWORD, IOT_ADMIN_PASSWORD, GOVAPI_CLIENT_SECRET, BFF_CLIENT_SECRET, AGENT_MQTT_CLIENT_SECRET]
     volumes:
-      # Writable pra que o entrypoint escreva o JSON renderizado (iot-realm.json)
-       - ./deploy/keycloak:/opt/keycloak/data/import
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
     depends_on:
       postgres:
         condition: service_healthy

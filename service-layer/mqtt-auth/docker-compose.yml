@@ -10,6 +10,10 @@ x-security: &default-security
   cap_drop:
     - ALL
 
+# One file per password, made by make init-secrets; each service sees only its own, in /run/secrets
+secrets:
+  REDIS_STREAMS_PASSWORD: {file: "${SECRETS_DIR:-../../secrets}/REDIS_STREAMS_PASSWORD"}
+
 services:
   mqtt-auth:
     image: ${IMAGE_REPO:+${IMAGE_REPO}/}iot-mqtt-auth:${IMAGE_VERSION:-local}
@@ -30,7 +34,7 @@ services:
       KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
       REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}
       REDIS_STREAMS_PORT: ${REDIS_STREAMS_PORT:-6379}
-      REDIS_STREAMS_PASSWORD: ${REDIS_STREAMS_PASSWORD:-}
+    secrets: [REDIS_STREAMS_PASSWORD]
     healthcheck:
       test: ["CMD", "/mqtt-auth", "healthcheck"]
       interval: 10s

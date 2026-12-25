@@ -10,10 +10,15 @@ o que o broker recusa e revogação.
 
 ```bash
 pip install paho-mqtt==2.1.0
-python3 tests/e2e/e2e.py            # lê o .env da raiz
+python3 tests/e2e/e2e.py            # lê o .env e a pasta secrets/ da raiz
 ```
 
 Cria usuários, grupos, firmware e devices com nome `e2e-*` e não apaga: use numa stack descartável.
+
+## Senhas (`secrets/run.sh`)
+
+O `scripts/secrets.sh` em pastas descartáveis: instalação nova, `.env` antigo com senhas dentro, valores diferentes nos dois
+lugares. Não usa Docker nem toca no `.env` real.
 
 ## OWASP ZAP (`zap/`)
 

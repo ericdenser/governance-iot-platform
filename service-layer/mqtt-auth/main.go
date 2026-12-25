@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -30,7 +31,7 @@ func main() {
 
 	rdb := redis.NewClient(&redis.Options{
 		Addr:         env("REDIS_STREAMS_HOST", "redis-streams") + ":" + env("REDIS_STREAMS_PORT", "6379"),
-		Password:     os.Getenv("REDIS_STREAMS_PASSWORD"),
+		Password:     secret("/run/secrets", "REDIS_STREAMS_PASSWORD"),
 		DialTimeout:  2 * time.Second,
 		ReadTimeout:  time.Second,
 		WriteTimeout: time.Second,
@@ -76,6 +77,16 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// Compose hands the password as a file; an environment variable would show in docker inspect
+func secret(dir, name string) string {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		slog.Error("Falta o arquivo de senha " + name)
+		os.Exit(1)
+	}
+	return strings.TrimRight(string(b), "\r\n")
 }
 
 func must(key string) string {

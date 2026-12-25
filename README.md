@@ -263,8 +263,7 @@ cd governance-iot-platform
 # 2. .env
 cp .env.example .env
 # edite HOST_IP=<ip da maquina>   (obrigatório)
-# demais secrets serão gerados automaticamente pelo init-secrets
-# modifique keys, passwords e nomes como lhe convier 
+# nesta branch as senhas não ficam no .env: cada uma é um arquivo em secrets/, gerado pelo make setup
 
 # 3. Binários base do ESP32 (bootloader + partition-table)
 #    Já vêm prontos em platform-bins/. Depois do setup, envie os dois na tela
@@ -274,7 +273,7 @@ cp .env.example .env
 #    Na branch `main`, o `make setup` publica os dois sozinho (upload-bin).
 ```
 
-Ao final de qualquer setup, assumindo as portas padrões: **`http://<HOST_IP>:5173`** — dashboard SPA (login `admin` / `admin`).
+Ao final de qualquer setup, assumindo as portas padrões: **`http://<HOST_IP>:5173`** — dashboard SPA (usuário `admin`; a senha: `scripts/secrets.sh get IOT_ADMIN_PASSWORD`).
 
 ### A máquina mudou de IP
 
@@ -331,8 +330,18 @@ make setup
 | Passo | Target | O que faz |
 |---|---|---|
 | 1 | `check-env` | Valida `.env` e `HOST_IP` |
-| 2 | `init-secrets` | Gera secrets do Keycloak (`GOVAPI_CLIENT_SECRET`, `AGENT_MQTT_CLIENT_SECRET`, `BFF_CLIENT_SECRET`, `IOT_ADMIN_PASSWORD`) e passwords infra |
+| 2 | `init-secrets` | Gera as senhas que faltam, uma por arquivo em `secrets/` |
 | 3 | `up-build` | Build das imagens + `up` sequencial com healthcheck. Broker sobe com o plugin go-auth, que consulta o `mqtt-auth` em `/auth/mqtt-verify` e `/auth/mqtt-acl` |
+
+**Senhas:** cada serviço recebe só as que usa, em `/run/secrets`; nenhuma aparece no `docker inspect`. A pasta `secrets/` é fechada para outros usuários da máquina e fica fora do git (`SECRETS_DIR` no `.env` muda o lugar).
+
+```bash
+scripts/secrets.sh names                                          # todas
+scripts/secrets.sh get IOT_ADMIN_PASSWORD                         # ver uma
+printf %s 'valor' | scripts/secrets.sh set BACKUP_REMOTE_SECRET_KEY  # gravar uma
+```
+
+O Docker não percebe que um arquivo mudou: depois de gravar, recrie o serviço que usa a senha (`docker rm -f <container>` e `make up`). Trocar o arquivo não troca a senha dentro de um banco que já existe.
 
 Bootloader e tabela de partições do ESP32 vão pela tela Hardware da SPA, um par por perfil. Sem eles, gerar o pacote de instalação responde "Envie o arquivo na tela de Hardware".
 
@@ -361,7 +370,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | Target | Impl | O que faz |
 |---|---|---|
 | `make help` | todas | Lista todos os targets |
-| `make init-secrets` | todas | Gera secrets aleatórios no `.env` (idempotente — não sobrescreve valores já preenchidos) |
+| `make init-secrets` | todas | Gera as senhas que faltam, sem mudar as que existem. Na **B** cada uma é um arquivo em `secrets/`, e as de um `.env` antigo são levadas para lá; na **A** ficam no `.env` |
 | `make init-certs` | **A** | Gera Root CA + certs mTLS e distribui |
 | `make init-minio` | todas | Cria bucket + access key no MinIO |
 | `make upload-bin` | **A** | Publica `platform-bins/*.bin` no MinIO em `gov/firmware/platform/` |
@@ -375,7 +384,7 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make logs SVC=iot-govapi` | todas | Tail -f de um container específico |
 | `make monitoring-up` / `monitoring-down` | **B** | Logs, números e alertas em `http://localhost:3300`: estado de cada serviço, o que deu errado, o caminho de um pedido. Detalhes em [`monitoring`](monitoring/README.md) |
 | `make alerts-telegram` | **B** | Liga os alertas a um bot do Telegram: pede o token, acha o chat e manda um teste |
-| `make backup` | **B** | Backup agora: bancos, MinIO, `.env` e telemetria (também roda sozinho de hora em hora) |
+| `make backup` | **B** | Backup agora: bancos, MinIO, `.env`, senhas e telemetria (também roda sozinho de hora em hora) |
 | `make backup-list` | **B** | Lista os backups guardados |
 | `make backup-test` | **B** | Restaura o último backup num banco temporário e compara; não toca no banco real |
 | `make restore SNAPSHOT=latest` | **B** | Volta a stack a um backup, pede confirmação (`INFLUX=1` inclui a telemetria). Detalhes em [`service-layer/stack-backup`](service-layer/stack-backup/README.md) |

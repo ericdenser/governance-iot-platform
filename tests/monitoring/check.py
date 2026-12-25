@@ -57,7 +57,12 @@ class Source:
 
 def read_env(path):
     with open(path, encoding="utf-8") as f:
-        return dict(line.strip().split("=", 1) for line in f if "=" in line and not line.startswith("#"))
+        env = dict(line.strip().split("=", 1) for line in f if "=" in line and not line.startswith("#"))
+    folder = env.get("SECRETS_DIR") or os.path.join(os.path.dirname(os.path.abspath(path)), "secrets")
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            env[name] = f.read()
+    return env
 
 
 def docker_door(path):
@@ -108,7 +113,7 @@ def main():
 
     print("the Docker door gives no file and no password")
     ids = [c["Id"] for c in json.loads(docker_door("containers/json?all=1")[0])]
-    leaks = [p for p in ("containers/iot-backup/archive?path=/stack/.env", f"containers/{ids[0]}/archive?path=/etc",
+    leaks = [p for p in ("containers/iot-backup/archive?path=/secrets", f"containers/{ids[0]}/archive?path=/etc",
                          f"containers/{ids[0]}/export", "info", "images/json") if "403" not in docker_door(p)[1]]
     check(not leaks, "files of the containers are refused", leaks)
     answers = "".join(docker_door(p)[0] for p in ["containers/json?all=1", "networks"] + [f"containers/{i}/json" for i in ids])
@@ -159,7 +164,7 @@ def main():
     secrets = {k: v for k, v in env.items() if re.search(r"(PASSWORD|SECRET|TOKEN|KEY)$", k) and len(v) >= 8 and "`" not in v}
     # only the name of the variable is printed
     leaked = [k for k, v in secrets.items() if loki.lines('{service=~".+"} |= `' + v + "`")]
-    check(not leaked, f"none of the {len(secrets)} values of .env", leaked)
+    check(not leaked, f"none of the {len(secrets)} passwords", leaked)
     check(not loki.lines('{service=~".+"} |~ `eyJ[A-Za-z0-9_-]{20,}`'), "no JWT")
 
     print(f"\n{len(failed)} failure(s)" if failed else "\nall good")

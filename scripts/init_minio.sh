@@ -6,7 +6,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-set -a; source .env; set +a
+source scripts/load-env.sh
 
 : "${MINIO_ROOT_USER:?}"
 : "${MINIO_ROOT_PASSWORD:?}"

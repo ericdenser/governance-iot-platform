@@ -3,6 +3,8 @@ SHELL := /bin/bash
 # Diretorio deste Makefile (funciona chamando de qualquer subdir).
 REPO_ROOT := $(shell dirname $(realpath $(firstword $(MAKEFILE_LIST))))
 ENV_FILE  := $(REPO_ROOT)/.env
+# Every password is a file of its own, outside the .env
+SECRETS   := ENV_FILE=$(ENV_FILE) $(REPO_ROOT)/scripts/secrets.sh
 
 # Docker network shared by the composes: same value they read from .env (default app-net)
 DOCKER_NETWORK := $(or $(shell grep -E '^DOCKER_NETWORK=' $(ENV_FILE) 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'),app-net)
@@ -23,9 +25,6 @@ export BACKUP_UID := $(shell u=$$(id -u); [ $$u -eq 0 ] && echo 1000 || echo $$u
 
 # Composes de infra e serviços.
 INFRA_COMPOSE := $(REPO_ROOT)/docker-compose.yml
-# down/restart/clean never create containers, so the required admin passwords are not used there:
-# placeholders keep the compose interpolation from blocking them (up still requires the real ones)
-NO_CREATE_ENV := KEYCLOAK_ADMIN_PASSWORD=$${KEYCLOAK_ADMIN_PASSWORD:-unused} IOT_ADMIN_PASSWORD=$${IOT_ADMIN_PASSWORD:-unused} BACKUP_PASSWORD=$${BACKUP_PASSWORD:-unused}
 SERVICE_COMPOSES := \
 	$(REPO_ROOT)/service-layer/mqtt-auth/docker-compose.yml \
 	$(REPO_ROOT)/service-layer/governanceApi/governanceApi/docker-compose.yml \
@@ -69,59 +68,11 @@ check-env:  ## Valida que .env existe e tem os campos obrigatorios
 		printf "Edite o arquivo e coloque o IP/hostname da maquina host.\n"; \
 		exit 1; \
 	fi
-	@# The realm password policy asks for 10+ characters; a shorter admin password makes the realm import fail
-	@for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
-		val=$$(grep -E "^$$var=" "$(ENV_FILE)" | tail -1 | cut -d= -f2-); \
-		if [ $${#val} -lt 10 ]; then \
-			printf "$(RED)ERRO:$(RESET) $$var precisa de 10+ caracteres (politica de senha do realm).\n"; \
-			printf "Gere uma: $(CYAN)python3 -c 'import secrets; print(secrets.token_urlsafe(18))'$(RESET)\n"; \
-			exit 1; \
-		fi; \
-	done
-	@if ! grep -qE "^BACKUP_PASSWORD=..+$$" "$(ENV_FILE)"; then \
-		printf "$(RED)ERRO:$(RESET) BACKUP_PASSWORD nao setada em .env. Rode $(CYAN)make init-secrets$(RESET) (so preenche o que falta).\n"; \
-		exit 1; \
-	fi
-	@printf "$(GREEN)OK$(RESET) .env valido\n"
+	@$(SECRETS) check
+	@printf "$(GREEN)OK$(RESET) .env e senhas\n"
 
-init-secrets:  ## Gera todos os secrets vazios ou "changeme" no .env (idempotente)
-	@if [ ! -f "$(ENV_FILE)" ]; then \
-		printf "$(RED)ERRO:$(RESET) .env nao encontrado. Rode $(CYAN)cp .env.example .env$(RESET) antes.\n"; \
-		exit 1; \
-	fi
-	@# Hex only: the Keycloak realm is rendered with sed, so |, & or quotes would break it.
-	@# MinIO limits: access key 3-20 chars, secret key 8-40 chars.
-	@for var in GOVAPI_CLIENT_SECRET BFF_CLIENT_SECRET AGENT_MQTT_CLIENT_SECRET \
-	            POSTGRES_PASSWORD INFLUX_PASSWORD INFLUX_TOKEN \
-            REDIS_SESSION_PASSWORD REDIS_STREAMS_PASSWORD \
-	            MINIO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY BACKUP_PASSWORD GRAFANA_ADMIN_PASSWORD; do \
-		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
-		if [ -z "$$current" ] || [ "$$current" = "changeme" ] || [ "$$current" = "changeme-influx-token" ]; then \
-			case $$var in \
-				MINIO_ACCESS_KEY) new="gov$$(openssl rand -hex 8)" ;; \
-				MINIO_*)          new=$$(openssl rand -hex 16) ;; \
-				*)                new=$$(openssl rand -hex 24) ;; \
-			esac; \
-			if grep -qE "^$$var=" "$(ENV_FILE)"; then \
-				sed -i "s|^$$var=.*|$$var=$$new|" "$(ENV_FILE)"; \
-			else \
-				echo "$$var=$$new" >> "$(ENV_FILE)"; \
-			fi; \
-			printf "$(GREEN)OK$(RESET) $$var gerado\n"; \
-			[ $$var != BACKUP_PASSWORD ] || printf "$(YELLOW)IMPORTANTE:$(RESET) guarde a BACKUP_PASSWORD tambem fora desta maquina; sem ela o backup nao abre.\n"; \
-		else \
-			printf "$(YELLOW)SKIP$(RESET) $$var ja setado (nao sobrescreve)\n"; \
-		fi; \
-	done
-	@# Admin passwords are typed by people, so they are not generated here
-	@# make setup fills them right after, so it skips this warning
-	@[ -n "$$SETUP_FILLS_ADMIN" ] || for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
-		current=$$(grep -E "^$$var=" "$(ENV_FILE)" | cut -d= -f2-); \
-		if [ $${#current} -lt 10 ]; then \
-			printf "$(RED)ATENCAO:$(RESET) $$var com menos de 10 caracteres. Defina uma senha no .env antes do primeiro make up.\n"; \
-		fi; \
-	done
-	@printf "$(CYAN)Secrets prontos.$(RESET) Rode $(CYAN)make up$(RESET) pra subir.\n"
+init-secrets:  ## Gera as senhas que faltam em secrets/, uma por arquivo; leva para la as de um .env antigo (idempotente)
+	@$(SECRETS) init
 
 init-minio:  ## Cria bucket + access key no MinIO (idempotente, usa scripts/init_minio.sh)
 	@bash $(REPO_ROOT)/scripts/init_minio.sh
@@ -143,7 +94,7 @@ net:  ## Cria as redes docker (compartilhada e data-access-net; idempotente)
 keycloak-data-access:  ## Prepara um realm existente para clientes de dados (role e permissoes do gov-api; idempotente)
 	@bash scripts/keycloak-data-access.sh
 
-keycloak-admin-password:  ## Troca as senhas dos dois admins (master e admin da plataforma) por aleatorias e grava no .env
+keycloak-admin-password:  ## Troca as senhas dos dois admins (master e admin da plataforma) por aleatorias
 	@bash scripts/keycloak-admin-password.sh
 
 keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de senha, eventos, admin-cli sem senha; idempotente)
@@ -152,7 +103,7 @@ keycloak-hardening:  ## Endurece os realms existentes (forca bruta, politica de 
 keycloak-device-roles:  ## Tira a role padrao do realm (ROLE_USER) dos clients de device ja existentes (idempotente)
 	@bash scripts/keycloak-device-roles.sh
 
-influx-read-token:  ## Cria o token so de leitura do InfluxDB do data-access, grava no .env e recria o data-access se mudou
+influx-read-token:  ## Cria o token so de leitura do InfluxDB do data-access e recria o data-access se mudou
 	@rc=0; ENV_FILE=$(ENV_FILE) bash scripts/influx-read-token.sh || rc=$$?; \
 	if [ $$rc -eq 3 ]; then \
 		if docker ps -a --format '{{.Names}}' | grep -qx iot-data-access; then \
@@ -164,7 +115,7 @@ influx-read-token:  ## Cria o token so de leitura do InfluxDB do data-access, gr
 build: check-env  ## Compila as imagens dos servicos; com make version, baixa as publicadas
 	@if [ -n "$(IMAGE_VERSION)" ]; then \
 		printf "$(CYAN)=== imagens publicadas, versao $(IMAGE_VERSION) ===$(RESET)\n"; \
-		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) pull -q mosquitto || exit 1; \
+		docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) pull -q mosquitto || exit 1; \
 		for f in $(SERVICE_COMPOSES); do docker compose --env-file $(ENV_FILE) -f $$f pull -q || exit 1; done; \
 	else for f in $(SERVICE_COMPOSES); do \
 		printf "$(CYAN)=== build: $$f ===$(RESET)\n"; \
@@ -221,7 +172,7 @@ up-build: build up  ## Build + up (usar primeira vez ou apos mudar codigo)
 down:  ## Para todos os containers (mantem volumes); a tela de logs para com monitoring-down
 	@for f in $(SERVICE_COMPOSES) $(INFRA_COMPOSE); do \
 		printf "$(YELLOW)=== down: $$f ===$(RESET)\n"; \
-		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f down; \
+		docker compose --env-file $(ENV_FILE) -f $$f down; \
 	done
 	@if [ -n "$$(docker ps -q --filter name=iot-monitoring-)" ]; then \
 		printf "A tela de logs continua no ar. Para parar: $(CYAN)make monitoring-down$(RESET)\n"; \
@@ -230,7 +181,7 @@ down:  ## Para todos os containers (mantem volumes); a tela de logs para com mon
 restart: check-env  ## Reinicia todos os containers sem rebuild
 	@for f in $(INFRA_COMPOSE) $(SERVICE_COMPOSES); do \
 		printf "$(CYAN)=== restart: $$f ===$(RESET)\n"; \
-		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f restart; \
+		docker compose --env-file $(ENV_FILE) -f $$f restart; \
 	done
 	@$(MAKE) --no-print-directory ps
 
@@ -311,14 +262,16 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 monitoring-up: init-secrets net  ## Sobe as telas de logs e numeros e os alertas (Grafana). A plataforma funciona igual sem elas
 	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) up -d --wait --wait-timeout 180
 	@port=$$(grep -E '^GRAFANA_HOST_PORT=' $(ENV_FILE) | tail -1 | cut -d= -f2-); \
-	printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}  usuario $(CYAN)admin$(RESET), senha em GRAFANA_ADMIN_PASSWORD no .env\n"
+	printf "$(GREEN)OK$(RESET) http://localhost:$${port:-3300}  usuario $(CYAN)admin$(RESET), senha: $(CYAN)scripts/secrets.sh get GRAFANA_ADMIN_PASSWORD$(RESET)\n"
 
 alerts-telegram:  ## Liga os alertas a um bot do Telegram (pede o token, acha o chat, manda um teste)
 	@$(REPO_ROOT)/scripts/alerts-telegram.sh $(ENV_FILE)
+	@# A new token is a change inside a file, which compose does not notice
+	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) rm -sf grafana
 	@$(MAKE) --no-print-directory monitoring-up
 
 monitoring-down:  ## Para as telas e os alertas (o que ja foi guardado fica)
-	@GRAFANA_ADMIN_PASSWORD=unused docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) down
+	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) down
 
 clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	@printf "$(RED)ATENCAO:$(RESET) isso vai apagar TODOS os volumes (postgres, minio, influx, redis).\n"
@@ -327,7 +280,7 @@ clean:  ## PARA tudo E REMOVE volumes (DESTRUTIVO — pede confirmacao)
 	@read -p "Tem certeza? Digite 'sim' pra continuar: " confirm; \
 	if [ "$$confirm" != "sim" ]; then printf "$(YELLOW)Cancelado.$(RESET)\n"; exit 1; fi
 	@for f in $(SERVICE_COMPOSES) $(INFRA_COMPOSE); do \
-		$(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $$f down -v; \
+		docker compose --env-file $(ENV_FILE) -f $$f down -v; \
 	done
 	@printf "$(GREEN)OK$(RESET) tudo limpo\n"
 
@@ -343,24 +296,23 @@ setup:  ## Primeira vez ou apos make clean: .env, secrets, senhas dos admins, bu
 		grep -q '^HOST_IP=' $(ENV_FILE) || echo "HOST_IP=$$ip" >> $(ENV_FILE); \
 		printf "$(YELLOW)HOST_IP=$$ip$(RESET) (confira no .env se os devices alcancam esse endereco)\n"; \
 	fi
-	@SETUP_FILLS_ADMIN=1 $(MAKE) --no-print-directory init-secrets
+	@$(MAKE) --no-print-directory init-secrets
 	@# Short admin passwords: a fresh install gets random ones; an existing Keycloak has them rotated in place
 	@short=0; for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
-		val=$$(grep -E "^$$var=" $(ENV_FILE) | tail -1 | cut -d= -f2-); [ $${#val} -lt 10 ] && short=1; \
+		val=$$($(SECRETS) get $$var); [ $${#val} -ge 10 ] || short=1; \
 	done; \
 	if [ $$short -eq 1 ]; then \
-		project=$$($(NO_CREATE_ENV) docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) config --format json | python3 -I -c "import sys,json; print(json.load(sys.stdin)['name'])"); \
+		project=$$(docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) config --format json | python3 -I -c "import sys,json; print(json.load(sys.stdin)['name'])"); \
 		if docker volume ls -q --filter label=com.docker.compose.project=$$project --filter label=com.docker.compose.volume=postgres_data | grep -q .; then \
 			printf "$(CYAN)Keycloak ja existe com senha curta: trocando no proprio Keycloak...$(RESET)\n"; \
 			docker compose --env-file $(ENV_FILE) -f $(INFRA_COMPOSE) up -d keycloak; \
 			$(MAKE) --no-print-directory keycloak-admin-password || exit 1; \
 		else \
 			for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
-				val=$$(grep -E "^$$var=" $(ENV_FILE) | tail -1 | cut -d= -f2-); \
+				val=$$($(SECRETS) get $$var); \
 				if [ $${#val} -lt 10 ]; then \
-					new=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))'); \
-					if grep -qE "^$$var=" $(ENV_FILE); then sed -i "s|^$$var=.*|$$var=$$new|" $(ENV_FILE); else echo "$$var=$$new" >> $(ENV_FILE); fi; \
-					printf "$(GREEN)OK$(RESET) $$var gerada (veja no .env)\n"; \
+					openssl rand -hex 12 | tr -d '\n' | $(SECRETS) set $$var; \
+					printf "$(GREEN)OK$(RESET) $$var gerada\n"; \
 				fi; \
 			done; \
 		fi; \
@@ -368,5 +320,5 @@ setup:  ## Primeira vez ou apos make clean: .env, secrets, senhas dos admins, bu
 	@$(MAKE) --no-print-directory up-build
 	@$(MAKE) --no-print-directory keycloak-hardening
 	@$(MAKE) --no-print-directory influx-read-token
-	@printf "\n$(GREEN)Setup concluido.$(RESET) Login na SPA: usuario $(CYAN)admin$(RESET), senha em IOT_ADMIN_PASSWORD no .env.\n"
+	@printf "\n$(GREEN)Setup concluido.$(RESET) Login na SPA: usuario $(CYAN)admin$(RESET), senha: $(CYAN)scripts/secrets.sh get IOT_ADMIN_PASSWORD$(RESET)\n"
 	@printf "Para gerar pacote de ESP32-S3, envie os dois arquivos de $(CYAN)platform-bins/$(RESET) na tela Hardware.\n"

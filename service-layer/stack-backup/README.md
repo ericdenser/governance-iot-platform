@@ -4,14 +4,14 @@ O container `iot-backup` guarda, cifrado com o [restic](https://restic.net):
 
 | O quê | Quando |
 |---|---|
-| Bancos `cmdb_iot`, `keycloak` e `event_handler`, binários do MinIO e o `.env` | De hora em hora |
+| Bancos `cmdb_iot`, `keycloak` e `event_handler`, binários do MinIO, o `.env` e a pasta `secrets/` | De hora em hora |
 | Telemetria (InfluxDB) | Uma vez por dia |
 | Teste: restaura o último backup num Postgres temporário e compara a contagem de cada tabela | Uma vez por semana |
 
 Ficam 24 backups de hora em hora, 7 diários, 4 semanais e 6 mensais, em `BACKUP_DIR` (padrão `~/governance-iot-backup`),
 fora dos volumes do Docker. Com `BACKUP_REMOTE_REPOSITORY` no `.env`, cada backup vai também para um S3.
 
-**Guarde a `BACKUP_PASSWORD` do `.env` também fora da máquina. Sem ela nenhum backup abre.**
+**Guarde a `BACKUP_PASSWORD` (`scripts/secrets.sh get BACKUP_PASSWORD`) também fora da máquina. Sem ela nenhum backup abre.**
 
 ## Comandos
 
@@ -32,12 +32,18 @@ provisionado de novo.
 ## A máquina se perdeu
 
 1. Clone o repositório e copie a pasta do backup para a máquina nova.
-2. Recupere o `.env`, com a `BACKUP_PASSWORD` que você guardou:
+2. Na raiz do repositório, recupere o `.env` e as senhas, com a `BACKUP_PASSWORD` que você guardou:
 
    ```bash
-   docker run --rm -v ~/governance-iot-backup:/repo -e RESTIC_PASSWORD=... \
-     restic/restic -r /repo --no-lock dump --tag stack latest /work/current/env > .env
+   from_backup() { docker run --rm -v ~/governance-iot-backup:/repo:ro -e RESTIC_PASSWORD=... \
+     restic/restic -r /repo --no-lock dump --tag stack latest "$1"; }
+   from_backup /work/current/env > .env
+   from_backup /work/current/secrets | tar x --strip-components=2
+   make init-secrets
    ```
+
+   Num backup de antes de 2026-12-25 as senhas estão no `.env`, e a segunda linha não acha a pasta: o `make init-secrets`
+   as leva para o lugar.
 
 3. `./update-address` se o IP mudou, e `make up-build` (com `IMAGE_VERSION` no `.env`, ele baixa as imagens em vez de compilar).
 4. `make restore SNAPSHOT=<id> INFLUX=1`. A stack nova já gravou um backup dela mesma, vazio: escolha em `make backup-list`
