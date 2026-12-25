@@ -67,11 +67,23 @@ Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enqua
 | `iot-monitoring-node-exporter` | Memória, processador e disco da máquina |
 | `iot-monitoring-loki` | Guarda os logs (volume `loki_data`) |
 | `iot-monitoring-alloy` | Lê a saída dos containers da plataforma, e só deles |
-| `iot-monitoring-docker-proxy` | Única peça com acesso ao Docker, só leitura, numa rede sem internet |
+| `iot-monitoring-docker-proxy` | Única peça com acesso ao Docker, numa rede sem internet. Responde só à lista, ao estado e aos logs dos containers, sem as senhas deles |
 | `iot-monitoring-stack-watch` | Anota o estado de cada container uma vez por minuto |
 
 As telas ficam em `grafana/dashboards/*.json`. Mudou o arquivo, o Grafana recarrega sozinho; pela tela não dá para salvar.
 Container novo na plataforma: incluir o nome em `alloy/config.alloy` e em `stack-watch/stack-watch.sh`; se ele der números, também em `prometheus/prometheus.yml`.
 
 Cada serviço Java publica os números numa porta própria (`/actuator/prometheus`, porta principal + 1100), só na rede do Docker. O monitoramento não recebe senha de Postgres nem de Redis.
+
+## Segurança
+
+Só o `stack-watch` e a configuração são nossos; o resto são programas prontos, sem modificação. Nenhum container roda com
+privilégio, todos têm o disco só para leitura e só o Grafana abre porta, em `127.0.0.1`.
+
+O acesso ao Docker é o ponto sensível: quem fala com ele lê qualquer arquivo e senha dos containers. Por isso passa pelo
+`docker-proxy` (`docker-proxy/nginx.conf` e `view.js`), que recusa todo o resto. Não troque por um proxy "só leitura"
+comum: os que liberam a rota `/containers` entregam também os arquivos.
+
+As imagens passam pelo Trivy a cada push (`security.yml`): falha crítica com correção reprova.
+
 Os alertas ficam em `grafana/provisioning/alerting`. Teste de tudo: `python3 tests/monitoring/check.py`.

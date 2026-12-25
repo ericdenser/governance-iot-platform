@@ -14,24 +14,21 @@ x-common: &common
       max-file: "3"
 
 services:
-  # Read-only door to the Docker API: the socket itself is equivalent to root on the machine
+  # Filtered door to the Docker API: the socket itself is equivalent to root on the machine
   docker-proxy:
     <<: *common
-    image: tecnativa/docker-socket-proxy:v0.5.0
+    image: nginx:1.30-alpine
     container_name: iot-monitoring-docker-proxy
-    environment:
-      CONTAINERS: 1
-      NETWORKS: 1
-      EVENTS: 0
-      PING: 1
-      VERSION: 1
-      POST: 0
-      LOG_LEVEL: warning
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    # The nginx master hands its worker over to a user, here root itself
+    cap_add:
+      - SETGID
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker-proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker-proxy/view.js:/etc/nginx/view.js:ro
     read_only: true
     tmpfs:
-      - /run
       - /tmp
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2375/_ping"]

@@ -9,6 +9,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -59,6 +60,13 @@ def read_env(path):
         return dict(line.strip().split("=", 1) for line in f if "=" in line and not line.startswith("#"))
 
 
+def docker_door(path):
+    """Asks the Docker door from the inside, like a taken over monitoring container would"""
+    r = subprocess.run(["docker", "exec", "iot-monitoring-stack-watch", "wget", "-qO-", "http://docker-proxy:2375/" + path],
+                       capture_output=True, text=True, timeout=30)
+    return r.stdout, r.stderr
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default=os.path.join(ROOT, ".env"))
@@ -97,6 +105,15 @@ def main():
             break
         time.sleep(5)
     check(not missing, f"the {len(NUMBERS)} numbers behind the screens and alerts", missing)
+
+    print("the Docker door gives no file and no password")
+    ids = [c["Id"] for c in json.loads(docker_door("containers/json?all=1")[0])]
+    leaks = [p for p in ("containers/iot-backup/archive?path=/stack/.env", f"containers/{ids[0]}/archive?path=/etc",
+                         f"containers/{ids[0]}/export", "info", "images/json") if "403" not in docker_door(p)[1]]
+    check(not leaks, "files of the containers are refused", leaks)
+    answers = "".join(docker_door(p)[0] for p in ["containers/json?all=1", "networks"] + [f"containers/{i}/json" for i in ids])
+    secrets = [k for k, v in env.items() if re.search("PASSWORD|SECRET|TOKEN|_KEY", k) and len(v) >= 8 and v in answers]
+    check(len(answers) > 1000 and not secrets, f"no password in what it tells about {len(ids)} containers", secrets)
 
     print("every panel has a valid query")
     for path in sorted(glob.glob(os.path.join(ROOT, "monitoring/grafana/dashboards/*.json"))):
