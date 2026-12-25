@@ -53,6 +53,7 @@ abstract class FailedCommandHandler implements ErrorHandlerInterface {
                     record.setStatus(ErrorStatus.FIXED);
                     record.setFixedAt(ts);
                     errorRecordRepository.save(record);
+                    log.info("Erro do device {} resolvido", error);
                 });
             return;
         }
@@ -65,7 +66,7 @@ abstract class FailedCommandHandler implements ErrorHandlerInterface {
 
         Optional<Device> found = devices.find(errorDTO.deviceId());
         if (found.isEmpty()) {
-            log.warn("Device {} não encontrado para {}", errorDTO.deviceId(), error);
+            log.warn("Erro {}: device não cadastrado", error);
             errorRecordRepository.save(errorRecord);
             return;
         }
@@ -79,7 +80,7 @@ abstract class FailedCommandHandler implements ErrorHandlerInterface {
             pending.get().fail(ts, reason == null ? errorDTO.errorMsg() : errorDTO.errorMsg() + " (" + reason + ")");
             device.commandFinished();
         } else {
-            log.warn("Device {} reportou {} sem comando pendente", device.getDeviceId(), error);
+            log.warn("Device informou {}, mas não há comando pendente no banco", error);
         }
         errorRecordRepository.save(errorRecord);
     }

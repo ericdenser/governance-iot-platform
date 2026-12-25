@@ -73,7 +73,7 @@ public class HealthThresholdPublisher {
             redis.rename(TEMP_HIGH_TMP, TEMP_HIGH_KEY);
             log.debug("Health thresholds published for {} device(s)", limits.size());
         } catch (RuntimeException e) {
-            log.warn("Could not publish health thresholds: {}", e.getMessage());
+            log.warn("Limites de temperatura não publicados no Redis: {}", e.getMessage());
         }
     }
 }

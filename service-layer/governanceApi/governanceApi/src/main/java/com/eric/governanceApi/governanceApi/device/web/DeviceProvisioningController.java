@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.web;
 
+import org.slf4j.MDC;
 import com.eric.governanceApi.governanceApi.device.domain.ProvisioningToken;
 import com.eric.governanceApi.governanceApi.device.dto.DeviceRegistrationRequest;
 import com.eric.governanceApi.governanceApi.device.dto.GenerateFlashPackageRequest;
@@ -58,8 +59,17 @@ public class DeviceProvisioningController {
     @PostMapping("/activate")
     public ResponseEntity<ApiResponse<DeviceCredentialsDTO>> activateDevice(@Valid @RequestBody DeviceRegistrationRequest request, HttpServletRequest httpRequest) {
        
-        DeviceCredentialsDTO credentials = provisioningService.processDeviceRegistration(request);
-        
+        // public route: only something that looks like an id goes to the log field
+        String deviceId = request.getDeviceId();
+        MDC.put("device", deviceId != null && deviceId.matches("[A-Za-z0-9-]{1,64}") ? deviceId : "?");
+        DeviceCredentialsDTO credentials;
+        try {
+            credentials = provisioningService.processDeviceRegistration(request);
+        } catch (RuntimeException e) {
+            log.warn("Provisionamento: ativação recusada: {}", e.getMessage());
+            throw e;
+        }
+
         return ResponseEntity.ok(ApiResponse.success(credentials, httpRequest.getRequestURI()));
     }
 

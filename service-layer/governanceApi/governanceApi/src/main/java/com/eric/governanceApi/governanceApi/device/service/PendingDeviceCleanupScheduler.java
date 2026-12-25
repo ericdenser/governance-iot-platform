@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import java.time.Instant;
 import java.util.List;
 
@@ -35,7 +36,6 @@ public class PendingDeviceCleanupScheduler {
 
         if (expired.isEmpty()) return;
 
-        log.info("Cleanup: {} token(s) expirado(s) sem uso encontrado(s).", expired.size());
 
         for (ProvisioningToken token : expired) {
             Device device = token.getDevice();
@@ -43,13 +43,12 @@ public class PendingDeviceCleanupScheduler {
 
             if (device.getStatus() != DeviceStatus.PENDING) {
                 // Device avançou de estado por outro caminho — não remover.
-                log.warn("Token expirado mas device {} não está PENDING (status={}). Ignorado.",
-                        device.getDeviceId(), device.getStatus());
                 continue;
             }
 
-            log.info("Removendo device fantasma {} ('{}') — token expirou sem provisioning.",
-                    device.getDeviceId(), device.getName());
+            try (var context = LogContext.of(device.getDeviceId())) {
+                log.warn("Provisionamento: device '{}' não ativou no prazo e foi removido", device.getName());
+            }
 
             groups.removeDevice(device.getId());
 

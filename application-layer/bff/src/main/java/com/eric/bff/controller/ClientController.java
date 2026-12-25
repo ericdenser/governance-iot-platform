@@ -43,7 +43,7 @@ public class ClientController {
         Map<String, Object> userInfo = userService.getAuthenticatedUserInfo(authToken, principal, request, response);
 
         if (userInfo == null) {
-            logger.warn("Tokens perdidos no Redis para o usuário {}", authToken.getName());
+            logger.warn("Sessão sem token no Redis, novo login necessário");
             return ResponseEntity.ok(Map.of("authenticated", false));
         }
 

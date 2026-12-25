@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.command.web;
 
+import org.slf4j.MDC;
 import java.util.List;
 
 import com.eric.governanceApi.governanceApi.command.dto.CommandRequest;
@@ -46,8 +47,7 @@ public class CommandController {
             @Valid @RequestBody CommandRequest request,
             HttpServletRequest httpRequest) throws Exception {
 
-        log.info("Comando [{}] recebido para {} devices",
-                 request.command(), request.targetDevices().size());
+        MDC.put("cmd", request.command().name());
 
         CommandResultResponseDTO result = commandsService.execute(request);
         return ResponseEntity.ok(ApiResponse.success(result, httpRequest.getRequestURI()));

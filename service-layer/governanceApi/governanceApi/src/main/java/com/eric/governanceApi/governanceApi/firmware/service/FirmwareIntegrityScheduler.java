@@ -46,7 +46,7 @@ public class FirmwareIntegrityScheduler {
         try {
             storedObjects = storageService.listAllObjects();
         } catch (SdkException e) {
-            log.error("Integrity check aborted — storage unavaiable: {}", e.getMessage());
+            log.error("Integridade: MinIO não respondeu, conferência adiada: {}", e.getMessage());
             return;
         }
 
@@ -59,23 +59,21 @@ public class FirmwareIntegrityScheduler {
             if (!present && (v.getStatus() == FirmwareStatus.STAGED || v.getStatus() == FirmwareStatus.DEPLOYED)) {
                 v.setStatus(FirmwareStatus.CORRUPTED);
                 corrupted++;
-                log.error("Integrity: binary '{}' of version v{} ({}) absent in storage -> CORRUPTED.",
-                        v.getFilename(), v.getVersion(), v.getFirmwareVersionId());
+                log.error("Integridade: o binário {} da versão v{} sumiu do MinIO, versão marcada como CORRUPTED", v.getFilename(), v.getVersion());
             } else if (present && v.getStatus() == FirmwareStatus.CORRUPTED) {
                 v.setStatus(v.getDeployCount() > 0 ? FirmwareStatus.DEPLOYED : FirmwareStatus.STAGED);
                 restored++;
-                log.info("Integrity: binary '{}' of version v{} returned to storage — status restored to {}.",
-                        v.getFilename(), v.getVersion(), v.getStatus());
+                log.info("Integridade: o binário {} da versão v{} voltou, status {}", v.getFilename(), v.getVersion(), v.getStatus());
             }
         }
 
         Set<String> orphans = findOrphans(storedObjects.keySet(), versions);
         for (String key : orphans) {
-            log.warn("Integrity: orphan object in storage with no version on CMDB: '{}'.", key);
+            log.warn("Integridade: arquivo {} no MinIO sem versão no cadastro", key);
         }
 
         if (corrupted > 0 || restored > 0 || !orphans.isEmpty()) {
-            log.info("Integrity check: {} version(s) set as CORRUPTED, {} restored(s), {} orphan(s) in storage.",
+            log.info("Integridade: {} versão(ões) corrompida(s), {} recuperada(s), {} arquivo(s) órfão(s)",
                     corrupted, restored, orphans.size());
         }
     }
@@ -89,7 +87,7 @@ public class FirmwareIntegrityScheduler {
         try {
             storedObjects = storageService.listAllObjects();
         } catch (SdkException e) {
-            log.error("Orphan cleanup aborted — storage unavaiable: {}", e.getMessage());
+            log.error("Limpeza de órfãos: MinIO não respondeu: {}", e.getMessage());
             return;
         }
 
@@ -101,9 +99,9 @@ public class FirmwareIntegrityScheduler {
             if (lastModified.isAfter(cutoff)) continue;
             try {
                 storageService.delete(key);
-                log.info("Orphan cleanup: object '{}' removed from storage (lastModified={}).", key, lastModified);
+                log.info("Limpeza de órfãos: {} apagado (de {})", key, lastModified);
             } catch (SdkException e) {
-                log.warn("Orphan cleanup: failed at removing '{}': {}", key, e.getMessage());
+                log.warn("Limpeza de órfãos: {} não foi apagado: {}", key, e.getMessage());
             }
         }
     }

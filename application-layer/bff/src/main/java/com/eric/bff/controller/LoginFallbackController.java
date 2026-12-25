@@ -16,7 +16,7 @@ public class LoginFallbackController {
 
     @GetMapping("/login")
     public String redirecionarLoginPerdido() {
-        logger.info("Requisição no /login interceptada — redirecionando para o frontend");
+        logger.debug("/login aberto direto, volta para a SPA");
         return "redirect:" + frontendUrl + "/";
     }
 }

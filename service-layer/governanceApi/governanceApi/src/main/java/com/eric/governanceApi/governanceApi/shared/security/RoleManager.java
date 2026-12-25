@@ -74,7 +74,7 @@ public class RoleManager implements AuthorizationManager<RequestAuthorizationCon
             .map(Rule::rolesByMethod);
 
         if (matched.isEmpty() || !matched.get().containsKey(method)) {
-            logger.info("Bloqueado [rota não mapeada]: {} {}", method, uri);
+            logger.warn("Acesso negado: {} {} não está em regras-acesso.json", method, uri);
             return new AuthorizationDecision(false);
         }
 
@@ -91,7 +91,8 @@ public class RoleManager implements AuthorizationManager<RequestAuthorizationCon
             }
         }
 
-        logger.info("Bloqueado [sem role]: {} {} — authorities: {}", method, uri, auth.getAuthorities());
+        logger.warn("Acesso negado: {} {} exige {}, usuário tem {}", method, uri, required,
+            auth.getAuthorities().stream().map(a -> a.getAuthority()).filter(a -> a != null && a.startsWith("ROLE_")).toList());
         return new AuthorizationDecision(false);
     }
 }

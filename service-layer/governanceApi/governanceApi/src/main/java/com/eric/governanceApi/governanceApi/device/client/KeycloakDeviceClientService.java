@@ -99,13 +99,13 @@ public class KeycloakDeviceClientService {
                 "Keycloak device client setup failed for " + deviceUuid + ": " + e.getMessage(), e);
         }
 
-        log.info("Keycloak client created: deviceUuid={} internalId={}", deviceUuid, internalId);
+        log.info("Keycloak: client do device criado");
         return new CreatedKeycloakClient(internalId, deviceUuid, secret);
     }
 
     public void deleteClient(String internalId) {
         if (internalId == null || internalId.isBlank()) {
-            log.warn("deleteClient called for empty internalId, ignoring.");
+            log.warn("Keycloak: device sem client registrado, nada a apagar");
             return;
         }
 
@@ -118,10 +118,10 @@ public class KeycloakDeviceClientService {
                 .retrieve()
                 .toBodilessEntity();
             
-                log.info("Keycloak client deleted: internalId={}", internalId);
+                log.info("Keycloak: client do device apagado");
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
-                log.warn("DELETE Keycloak client {} failed, it dont exist", internalId);
+                log.warn("Keycloak: o client do device já não existia ({})", internalId);
                 return;
             }
             throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Keycloak deleteClient failed (" + e.getStatusCode() + "): "

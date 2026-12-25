@@ -25,6 +25,6 @@ class MqttAgentPublishLogTest {
 
         agent.publish("commands/dev-1", "{\"command\":\"WIFI_SET\",\"payload\":{\"ssid\":\"novo\",\"password\":\"abcdefgh\"}}", 1, false);
 
-        assertThat(output.getOut()).contains("commands/dev-1").doesNotContain("abcdefgh");
+        assertThat(output.getOut()).contains("Comando entregue ao broker").doesNotContain("abcdefgh");
     }
 }

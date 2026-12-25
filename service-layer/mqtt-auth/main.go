@@ -19,13 +19,13 @@ func main() {
 		healthcheck()
 		return
 	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	slog.SetDefault(newLogger(os.Stdout))
 
 	issuer := must("KEYCLOAK_ISSUER_URI")
 	internal := strings.TrimRight(env("KEYCLOAK_INTERNAL_ISSUER_URI", issuer), "/")
 	keys := NewJWKS(internal+"/protocol/openid-connect/certs", 10*time.Second)
 	if err := keys.Refresh(); err != nil {
-		slog.Warn("JWKS ainda indisponivel, tento de novo no primeiro token", "err", err)
+		slog.Warn("Keycloak ainda não respondeu, nova tentativa no primeiro token", "err", err)
 	}
 
 	rdb := redis.NewClient(&redis.Options{
@@ -47,9 +47,9 @@ func main() {
 		MaxHeaderBytes: 16 << 10,
 	}
 	go func() {
-		slog.Info("mqtt-auth no ar", "addr", srv.Addr, "issuer", issuer)
+		slog.Info("No ar em " + srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("servidor parou", "err", err)
+			slog.Error("Servidor parou", "err", err)
 			os.Exit(1)
 		}
 	}()
@@ -81,7 +81,7 @@ func env(key, def string) string {
 func must(key string) string {
 	v := os.Getenv(key)
 	if v == "" {
-		slog.Error("variavel obrigatoria ausente", "var", key)
+		slog.Error("Falta a variável " + key)
 		os.Exit(1)
 	}
 	return v

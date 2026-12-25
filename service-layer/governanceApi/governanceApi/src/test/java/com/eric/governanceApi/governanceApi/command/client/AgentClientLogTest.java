@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.command.client;
 
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -45,6 +48,8 @@ class AgentClientLogTest {
         AgentClient client = new AgentClient(builder.build(), auth);
         ReflectionTestUtils.setField(client, "agentBaseUrl", "http://agent");
 
+        // the exchange with the agent is only written in DEBUG
+        ((Logger) LoggerFactory.getLogger(AgentClient.class)).setLevel(Level.DEBUG);
         client.broadcastCommands(DeviceCommands.WIFI_SET, Map.of("ssid", "novo", "password", "abcdefgh"), List.of("dev-1"));
 
         assertThat(output.getOut()).contains("WIFI_SET").doesNotContain("abcdefgh");

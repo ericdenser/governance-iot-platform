@@ -47,8 +47,7 @@ public class AgentBroadcastService {
             List<String> failed    = new ArrayList<>();
             publishWave(request, targets, published, failed);
 
-            log.info("Broadcast [{}] finalizado — ok: {}, falhas: {}",
-                     request.command(), published.size(), failed.size());
+            log.info("Comando {} publicado para {} device(s), {} com falha", request.command(), published.size(), failed.size());
 
             return new AgentBroadcastResult(request.command(), published, failed);
         }
@@ -72,15 +71,15 @@ public class AgentBroadcastService {
                 List<String> ok  = new ArrayList<>();
                 List<String> nok = new ArrayList<>();
                 publishWave(request, wave, ok, nok);
-                log.info("Wave {}/{} [{}] — ok: {}, falhas: {}",
-                         waveNum, totalWaves, request.command(), ok.size(), nok.size());
+                log.info("Comando {}, onda {} de {}: publicado para {} device(s), {} com falha",
+                         request.command(), waveNum, totalWaves, ok.size(), nok.size());
                 MDC.clear();
             }, (long) i * waveIntervalMs, TimeUnit.MILLISECONDS);
             published.addAll(wave);  // aceitos: publicação agendada
         }
 
-        log.info("Broadcast [{}] fatiado em {} waves de até {} devices (intervalo {}ms) — wave 1: ok {}, falhas {}",
-                 request.command(), waves.size(), waveSize, waveIntervalMs,
+        log.info("Comando {} dividido em {} ondas de até {} devices a cada {}s; onda 1: {} publicado(s), {} com falha",
+                 request.command(), waves.size(), waveSize, waveIntervalMs / 1000,
                  published.size() - (targets.size() - waves.get(0).size()), failed.size());
 
         return new AgentBroadcastResult(request.command(), published, failed);
@@ -99,7 +98,7 @@ public class AgentBroadcastService {
                 mqttAgent.publish(topic, json, 1, false);
                 published.add(targetDev);
             } catch (Exception e) {
-                log.error("Falha ao publicar em [{}]: {}", topic, e.getMessage());
+                log.error("Comando não publicado no broker: {}", e.getMessage());
                 failed.add(targetDev);
             }
         }

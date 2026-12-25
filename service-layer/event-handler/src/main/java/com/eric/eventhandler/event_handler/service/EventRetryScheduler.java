@@ -1,5 +1,6 @@
 package com.eric.eventhandler.event_handler.service;
 
+import org.slf4j.event.Level;
 import org.springframework.web.client.HttpClientErrorException;
 import java.io.IOException;
 import java.time.Duration;
@@ -54,6 +55,8 @@ public class EventRetryScheduler {
             MDC.put("trace", e.getTrace());
             MDC.put("device", e.getDeviceId());
             EventDeliveryStatus result = attempt(e);
+            if (result == EventDeliveryStatus.DELIVERED) log.info("Evento {} entregue na tentativa {}", e.getEventType(), e.getAttemptCount());
+            if (result == EventDeliveryStatus.ABANDONED) log.error("Evento {} abandonado: {}", e.getEventType(), e.getLastError());
             MDC.clear();
             switch (result) {
                 case DELIVERED -> delivered++;
@@ -63,8 +66,8 @@ public class EventRetryScheduler {
             }
         }
         if (delivered + stillFailed + abandoned > 0) {
-            log.info("Retry sweep: delivered={} failed={} abandoned={}",
-                     delivered, stillFailed, abandoned);
+            log.atLevel(stillFailed + abandoned > 0 ? Level.WARN : Level.INFO)
+                .log("Eventos atrasados: {} entregue(s), {} ainda sem resposta, {} abandonado(s)", delivered, stillFailed, abandoned);
         }
     }
 

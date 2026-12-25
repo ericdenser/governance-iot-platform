@@ -43,7 +43,6 @@ public class EventDispatcher {
     }
 
     public void dispatch(DeviceEvent event, String messageId) {
-        log.info("Dispatch: {} device={}", event.getEventType(), event.getDeviceId());
 
         Set<String> subscribersUrl = registry.getWebhooksFor(event.getEventType());
         if (subscribersUrl.isEmpty()) {
@@ -63,8 +62,7 @@ public class EventDispatcher {
             if (!hasEarlierPending) {
                 deliverImmediate(logEntry, event, url);
             } else {
-                log.info("Evento enfileirado (aguardando anterior): device={} type={}",
-                         event.getDeviceId(), event.getEventType());
+                log.info("Evento {} na fila, espera o anterior deste device", event.getEventType());
             }
         }
     }
@@ -85,7 +83,7 @@ public class EventDispatcher {
             if (note != null) entry.setLastError(note);
             return eventLogRepository.save(entry);
         } catch (JsonProcessingException e) {
-            log.warn("Falha ao serializar EventLog: {}", e.getMessage());
+            log.error("Evento não gravado, conteúdo não serializa: {}", e.getMessage());
             return null;
         }
         // a database error propagates: the status is not acknowledged and is processed again
@@ -112,17 +110,16 @@ public class EventDispatcher {
                     logEntry.setLastError(null);
                     eventLogRepository.save(logEntry);
                 }
-                log.info("Webhook OK: {} -> {} (attempt {})",
-                         event.getEventType(), url, i + 1);
+                log.info("Evento {} entregue em {}{}", event.getEventType(), url, i > 0 ? " na tentativa " + (i + 1) : "");
                 return;
             } catch (Exception e) {
                 lastEx = e;
-                log.warn("Webhook falhou: {} -> {} (attempt {}/{}): {}",
-                         event.getEventType(), url, i + 1, INITIAL_ATTEMPTS, e.getMessage());
+                log.warn("Evento {} não entregue (tentativa {} de {}): {}", event.getEventType(), i + 1, INITIAL_ATTEMPTS, e.getMessage());
                 sleep(INITIAL_BACKOFF_MS[i]);
             }
         }
 
+        log.error("Evento {} guardado para nova tentativa: {} não respondeu", event.getEventType(), url);
         if (logEntry != null) {
             logEntry.setDeliveryStatus(EventDeliveryStatus.FAILED);
             logEntry.setAttemptCount(logEntry.getAttemptCount() + INITIAL_ATTEMPTS);

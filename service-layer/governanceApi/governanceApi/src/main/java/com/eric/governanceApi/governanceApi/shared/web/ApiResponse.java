@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.shared.web;
 
+import lombok.extern.slf4j.Slf4j;
 import java.time.Instant;
 import java.util.Map;
 
@@ -8,6 +9,7 @@ import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 import lombok.Builder;
 import lombok.Data;
 
+@Slf4j
 @Data
 @Builder
 public class ApiResponse<T> {
@@ -43,6 +45,8 @@ public class ApiResponse<T> {
     }
 
     private static <T> ApiResponse<T> errorInternal(ApiError error, String path) {
+        // the only place every refusal goes through: the log says why, not just the status
+        log.info("Resposta de erro {}: {}{}", error.getCode(), error.getMessage(), error.getFieldErrors() != null ? " " + error.getFieldErrors() : "");
         return ApiResponse.<T>builder()
             .success(false)
             .data(null)

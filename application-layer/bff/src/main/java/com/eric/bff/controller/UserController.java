@@ -110,7 +110,7 @@ public class UserController {
             if (isPasswordPolicy(ex)) return weakPassword();
             throw ex;
         }
-        logger.info("Usuário criado no Keycloak: id={} username={}", newId, req.username());
+        logger.info("Usuário {} criado ({})", req.username(), newId);
         // ROLE_USER e herdada automaticamente via composite default-roles-iot-bff do realm.
         Map<String, Object> created = keycloakAdminClient.getUser(newId);
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(created));
@@ -131,7 +131,7 @@ public class UserController {
         if (req.emailVerified() != null) rep.put("emailVerified", req.emailVerified());
 
         keycloakAdminClient.updateUser(userId, rep);
-        logger.info("Usuário atualizado: id={}", userId);
+        logger.info("Usuário {} atualizado", userId);
         Map<String, Object> updated = keycloakAdminClient.getUser(userId);
         return ResponseEntity.ok(toResponse(updated));
     }
@@ -139,7 +139,7 @@ public class UserController {
     @DeleteMapping("/users/{userId}")
     public ResponseEntity<Void> deleteUser(@PathVariable String userId) {
         keycloakAdminClient.deleteUser(userId);
-        logger.info("Usuário deletado: id={}", userId);
+        logger.info("Usuário {} excluído", userId);
         return ResponseEntity.noContent().build();
     }
 
@@ -156,7 +156,7 @@ public class UserController {
             if (isPasswordPolicy(ex)) return weakPassword();
             throw ex;
         }
-        logger.info("Senha resetada para usuário: id={} temporary={}", userId, temp);
+        logger.info("Senha do usuário {} trocada{}", userId, temp ? " (temporária)" : "");
         return ResponseEntity.noContent().build();
     }
 

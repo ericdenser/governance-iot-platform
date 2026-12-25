@@ -19,11 +19,9 @@ import com.eric.governanceApi.governanceApi.sensor.service.SensorService;
 
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class DeviceSensorStatusHandler implements DeviceEventHandler {
 
     private final Devices devices;
@@ -37,7 +35,6 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
 
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID {}", this.handles().toString(), event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -50,7 +47,6 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
 
         // Device remetente não encontrado
         if(!deviceOptional.isPresent()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID ["+ event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);
@@ -68,7 +64,6 @@ public class DeviceSensorStatusHandler implements DeviceEventHandler {
         Map<String, Sensor> catalog = sensorService.ensureRegistered(active);
 
         Map<String, Boolean> status = device.getSensorStatus();
-        log.info("Device {} sensorStatus changed: {} -> {}", device.getDeviceId(), status, activeSensors);
 
         // declared sensors that stopped reporting go false; reported ones are added even if not declared
         status.replaceAll((code, v) -> active.contains(code));

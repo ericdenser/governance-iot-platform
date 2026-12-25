@@ -42,7 +42,6 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
     @Override
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
-        log.info("PROCESSANDO EVENTO DEVICE_ROLLBACK PARA DEVICE ID-> {}", event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -53,7 +52,6 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
         Optional<Device> deviceOptional = devices.find(event.deviceId());
 
         if (!deviceOptional.isPresent()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID [" + event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);
@@ -93,10 +91,6 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
             invalidVersion = attemptedVersion;
             device.updateAbandoned();
 
-            log.info("Rollback durante OTA. Device {} continua em v{}. Versão que falhou: v{} ({}).",
-                     device.getDeviceId(), reportedVersion,
-                     invalidVersion.getVersion(),
-                     invalidVersion.getFirmware().getFirmwareName());
 
             eventRegistry.setResultMessage(
                 "Rollback durante OTA: v" + invalidVersion.getVersion() + " " + why +
@@ -116,10 +110,6 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
             device.rolledBackTo(previousVersion);
             device.expectSensorsOf(previousVersion);
 
-            log.info("Rollback tardio. Device {} revertido de {} v{} para {} v{}.",
-                     device.getDeviceId(),
-                     invalidVersion.getFirmware().getFirmwareName(), invalidVersion.getVersion(),
-                     previousVersion.getFirmware().getFirmwareName(), previousVersion.getVersion());
 
             eventRegistry.setResultMessage(
                 "Rollback tardio: v" + invalidVersion.getVersion() + " " + why +
@@ -127,11 +117,11 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
 
         } else {
             // Device reportou algo que não bate com o tracking do CMDB
-            log.warn("Rollback com estado inesperado. Device={}, reportedVersion={}, current={}, previous={}, attempted={}",
-                     device.getDeviceId(), reportedVersion,
-                     currentFirmware != null ? currentFirmware.getVersion() : "null",
-                     previousVersion != null ? previousVersion.getVersion() : "null",
-                     attemptedVersion != null ? attemptedVersion.getVersion() : "null");
+            log.warn("Rollback não bate com o cadastro: reportada=v{}, atual=v{}, anterior=v{}, tentada=v{}",
+                     reportedVersion,
+                     currentFirmware != null ? currentFirmware.getVersion() : "-",
+                     previousVersion != null ? previousVersion.getVersion() : "-",
+                     attemptedVersion != null ? attemptedVersion.getVersion() : "-");
 
             eventRegistry.setResultMessage(
                 "Rollback com estado inesperado (" + why + "). reportedVersion=v" + reportedVersion + ".");
@@ -143,8 +133,6 @@ public class DeviceRollbackHandler implements DeviceEventHandler {
             invalidVersion.retire();
             eventRegistry.setResultMessage(eventRegistry.getResultMessage()
                 + " Versão v" + invalidVersion.getVersion() + " descontinuada (pode ser reativada na tela do firmware).");
-            log.info("Versão v{} de '{}' marcada como DEPRECATED (reason={}).",
-                     invalidVersion.getVersion(), invalidVersion.getFirmware().getFirmwareName(), reason);
         }
 
         device.commandFinished();

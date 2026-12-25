@@ -52,7 +52,7 @@ public class S3FirmwareStorageService implements FirmwareStorageService {
                 .contentType("application/octet-stream")
                 .build();
         s3Client.putObject(req, RequestBody.fromInputStream(data, size));
-        log.info("Uploaded firmware key={} size={}B bucket={}", key, size, bucket);
+        log.info("MinIO: {} gravado ({} bytes)", key, size);
     }
 
     @Override
@@ -94,7 +94,7 @@ public class S3FirmwareStorageService implements FirmwareStorageService {
     @Override
     public void delete(String key) {
         s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
-        log.info("Deleted firmware key={} bucket={}", key, bucket);
+        log.info("MinIO: {} apagado", key);
     }
 
     @Override

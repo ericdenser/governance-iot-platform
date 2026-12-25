@@ -33,7 +33,6 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
     @Override
     @Transactional
     public void process(DeviceErrorDTO errorDTO) {
-        log.info("PROCESSANDO ERRO {} PARA DEVICE ID-> {}", errorDTO.errorCode(), errorDTO.deviceId());
 
         Instant ts = errorDTO.deviceTimestamp() != null ? errorDTO.deviceTimestamp() : Instant.now();
 
@@ -47,7 +46,7 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
         Optional<Device> deviceOptional = devices.find(errorDTO.deviceId());
 
         if (deviceOptional.isEmpty()) {
-            log.warn("Device de ID {} não encontrado.", errorDTO.deviceId());
+            log.warn("Erro FIRMWARE_ROLLBACK_FAILED ignorado: device não cadastrado");
             errorRecord.setDevice(null);
             errorRecordRepository.save(errorRecord);
             return;
@@ -62,7 +61,7 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
 
 
         if (!pendingCommand.isPresent()) {
-            log.warn("Device de ID {} falhou ao executar comando, mas não há comandos PENDING no banco", device.getDeviceId());
+            log.warn("Device informou falha no rollback, mas não há comando pendente no banco");
 
             device.commandFinished();
             errorRecordRepository.save(errorRecord);
@@ -74,7 +73,6 @@ public class ErrorRollbackFailedHandler implements ErrorHandlerInterface {
         device.commandFinished();
 
         
-        log.warn("Device [{}] falhou ao executar comando {}. Detalhes: {}", errorDTO.deviceId(), record.getCommandType().toString(), errorDTO.errorMsg());
 
         errorRecordRepository.save(errorRecord);
     }

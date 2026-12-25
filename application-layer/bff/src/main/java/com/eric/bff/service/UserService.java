@@ -52,11 +52,9 @@ public class UserService {
         OAuth2AuthorizedClient client = getAuthorizedClient(authToken, request, response);
 
         if (client == null || client.getAccessToken() == null) {
-            logger.warn("Tokens não encontrados no Redis para o usuário {}", authToken.getName());
             return null;
         }
 
-        logger.info("GET /me — usuário: {}", principal.getPreferredUsername());
 
         return Map.of(
             "authenticated", true,
@@ -116,11 +114,11 @@ public class UserService {
                     .distinct()
                     .toList();
 
-            logger.info("Roles do token: {} | Roles exigidas: {}", formattedRoles, requiredRoles);
+            logger.debug("Papéis do token: {}, exigidos: {}", formattedRoles, requiredRoles);
 
             return formattedRoles.stream().anyMatch(requiredRoles::contains);
         } catch (Exception e) {
-            logger.error("Erro ao verificar roles no JWT: {}", e.getMessage());
+            logger.error("Papéis do token ilegíveis: {}", e.getMessage());
         }
         return false;
     }

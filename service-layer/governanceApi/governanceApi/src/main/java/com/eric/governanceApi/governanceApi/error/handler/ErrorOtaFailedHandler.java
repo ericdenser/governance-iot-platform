@@ -33,22 +33,19 @@ public class ErrorOtaFailedHandler implements ErrorHandlerInterface {
     @Override
     @Transactional
     public void process(DeviceErrorDTO errorDTO) {
-        log.info("PROCESSANDO ERRO {} PARA DEVICE ID-> {}", errorDTO.errorCode(), errorDTO.deviceId());
 
         Instant ts = errorDTO.deviceTimestamp() != null ? errorDTO.deviceTimestamp() : Instant.now();
 
         if (errorDTO.resolved()) {
-            log.info("ERRO {} PARA DEVICE ID-> {} FOI MARCADO COMO RESOLVED", errorDTO.errorCode(), errorDTO.deviceId());
             errorRecordRepository.findLatestByDeviceAndErrorAndStatus(
                 errorDTO.deviceId(), DeviceError.OTA_FAIL, ErrorStatus.PENDING
                 ).ifPresentOrElse(record -> {
                     record.setStatus(ErrorStatus.FIXED);
                     record.setFixedAt(ts);
                     errorRecordRepository.save(record);
-                    log.info("ErrorRecord [{}] marcado como FIXED para device [{}]", record.getId(), errorDTO.deviceId());
+                    log.info("Erro do device OTA_FAIL resolvido");
                 }, () ->
-                    log.warn("Nenhum ErrorRecord PENDING de OTA_FAIL encontrado para device [{}]",
-                    errorDTO.deviceId())
+                    log.debug("OTA_FAIL resolvido sem registro pendente")
                 );
             return;
         }
@@ -64,7 +61,7 @@ public class ErrorOtaFailedHandler implements ErrorHandlerInterface {
         Optional<Device> deviceOptional = devices.find(errorDTO.deviceId());
 
         if (deviceOptional.isEmpty()) {
-            log.warn("Device de ID {} não encontrado.", errorDTO.deviceId());
+            log.warn("Erro OTA_FAIL ignorado: device não cadastrado");
             errorRecord.setDevice(null);
             errorRecordRepository.save(errorRecord);
             return;
@@ -78,7 +75,7 @@ public class ErrorOtaFailedHandler implements ErrorHandlerInterface {
         Optional<CommandRecord> pendingCommand = pendingCommands.of(device.getDeviceId());
 
         if (!pendingCommand.isPresent()) {
-            log.warn("Device de ID {} falhou ao executar comando, mas não há comandos PENDING no banco", device.getDeviceId());
+            log.warn("Device informou falha de OTA, mas não há comando pendente no banco");
 
             device.commandFinished();
             errorRecordRepository.save(errorRecord);
@@ -89,7 +86,6 @@ public class ErrorOtaFailedHandler implements ErrorHandlerInterface {
         record.fail(ts, errorDTO.errorMsg());
         device.updateAbandoned();
 
-        log.warn("Device [{}] falhou ao executar OTA — payload: {}", errorDTO.deviceId(), record.getPayload());
 
         errorRecordRepository.save(errorRecord);
     }

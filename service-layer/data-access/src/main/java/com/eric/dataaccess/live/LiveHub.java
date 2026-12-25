@@ -57,6 +57,9 @@ public class LiveHub {
     private ScheduledExecutorService scopeTimer;
     private volatile String seenVersion;
 
+    private int readFailures;
+    private long lastReadFailure;
+
     public LiveHub(StringRedisTemplate redis, AccessScope scope, JsonMapper json, DataAccessLimits limits) {
         this.redis = redis;
         this.scope = scope;
@@ -64,12 +67,22 @@ public class LiveHub {
         this.limits = limits;
     }
 
+    // One failure is the service stopping or a hiccup; from the third in a row on Redis is down
+    private synchronized void readFailed(Throwable e) {
+        long now = System.currentTimeMillis();
+        if (now - lastReadFailure > 90_000) readFailures = 0;
+        lastReadFailure = now;
+        int n = ++readFailures;
+        if (n == 1) log.info("Tempo real: leitura do Redis interrompida, tentando de novo: {}", e.getMessage());
+        if (n % 30 == 3) log.error("Tempo real parado, Redis fora do ar: {}", e.getMessage());
+    }
+
     @PostConstruct
     public synchronized void start() {
         if (streamReader != null) return;
         var options = StreamMessageListenerContainerOptions.builder()
                 .pollTimeout(Duration.ofSeconds(2)).batchSize(500)
-                .errorHandler(e -> log.warn("Live stream read failed: {}", e.getMessage()))
+                .errorHandler(this::readFailed)
                 .build();
         // XREAD BLOCK must not run on the shared connection, or every other Redis call waits behind it
         blockingFactory = dedicatedFactory();
@@ -79,7 +92,7 @@ public class LiveHub {
         var request = StreamMessageListenerContainer.StreamReadRequest
                 .builder(StreamOffset.create(STREAM, start == null ? ReadOffset.latest() : ReadOffset.from(start)))
                 .cancelOnError(t -> false)
-                .errorHandler(e -> log.warn("Live stream read failed, retrying: {}", e.getMessage()))
+                .errorHandler(this::readFailed)
                 .build();
         streamReader.register(request, this::onTelemetry);
         streamReader.start();
@@ -213,7 +226,7 @@ public class LiveHub {
         try {
             version = scope.version();
         } catch (RuntimeException e) {
-            log.warn("Live scope refresh failed: {}", e.getMessage());
+            log.warn("Tempo real: acesso dos conectados não foi conferido: {}", e.getMessage());
             return;
         }
         if (version.equals(seenVersion)) return;
@@ -230,7 +243,7 @@ public class LiveHub {
                 else s.allow(now);
             } catch (RuntimeException e) {
                 complete = false;
-                log.warn("Live scope refresh failed for {}: {}", s.caller().sub(), e.getMessage());
+                log.warn("Tempo real: acesso de {} não foi conferido: {}", s.caller().sub(), e.getMessage());
             }
         }
         if (complete) seenVersion = version;

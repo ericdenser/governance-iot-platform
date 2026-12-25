@@ -38,7 +38,7 @@ public class ErrorDispatcherService {
         DeviceError error;
 
         if (errorDTO.errorCode() == null) {
-            log.warn("Error code is null");
+            log.warn("Erro de device sem código, ignorado");
             return;
         }
         error = DeviceError.fromCode(errorDTO.errorCode());
@@ -49,11 +49,10 @@ public class ErrorDispatcherService {
 
         // Se handler for null, apenas registramos o erro
         if (handler == null) {
-            log.warn("No handler registered for: {}", error);
 
             Device device = devices.find(errorDTO.deviceId()).orElse(null);
             if (device == null) {
-                log.warn("Device {} not found — skipping ErrorRecord for error {}", errorDTO.deviceId(), error);
+                log.warn("Erro {} ignorado: device não cadastrado", error);
                 return;
             }
 
@@ -71,11 +70,11 @@ public class ErrorDispatcherService {
                     errorRecordRepository.saveAll(open);
                     device.setLastSeen(ts);
                     devices.save(device);
+                    log.info("Erro do device {} resolvido ({} registro(s) fechado(s))", error, open.size());
                     return;
                 }
             }
 
-            log.warn("Saving error record...");
 
             ErrorRecord errorRecord = new ErrorRecord();
             errorRecord.setError(DeviceError.fromCode(errorDTO.errorCode()));

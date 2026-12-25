@@ -1,5 +1,8 @@
 package com.eric.eventhandler.event_handler.service;
 
+import java.time.Duration;
+import org.springframework.dao.DataIntegrityViolationException;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,6 +69,16 @@ class StatusStreamConsumerTest {
 
         verify(manager).handleStatus(any(), eq("1000-0"));
         verify(stream).acknowledge(eq("eventhandler-group"), eq(STATUS));
+    }
+
+    // A value the database refuses is not an outage: waiting for it would stop the status of every device
+    @Test
+    void aStatusTheDatabaseRefusesDoesNotHoldTheOthers() {
+        doThrow(new DataIntegrityViolationException("value too long")).when(manager).handleStatus(any(), anyString());
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> consumer.handleRecord(STATUS));
+
+        verify(stream, never()).acknowledge(anyString(), any(MapRecord.class));
     }
 
     // A bug is not retried forever: the message stays in the PEL for the sweep

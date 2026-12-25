@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.command.domain;
 
+import org.slf4j.event.Level;
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.shared.persistence.AuthoredEntity;
 import com.eric.governanceApi.governanceApi.shared.web.RequestTrace;
@@ -83,27 +85,30 @@ public class CommandRecord extends AuthoredEntity {
     public void complete(Instant at) {
         this.status = CommandStatus.COMPLETED_SUCCESS;
         this.completedAt = at;
-        logEnd("concluído");
+        logEnd(Level.INFO, "concluído");
     }
 
     public void fail(Instant at, String reason) {
         this.status = CommandStatus.FAILED;
         this.completedAt = at;
         this.errorMessage = reason;
-        logEnd("falhou");
+        logEnd(Level.WARN, "falhou");
     }
 
     public void timeOut(Instant at, String reason) {
         this.status = CommandStatus.TIMEOUT;
         this.completedAt = at;
         this.errorMessage = reason;
-        logEnd("expirou");
+        logEnd(Level.WARN, "sem resposta");
     }
 
-    private void logEnd(String how) {
-        log.info("Comando {} {} em {}s, device {}, pedido {}", commandType, how,
-                Duration.between(sentAt, Instant.now()).toSeconds(),
-                targetDevice != null ? targetDevice.getDeviceId() : "-", trace != null ? trace : "-");
+    // "pedido" is the trace of the request that sent it: the device answers with another one
+    private void logEnd(Level level, String how) {
+        try (var context = LogContext.of(targetDevice != null ? targetDevice.getDeviceId() : null, commandType.name())) {
+            log.atLevel(level).log("Comando {} {} em {}s (pedido={}){}", commandType, how,
+                    Duration.between(sentAt, Instant.now()).toSeconds(), trace != null ? trace : "-",
+                    errorMessage != null ? ": " + errorMessage : "");
+        }
     }
 
     @PrePersist

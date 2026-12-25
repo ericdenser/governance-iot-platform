@@ -76,7 +76,7 @@ public class AccessProjector {
             writer.write(snapshots.build());
         } catch (RuntimeException e) {
             dirty.set(true);
-            log.warn("Access rebuild failed, retrying on the next tick: {}", e.getMessage());
+            log.warn("Projeção de acesso não atualizada, nova tentativa em seguida: {}", e.getMessage());
         }
     }
 }

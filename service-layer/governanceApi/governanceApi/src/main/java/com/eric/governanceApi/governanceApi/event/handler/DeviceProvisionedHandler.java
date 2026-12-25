@@ -13,9 +13,7 @@ import com.eric.governanceApi.governanceApi.event.dto.DeviceEventWebhookDTO;
 import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @Component
 @RequiredArgsConstructor
 
@@ -32,7 +30,6 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
     @Override
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
-        log.info("PROCESSANDO EVENTO DEVICE_PROVISIONED PARA DEVICE ID-> {}", event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -45,7 +42,6 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
 
         // Device remetente não encontrado
         if(!deviceOptional.isPresent()) {
-            log.info("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID ["+ event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);
@@ -59,7 +55,6 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
 
         // Device não possui o status necessário
         if (device.getStatus() != DeviceStatus.PROVISIONING) {
-            log.info("Device de ID {} com status inválido para executar o Evento. Status: {}", event.deviceId(), device.getStatus());
             eventRegistry.setResultMessage("Device de ID ["+ event.deviceId() + "] com status inválido para executar o Evento.");
             eventRegistryRepository.save(eventRegistry);
             return;
@@ -75,7 +70,6 @@ public class DeviceProvisionedHandler implements DeviceEventHandler {
         eventRegistry.setCompleted(true);
         eventRegistry.setResultMessage("Device provisionado com sucesso.");
         eventRegistryRepository.save(eventRegistry);
-        log.info("Device de ID {} registrado na frota com sucesso.", event.deviceId());
         return;
     }
 }

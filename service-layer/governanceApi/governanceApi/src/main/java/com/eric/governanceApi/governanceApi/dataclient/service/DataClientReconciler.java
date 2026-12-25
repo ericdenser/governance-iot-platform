@@ -55,9 +55,9 @@ public class DataClientReconciler {
     private void remove(KeycloakClientRef ref, String why) {
         try {
             keycloak.delete(ref.internalId());
-            log.info("Removed {} data client {} from Keycloak", why, ref.clientId());
+            log.info("Cliente de dados {} ({}) removido do Keycloak", ref.clientId(), why);
         } catch (RuntimeException e) {
-            log.warn("Could not remove {} data client {} from Keycloak: {}", why, ref.clientId(), e.getMessage());
+            log.warn("Cliente de dados {} ({}) não foi removido do Keycloak: {}", ref.clientId(), why, e.getMessage());
         }
     }
 }

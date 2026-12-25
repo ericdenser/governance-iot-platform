@@ -63,24 +63,24 @@ public class SseRelayController {
             out.write(": relay aberto\n\n".getBytes(StandardCharsets.UTF_8));
             response.flushBuffer();
 
-            log.info("SSE relay: conectando no upstream scope={}", scope);
             sseRestClient.get()
                     .uri(uri -> uri.path("/realtime/stream").queryParam("scope", scope).build())
                     .accept(MediaType.TEXT_EVENT_STREAM)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                     .header(RequestTrace.HEADER, RequestTrace.current())
                     .exchange((req, res) -> {
-                        log.info("SSE relay: upstream status={}", res.getStatusCode());
                         if (!res.getStatusCode().is2xxSuccessful()) {
+                            log.warn("Tempo real: o govApi recusou a conexão ({})", res.getStatusCode().value());
                             writeEvent(out, response, "relay-error",
                                     "{\"status\":" + res.getStatusCode().value() + "}");
                             return null;
                         }
+                        log.info("Tempo real: tela conectada");
                         pipe(res.getBody(), out, response);
                         return null;
                     });
         } catch (Exception e) {
-            log.info("SSE relay encerrado: {}", e.toString());
+            log.info("Tempo real: conexão encerrada: {}", e.toString());
         }
     }
 

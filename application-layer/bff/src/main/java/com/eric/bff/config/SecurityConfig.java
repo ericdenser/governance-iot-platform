@@ -117,7 +117,7 @@ public class SecurityConfig {
                 .loginPage("/login")
                 .defaultSuccessUrl(frontendUrl + "/home", true)
                 .failureHandler((request, response, exception) -> {
-                    logger.info("OAuth2 flow failure — cleaning up session and redirecting to frontend");
+                    logger.warn("Login recusado: {}", exception.getMessage());
                     if (request.getSession(false) != null) {
                         request.getSession(false).invalidate();
                     }
@@ -135,6 +135,7 @@ public class SecurityConfig {
     // RP-initiated logout built from the public issuer (no discovery metadata available)
     private LogoutSuccessHandler oidcLogoutSuccessHandler() {
         return (request, response, authentication) -> {
+            logger.info("Logout");
             String redirect = frontendUrl + "/";
             String logoutUrl = redirect;
             if (authentication != null && authentication.getPrincipal() instanceof OidcUser oidcUser) {

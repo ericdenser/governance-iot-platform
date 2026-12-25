@@ -31,10 +31,10 @@ public class EventDispatcherService {
         try {
             type = EventType.valueOf(event.eventType());
         } catch (IllegalArgumentException e) {
-            log.warn("Unknown event type received {}", event.eventType());
+            log.warn("Evento desconhecido: {}", event.eventType());
             return;
         } catch (NullPointerException e) {
-            log.warn("Eventy type is Null");
+            log.warn("Evento sem tipo");
             return;
         }
 
@@ -42,7 +42,7 @@ public class EventDispatcherService {
         DeviceEventHandler handler = handlers.get(type);
 
         if (handler == null) {
-            log.warn("No handler registered for: {}", type);
+            log.warn("Evento {} sem tratamento", type);
             return;
         }
 

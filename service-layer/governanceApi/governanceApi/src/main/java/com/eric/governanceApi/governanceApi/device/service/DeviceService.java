@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.live.service.HotStateService;
 
@@ -230,12 +231,13 @@ public class DeviceService {
         groups.removeDevice(deviceDbId);
         deviceErrors.deleteOf(deviceDbId);
         deviceEvents.deleteOf(deviceDbId);
-        int orphanedBatches = commandHistory.deleteOf(deviceDbId);
+        commandHistory.deleteOf(deviceDbId);
 
         deviceRepository.delete(device);
         hotStateService.evict(deviceUUID);
-        log.info("Device '{}' deletado (histórico de eventos, comandos, erros, memberships e hot state removidos). Batches orfaos removidos: {}",
-                 deviceUUID, orphanedBatches);
+        try (var context = LogContext.of(deviceUUID)) {
+            log.info("Device excluído com todo o histórico");
+        }
     }
 
     // ── Access helpers ────────────────────────────────────────────────────────

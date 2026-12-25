@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.error.domain;
 
+import jakarta.persistence.PostPersist;
+import lombok.extern.slf4j.Slf4j;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 
 import java.time.Instant;
@@ -22,6 +24,7 @@ import lombok.NoArgsConstructor;
 
 @Data
 @NoArgsConstructor
+@Slf4j
 @Entity
 public class ErrorRecord {
 
@@ -57,6 +60,18 @@ public class ErrorRecord {
     @JoinColumn(name = "device_id", nullable = false)
     @ManyToOne(fetch = FetchType.LAZY)
     private Device device;
+
+    // One line per error a device reports, whatever the handler does with it
+    @PostPersist
+    private void logReport() {
+        if (status == ErrorStatus.FIXED) log.info("Erro do device {} já resolvido: {}", error, message);
+        else log.warn("Erro do device {}: {}{}", error, message, details != null ? " " + details : "");
+    }
+
+    // The firmware does not limit this field, the column holds 500
+    public void setDetails(String details) {
+        this.details = details != null && details.length() > 500 ? details.substring(0, 500) : details;
+    }
 
     @PrePersist
     private void generateErrorId() {

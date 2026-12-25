@@ -1,5 +1,8 @@
 package com.eric.bff.exception;
 
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import org.slf4j.event.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -28,9 +31,18 @@ public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    private static final Pattern MESSAGE = Pattern.compile("\"(?:message|errorMessage)\"\\s*:\\s*\"([^\"]{1,300})\"");
+
+    // Only the reason, not the whole answer
+    private static String reason(String body) {
+        Matcher m = MESSAGE.matcher(body);
+        return m.find() ? m.group(1) : "sem detalhe";
+    }
+
     @ExceptionHandler(RestClientResponseException.class)
     public ResponseEntity<String> handleUpstreamError(RestClientResponseException ex) {
-        logger.warn("Upstream {} em {}", ex.getStatusCode().value(), ex.getMessage());
+        logger.atLevel(ex.getStatusCode().is5xxServerError() ? Level.WARN : Level.INFO)
+            .log("O serviço chamado respondeu {}: {}", ex.getStatusCode().value(), reason(ex.getResponseBodyAsString()));
         return ResponseEntity
                 .status(ex.getStatusCode())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -39,7 +51,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceAccessException.class)
     public ResponseEntity<Map<String, String>> handleConnectionError(ResourceAccessException ex) {
-        logger.warn("Upstream indisponivel: {}", ex.getMessage());
+        logger.error("Serviço chamado fora do ar: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(Map.of("erro", "Servico temporariamente indisponivel."));
     }
@@ -57,7 +69,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler({ClientAuthorizationException.class, ClientAuthorizationRequiredException.class})
     public ResponseEntity<Map<String, String>> handleOAuth2Reauth(Exception ex, HttpServletRequest request) {
-        logger.info("OAuth2 reauth needed: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+        logger.info("Sessão encerrada, o Keycloak não renovou o token: {}", ex.getMessage());
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
@@ -79,7 +91,7 @@ public class GlobalExceptionHandler {
     // Unreadable body, parameter of the wrong type or an upload that is not multipart: the caller's mistake
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MultipartException.class})
     public ResponseEntity<Map<String, String>> handleInvalidInput(Exception ex) {
-        logger.warn("Requisicao invalida: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+        logger.info("Pedido inválido: {}", ex.getMessage());
         return refused(ex instanceof ErrorResponse er ? er.getStatusCode() : HttpStatus.BAD_REQUEST, HttpHeaders.EMPTY);
     }
 
@@ -98,10 +110,10 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleGenericError(Exception ex) {
         // Spring already knows the status of a mistake in the request (missing parameter, wrong method or content type)
         if (ex instanceof ErrorResponse er && er.getStatusCode().is4xxClientError()) {
-            logger.warn("Requisicao recusada: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+            logger.info("Pedido recusado: {}", ex.getMessage());
             return refused(er.getStatusCode(), er.getHeaders());
         }
-        logger.error("Erro inesperado no BFF: {} - {}", ex.getClass().getSimpleName(), ex.getMessage());
+        logger.error("Erro não tratado", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("erro", "Erro interno. Tente novamente."));
     }

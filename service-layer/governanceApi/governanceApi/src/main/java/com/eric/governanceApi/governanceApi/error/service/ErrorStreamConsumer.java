@@ -1,5 +1,7 @@
 package com.eric.governanceApi.governanceApi.error.service;
 
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import com.eric.governanceApi.governanceApi.shared.stream.StreamSubscriptions;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -93,8 +95,7 @@ public class ErrorStreamConsumer {
         subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
 
         container.start();
-        log.info("ErrorStreamConsumer iniciado: stream={} group={} consumer={}",
-                STREAM, GROUP, consumerName);
+        log.info("Lendo erros dos devices em {}", STREAM);
     }
 
     void handleRecord(MapRecord<String, String, String> record) {
@@ -117,7 +118,7 @@ public class ErrorStreamConsumer {
         try {
             dto = objectMapper.readValue(record.getValue().get("payload"), DeviceErrorDTO.class);
         } catch (JsonProcessingException e) {
-            log.warn("Payload error inválido, descartando id={}: {}", messageId, e.getMessage());
+            log.warn("Erro de device ilegível, descartado ({}): {}", messageId, e.getMessage());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
@@ -134,15 +135,19 @@ public class ErrorStreamConsumer {
                     redisTemplate.opsForValue().set(dedupeKey, "1", DEDUPE_TTL);
                 }
                 redisTemplate.opsForStream().acknowledge(GROUP, record);
-                if (warned) log.info("Erro de device voltou a ser processado id={}", messageId);
+                if (warned) log.info("Banco e Redis voltaram, erros de device em dia de novo");
+                return;
+            } catch (DataIntegrityViolationException e) {
+                // a value the database refuses is not an outage: goes to the PEL, the next ones go on
+                log.error("O banco recusou este erro de device, nova tentativa em 1 min ({}): {}", messageId, e.getMostSpecificCause().getMessage());
                 return;
             } catch (DataAccessException | TransactionException e) {
-                if (!warned) log.error("Banco ou Redis fora, erro de device id={} aguardando: {}", messageId, e.getMessage());
+                if (!warned) log.error("Banco ou Redis fora do ar, erros de device esperando: {}", e.getMessage());
                 warned = true;
                 pause();
             } catch (Exception e) {
                 // unexpected (a bug): left in the PEL for the sweep, which drops it after MAX_DELIVERIES
-                log.error("Falha processando error id={}: {}", messageId, e.getMessage());
+                log.error("Falha ao processar erro de device, nova tentativa em 1 min ({})", messageId, e);
                 return;
             }
         }
@@ -168,13 +173,14 @@ public class ErrorStreamConsumer {
                     "MKSTREAM".getBytes()
                 )
             );
-            log.info("Consumer group criado (com MKSTREAM): {}", GROUP);
+            log.debug("Consumer group criado: {}", GROUP);
         } catch (Exception e) {
-            String msg = e.getMessage() != null ? e.getMessage() : "";
+            // the reason is in the cause: the outer message is always "Error in execution"
+            String msg = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
             if (msg.contains("BUSYGROUP")) {
                 log.debug("Consumer group {} já existe", GROUP);
             } else {
-                log.warn("Erro ao criar consumer group: {}", msg);
+                log.warn("Consumer group não criado: {}", msg);
             }
         }
     }
@@ -194,7 +200,7 @@ public class ErrorStreamConsumer {
             for (PendingMessage pm : pending) {
                 if (pm.getElapsedTimeSinceLastDelivery().compareTo(SWEEP_MIN_IDLE) < 0) continue;
                 if (pm.getTotalDeliveryCount() > MAX_DELIVERIES) {
-                    log.error("Msg {} descartada após {} entregas (poison)", pm.getId(), pm.getTotalDeliveryCount());
+                    log.error("Erro de device descartado depois de {} tentativas ({})", pm.getTotalDeliveryCount(), pm.getId());
                     ops.acknowledge(STREAM, GROUP, pm.getId());
                     continue;
                 }
@@ -216,10 +222,10 @@ public class ErrorStreamConsumer {
 
             claimed.forEach(this::handleRecord);
             if (!claimed.isEmpty()) {
-                log.info("PEL sweep: {} mensagens reivindicadas e reprocessadas em {}", claimed.size(), STREAM);
+                log.info("{} erro(s) de device que estavam presos foram reprocessados", claimed.size());
             }
         } catch (Exception e) {
-            log.warn("PEL sweep falhou em {}: {}", STREAM, e.getMessage());
+            log.warn("Busca por erros de device presos falhou: {}", e.getMessage());
         }
     }
 

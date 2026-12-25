@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFile;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareFamily;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
@@ -112,7 +113,6 @@ public class FlashPackageService {
                 provisioningService.rememberNetworks(deviceId, request.wifiSsid(), hasBackup ? request.wifiSsid2() : null);
             }
 
-            log.info("Generating {} flash package for device '{}' ({})", chip, request.deviceName(), deviceId);
 
             try {
                 byte[] zip;
@@ -124,7 +124,9 @@ public class FlashPackageService {
                     zip = buildEsp32Package(request, token.getToken(), deviceId, firmware, firmwarePath, firmwareLabel, tempDir, hardware);
                 }
 
-                log.info("Package generated for '{}' — firmware='{}'", request.deviceName(), firmwareLabel);
+                try (var context = LogContext.of(deviceId)) {
+                    log.info("Provisionamento: pacote de '{}' ({}) gerado com {}", request.deviceName(), chip, firmwareLabel);
+                }
                 return new GeneratedPackage(zip, deviceId);
             } catch (IOException | RuntimeException e) {
                 provisioningService.discardPendingDevice(deviceId);
@@ -471,7 +473,7 @@ public class FlashPackageService {
 
     private void generateNvsBin(Path csvPath, Path outPath, String partitionSize) throws IOException {
         List<String> cmd = buildNvsCommand(csvPath, outPath, partitionSize);
-        log.info("Executing: {}", cmd);
+        log.debug("Executando: {}", cmd);
         runPython(cmd, "nvs_partition_gen");
     }
 

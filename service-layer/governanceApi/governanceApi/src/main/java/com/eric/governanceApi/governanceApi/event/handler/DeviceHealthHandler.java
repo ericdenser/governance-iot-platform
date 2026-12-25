@@ -15,11 +15,9 @@ import com.eric.governanceApi.governanceApi.device.service.Devices;
 import com.eric.governanceApi.governanceApi.event.repository.EventRegistryRepository;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 // Base dos eventos DEVICE_HEALTH_WARNING / DEVICE_HEALTH_RECOVERED.
 // O event-handler manda os motivos ativos em details.reasons; vazio = OK.
-@Slf4j
 @RequiredArgsConstructor
 public abstract class DeviceHealthHandler implements DeviceEventHandler {
 
@@ -29,7 +27,6 @@ public abstract class DeviceHealthHandler implements DeviceEventHandler {
     @Override
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID-> {}", this.handles().toString(), event.deviceId());
 
         Map<String, Object> details = event.details() != null ? event.details() : Map.of();
         String reasons = details.get("reasons") != null ? String.valueOf(details.get("reasons")) : "";
@@ -42,7 +39,6 @@ public abstract class DeviceHealthHandler implements DeviceEventHandler {
 
         Optional<Device> deviceOptional = devices.find(event.deviceId());
         if (deviceOptional.isEmpty()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID [" + event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);

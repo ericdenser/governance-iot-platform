@@ -1,5 +1,6 @@
 package com.eric.agentmqtt.service;
 
+import org.slf4j.event.Level;
 import java.time.Duration;
 import java.time.Instant;
 import jakarta.annotation.PreDestroy;
@@ -68,6 +69,8 @@ public class MqttAgent {
                 return t;
             });
     private volatile ScheduledFuture<?> refreshTask;
+    // The JWT is renewed every few minutes: only an unplanned reconnection is worth a line
+    private volatile boolean plannedReconnect = false;
     // Redis down: wait before reconnecting, or the redelivered message fails again in a tight loop
     private static final long REDIS_RETRY_MS = 5000;
     private volatile long reconnectNotBefore = 0;
@@ -88,15 +91,14 @@ public class MqttAgent {
 
     @EventListener(ApplicationReadyEvent.class)
     public void init() {
-        log.info("Inicializando Agent MQTT...");
         try {
             client = new MqttClient(brokerUrl, clientId, new MemoryPersistence());
 
             client.setCallback(new MqttCallback() {
                 @Override
                 public void connectionLost(Throwable cause) {
-                    log.error("Conexão com o Broker perdida: {}. Reconectando...",
-                            cause != null ? cause.getMessage() : "Desconhecida");
+                    log.error("Conexão com o broker perdida, reconectando: {}",
+                            cause != null ? cause.getMessage() : "motivo desconhecido");
                     startConnectionRoutine();
                 }
 
@@ -121,7 +123,7 @@ public class MqttAgent {
             startConnectionRoutine();
 
         } catch (MqttException e) {
-            log.error("Erro fatal ao instanciar Agent MQTT: {}", e.getMessage(), e);
+            log.error("Agent não iniciou o cliente MQTT: {}", e.getMessage(), e);
         }
     }
 
@@ -138,7 +140,7 @@ public class MqttAgent {
             try {
                 long wait = reconnectNotBefore - System.currentTimeMillis();
                 if (wait > 0) Thread.sleep(wait);
-                log.info("Obtendo JWT do Keycloak e conectando em {}...", brokerUrl);
+                log.debug("Obtendo JWT do Keycloak e conectando em {}", brokerUrl);
                 OAuth2AccessToken token = fetchJwt();
                 MqttConnectOptions options = new MqttConnectOptions();
                 // Sessao persistente: o broker guarda as mensagens QoS 1 enquanto o agent reconecta (refresh do JWT)
@@ -148,14 +150,16 @@ public class MqttAgent {
                 options.setUserName(token.getTokenValue());
                 options.setPassword(mqttDummyPassword.toCharArray());
                 client.connect(options);
-                log.info("Conectado. Inscrevendo em [{}, {}, {}]", topic, errorTopic, telemetryTopic);
+                log.atLevel(plannedReconnect ? Level.DEBUG : Level.INFO).log("Conectado ao broker {}", brokerUrl);
+                plannedReconnect = false;
                 // QoS 1 on all three: the persistent session keeps what arrives while the agent reconnects (JWT refresh)
                 client.subscribe(new String[]{topic, errorTopic, telemetryTopic}, new int[]{1, 1, 1});
                 scheduleJwtRefresh(token.getExpiresAt());
                 isConnecting.set(false);
                 return;
             } catch (Exception e) {
-                log.error("Falha ao conectar no MQTT: {}. Nova tentativa em 10s...", e.getMessage());
+                plannedReconnect = false;
+                log.error("Sem conexão com o broker, nova tentativa em 10s: {}", e.getMessage());
                 try {
                     Thread.sleep(10000);
                 } catch (InterruptedException ie) {
@@ -170,7 +174,6 @@ public class MqttAgent {
 
     public void publish(String topic, String payload, int qos, boolean retained) {
         if (client == null || !client.isConnected()) {
-            log.error("Cliente MQTT não conectado — impossível publicar em [{}]", topic);
             throw new IllegalStateException("MQTT client not connected");
         }
         try {
@@ -179,9 +182,8 @@ public class MqttAgent {
             msg.setRetained(retained);
             client.publish(topic, msg);
             // never the payload: commands can carry a Wi-Fi password
-            log.info("Publicado em [{}] ({} bytes)", topic, payload.length());
+            log.info("Comando entregue ao broker para o device ({} bytes)", payload.length());
         } catch (MqttException e) {
-            log.error("Falha ao publicar em [{}]: {}", topic, e.getMessage());
             throw new RuntimeException("Falha MQTT publish", e);
         }
     }
@@ -191,7 +193,7 @@ public class MqttAgent {
     // é o que impede o govApi de receber Bearer vencido nos callbacks de ACL.
     private void scheduleJwtRefresh(Instant expiresAt) {
         if (refreshExecutor.isShutdown()) {
-            log.error("refreshExecutor terminado — encerrando JVM para restart limpo.");
+            log.error("Renovação do JWT parou, encerrando para o container reiniciar");
             System.exit(1);
         }
         if (refreshTask != null) {
@@ -201,18 +203,19 @@ public class MqttAgent {
         if (expiresAt != null) {
             delayS = Math.max(Duration.between(Instant.now(), expiresAt).getSeconds() - jwtRefreshMarginS, 30);
         }
-        log.info("Refresh preventivo de JWT agendado em {}s (margem={}s).", delayS, jwtRefreshMarginS);
+        log.debug("Próxima renovação do JWT em {}s", delayS);
         refreshTask = refreshExecutor.schedule(this::refreshJwtAndReconnect, delayS, TimeUnit.SECONDS);
     }
 
     private void refreshJwtAndReconnect() {
-        log.info("Refresh preventivo de JWT — desconectando pra pegar token novo no reconnect.");
+        plannedReconnect = true;
+        log.debug("Reconectando ao broker com um JWT novo");
         try {
             if (client != null && client.isConnected()) {
                 client.disconnect();
             }
         } catch (MqttException e) {
-            log.warn("Falha ao desconectar pra refresh: {}", e.getMessage());
+            log.warn("Falha ao desconectar para renovar o JWT: {}", e.getMessage());
         }
         startConnectionRoutine();
     }
@@ -223,7 +226,7 @@ public class MqttAgent {
         try {
             if (client != null && client.isConnected()) {
                 client.disconnect();
-                log.info("MQTT client desconectado.");
+                log.info("Desconectado do broker");
             }
         } catch (MqttException e) {
             log.warn("Erro ao desconectar: {}", e.getMessage());

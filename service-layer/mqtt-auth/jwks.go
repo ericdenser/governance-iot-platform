@@ -41,7 +41,7 @@ func (k *JWKS) Key(t *jwt.Token) (any, error) {
 	if time.Since(k.lastFetch) >= k.minRefresh {
 		k.lastFetch = time.Now()
 		if err := k.fetchLocked(); err != nil {
-			slog.Warn("JWKS indisponivel, mantendo as chaves conhecidas", "err", err)
+			slog.Warn("Keycloak fora do ar, seguem as chaves já conhecidas", "err", err)
 		}
 	}
 	if key, ok := k.keys[kid]; ok {

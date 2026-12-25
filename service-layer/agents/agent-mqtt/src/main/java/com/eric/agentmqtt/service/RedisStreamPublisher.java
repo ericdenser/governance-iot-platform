@@ -65,7 +65,7 @@ public class RedisStreamPublisher {
             log.debug("XADD {} id={} device={}", stream, id, deviceId);
             return id;
         } catch (Exception e) {
-            log.error("Falha em XADD {} device={}: {}", stream, deviceId, e.getMessage());
+            log.error("Redis não aceitou a mensagem em {}; o broker vai entregar de novo: {}", stream, e.getMessage());
             throw new StreamPublishException(stream, e);
         }
     }

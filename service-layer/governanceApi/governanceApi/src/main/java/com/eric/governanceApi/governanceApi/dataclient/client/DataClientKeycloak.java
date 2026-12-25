@@ -51,7 +51,7 @@ public class DataClientKeycloak {
             // and the client may carry it in the token
             postRole(token, "/clients/{id}/scope-mappings/realm", internalId, reader);
             roles.dropDefaultRoleOfUser(token, sub);
-            log.info("Data client created in Keycloak: clientId={} internalId={}", clientId, internalId);
+            log.info("Keycloak: cliente de dados {} criado", clientId);
             return new CreatedServiceClient(clientId, internalId, sub, secret);
         } catch (RestClientException | InfrastructureException e) {
             // never leave a half-configured client behind (it would still carry ROLE_USER)
@@ -104,10 +104,10 @@ public class DataClientKeycloak {
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken.get())
                     .retrieve()
                     .toBodilessEntity();
-            log.info("Data client deleted in Keycloak: internalId={}", internalId);
+            log.info("Keycloak: cliente de dados apagado ({})", internalId);
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
-                log.warn("Data client {} was already gone from Keycloak", internalId);
+                log.warn("Keycloak: cliente de dados já não existia ({})", internalId);
                 return;
             }
             throw new InfrastructureException(ErrorCode.KEYCLOAK_CLIENT_ERROR, "Keycloak delete client failed: " + e.getMessage(), e);

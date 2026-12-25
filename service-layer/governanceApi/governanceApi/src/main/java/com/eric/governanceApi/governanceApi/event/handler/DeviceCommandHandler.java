@@ -42,7 +42,6 @@ public class DeviceCommandHandler implements DeviceEventHandler{
     @Override
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID-> {}", this.handles().toString(), event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -54,7 +53,6 @@ public class DeviceCommandHandler implements DeviceEventHandler{
 
         // Se não existe este device
         if (deviceOptional.isEmpty()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID [" + event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);
@@ -67,8 +65,6 @@ public class DeviceCommandHandler implements DeviceEventHandler{
 
         // Se não estava com status válido
         if (!device.isWaitingCommand()) {
-            log.warn("Device de ID {} não possuia um comando pendente. Status atual: [{}] Status esperado: [COMMAND_PENDING]", 
-                     device.getDeviceId(), device.getStatus());
             
             eventRegistry.setResultMessage("Device de ID [" + device.getDeviceId() + "] não possuia status válido [COMMAND_PENDING].");
             eventRegistryRepository.save(eventRegistry);
@@ -79,7 +75,7 @@ public class DeviceCommandHandler implements DeviceEventHandler{
         Optional<CommandRecord> pendingCommand = pendingCommands.of(device.getDeviceId());
         
         if (!pendingCommand.isPresent()) {
-            log.warn("Device de ID {} confirmou execução, mas não há comandos PENDING no banco", device.getDeviceId());
+            log.warn("Device confirmou um comando, mas não há nenhum pendente no banco");
 
             device.commandFinished();
             return;
@@ -117,18 +113,18 @@ public class DeviceCommandHandler implements DeviceEventHandler{
                     rolledBackTo = firmwareVersions.find(firmwareId, reportedVersion)
                         .orElse(null);
                 }
-                log.warn("Rollback: device {} reportou v{}, mas previousFirmwareVersion era v{} — {}",
-                        device.getDeviceId(), reportedVersion,
-                        previousFirmware != null ? previousFirmware.getVersion() : "null",
-                        rolledBackTo != null ? "encontrado por lookup" : "sem match");
+                log.warn("Rollback: device reportou v{}, a versão anterior registrada era v{} ({})",
+                        reportedVersion,
+                        previousFirmware != null ? previousFirmware.getVersion() : "nenhuma",
+                        rolledBackTo != null ? "encontrada no cadastro" : "não está no cadastro");
             }
 
             if (rolledBackTo != null) {
                 device.rolledBackTo(rolledBackTo);
                 rolledBackTo.installed();
-                log.info("Rollback confirmado. Device {} revertido para firmware v{}.", device.getDeviceId(), reportedVersion);
+                log.info("Rollback concluído: device voltou para v{}", reportedVersion);
             } else {
-                log.warn("Rollback confirmado, mas firmware v{} não está registrado no CMDB.", reportedVersion);
+                log.warn("Rollback concluído, mas v{} não está no cadastro de firmwares", reportedVersion);
                 device.runsUnknownVersion();
             }
         }
@@ -138,7 +134,6 @@ public class DeviceCommandHandler implements DeviceEventHandler{
 
         eventRegistryRepository.save(eventRegistry);
 
-        log.info("Device de ID {} executou o comando {} com sucesso.", event.deviceId(), record.getCommandType().toString());
 
     }
 

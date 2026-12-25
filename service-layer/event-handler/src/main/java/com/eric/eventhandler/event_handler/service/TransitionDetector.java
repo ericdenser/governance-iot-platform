@@ -31,6 +31,7 @@ public class TransitionDetector {
 
     // Último estado conhecido por device, em memória.
     private final Map<String, CachedState> lastKnown = new ConcurrentHashMap<>();
+    private volatile StatusDTO lastLogged;
 
     public TransitionDetector (SnapshotRepository snapshotRepository) {
         this.snapshotRepository = snapshotRepository;
@@ -41,12 +42,26 @@ public class TransitionDetector {
     public DeviceEvent detect(StatusDTO dto) {
         CachedState previous = previous(dto.deviceId());
 
-        // Check transição
-        DeviceEvent stateEvent = detectTransition(dto, previous.status());
-        if (stateEvent != null) return stateEvent;
-
+        DeviceEvent event = detectTransition(dto, previous.status());
         // Segundo check - só dispara se sensores mudaram e operational
-        return detectSensorChange(dto, previous);
+        if (event == null) event = detectSensorChange(dto, previous);
+
+        // While the database is down the consumer calls again with the same object: one line is enough
+        if (dto != lastLogged) logChange(dto, previous, event);
+        lastLogged = dto;
+        return event;
+    }
+
+    // The path of the device, even when the new state is not an event for the platform
+    private static void logChange(StatusDTO dto, CachedState previous, DeviceEvent event) {
+        Object before = previous.status() != null ? previous.status() : "nenhum";
+        if (event == null) {
+            if (dto.status() != previous.status()) log.info("Estado do device: {}, antes {}", dto.status(), before);
+        } else if (event.getEventType() == EventType.DEVICE_SENSOR_STATUS_CHANGED) {
+            log.info("Sensores ativos: [{}], antes [{}]", dto.activeSensors(), previous.activeSensors());
+        } else {
+            log.info("Evento {} detectado (estado {}, antes {})", event.getEventType(), dto.status(), before);
+        }
     }
 
     public void remember(StatusDTO dto) {
@@ -74,7 +89,7 @@ public class TransitionDetector {
         return snapshotRepository.findById(deviceId)
                 .map(CachedState::from)
                 .orElseGet(() -> {
-                    log.info("Nenhum snapshot encontrado para device_id {}", deviceId);
+                    log.debug("Primeiro status deste device");
                     return CachedState.MISSING;
                 });
     }
@@ -93,7 +108,6 @@ public class TransitionDetector {
         boolean isOperational = dto.status() == DeviceState.OPERATIONAL;
 
         if (isOperational && sensorsChanged && !emptyReports) {
-            log.info("Mudança de sensores detectada: [{}] -> [{}]", previousSensors, currentSensors);
             DeviceEvent event = buildEvent(EventType.DEVICE_SENSOR_STATUS_CHANGED, dto, dto.status(), dto.status());
             event.setDetails(sensorDiff(previousSensors, currentSensors));
             return event;
@@ -165,13 +179,13 @@ public class TransitionDetector {
                 boolean modified = false;
 
                 if (!params.containsKey("invalid_ver")) {
-                    log.warn("Invalid JSON, parameter [invalid_ver] is missing.");
+                    log.warn("Rollback sem a versão que falhou (invalid_ver)");
                     params.put("invalid_ver", 0);
                     modified = true;
                 }
 
                 if (!params.containsKey("reason")) {
-                    log.warn("Invalid JSON, parameter [reason] is missing.");
+                    log.warn("Rollback sem o motivo (reason)");
                     params.put("reason", "unknown");
                     modified = true;
                 }
@@ -243,9 +257,6 @@ public class TransitionDetector {
 
     private DeviceEvent buildEvent(EventType type, StatusDTO dto,
                                 DeviceState previousStatus, DeviceState newStatus) {
-    log.info("Evento detectado: {} | DeviceID: {} | {} -> {}",
-                type, dto.deviceId(), previousStatus, newStatus);
-
     return DeviceEvent.builder()
             .eventType(type)
             .deviceId(dto.deviceId())

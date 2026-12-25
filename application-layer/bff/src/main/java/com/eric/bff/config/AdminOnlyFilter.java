@@ -49,7 +49,7 @@ public class AdminOnlyFilter extends OncePerRequestFilter {
             boolean isAdmin = userService.checkUserHasRole(
                     List.of("ROLE_ADMIN"), token, request, response);
             if (!isAdmin) {
-                logger.warn("Bloqueado acesso não-admin a {} {}", request.getMethod(), request.getRequestURI());
+                logger.warn("Acesso negado: {} {} é só para administrador", request.getMethod(), request.getRequestURI());
                 deny(response, 403, "somente administradores podem gerenciar usuários");
                 return;
             }

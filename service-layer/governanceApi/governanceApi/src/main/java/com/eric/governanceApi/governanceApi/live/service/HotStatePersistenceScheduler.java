@@ -118,10 +118,10 @@ public class HotStatePersistenceScheduler {
 
         int autoFixed = jdbcTemplate.update(FIX_MQTT_DISCONNECTED_SQL);
         if (autoFixed > 0) {
-            log.info("MQTT_DISCONNECTED auto-fixed: {} registro(s) com mensagem posterior ao reporte", autoFixed);
+            log.info("{} erro(s) MQTT_DISCONNECTED fechado(s): os devices voltaram a falar", autoFixed);
         }
 
-        log.info("HotState persist: scanned={} dirty={} duration={}ms",
+        log.debug("HotState persist: scanned={} dirty={} duration={}ms",
                 deviceIds.size(), dirty.size(),
                 Duration.between(runStarted, Instant.now()).toMillis());
     }

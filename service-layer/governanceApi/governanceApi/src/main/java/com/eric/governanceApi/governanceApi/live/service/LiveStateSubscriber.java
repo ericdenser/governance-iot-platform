@@ -50,7 +50,7 @@ public class LiveStateSubscriber implements MessageListener{
 
             sseRegistry.broadcast(deviceId, objectMapper.writeValueAsString(parsed));
         } catch (Exception e) {
-            log.warn("Failed processing msg pub/sub: {}", e.getMessage());
+            log.warn("Tempo real: mensagem descartada: {}", e.getMessage());
         }
     }
 

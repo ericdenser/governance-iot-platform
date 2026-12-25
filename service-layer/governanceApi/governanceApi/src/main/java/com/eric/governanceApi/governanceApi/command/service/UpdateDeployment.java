@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import java.time.Instant;
@@ -88,7 +89,6 @@ public class UpdateDeployment {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Firmware para " + fwChip + ", device é " + device.getChip() + ".");
-                        log.warn("Device {} ignorado. Chip {} incompatível com firmware {}", devId, device.getChip(), fwChip);
                         return;
                     }
                     HardwareProfile hardware = hardwareProfiles.require(device.getChip());
@@ -96,21 +96,18 @@ public class UpdateDeployment {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             hardware.getLabel() + " não aceita o comando UPDATE.");
-                        log.warn("Device {} ignorado. {} não aceita UPDATE", devId, hardware.getCode());
                         return;
                     }
                     if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Já existe um comando pendente em execução.");
-                        log.warn("Device {} ignorado. Já existe um comando pendente em execução.", devId);
                         return;
                     }
                     if (device.getStatus() != DeviceStatus.ACTIVE) {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Device não está ACTIVE (status=" + device.getStatus() + ").");
-                        log.info("Device de ID {} não está ACTIVE, skippando...", devId);
                         return;
                     }
                     FirmwareVersion currentVer = device.getFirmwareVersion();
@@ -118,7 +115,6 @@ public class UpdateDeployment {
                         skipped.add(devId);
                         addSkippedRecord(device, batch, payloadJson, v.getFirmwareVersionId(),
                             "Já está na versão v" + v.getVersion() + ".");
-                        log.warn("Device {} ignorado. Já está na versão v{}", devId, v.getVersion());
                         return;
                     }
                     CommandRecord record = new CommandRecord();
@@ -132,12 +128,13 @@ public class UpdateDeployment {
                     device.startUpdate(v);
                     activeDevs.add(devId);
                     pendingByDeviceId.put(devId, tracked);
-                    log.info("Device de ID {} válido, status alterado para COMMAND_PENDING", devId);
                     devices.save(device);
                 }, () -> {
                     skipped.add(devId);
                     notFound.add(devId);
-                    log.info("Device de ID {} não encontrado, skippando...", devId);
+                    try (var context = LogContext.of(devId)) {
+                        log.warn("OTA ignorada: device não encontrado");
+                    }
                 });
         }
 
@@ -147,6 +144,7 @@ public class UpdateDeployment {
         }
 
         if (activeDevs.isEmpty()) {
+            logSummary(v, targetDevices.size(), 0, skipped.size(), 0);
             return new CommandResultResponseDTO(
                 DeviceCommands.UPDATE.toString(),
                 List.of(),
@@ -168,14 +166,22 @@ public class UpdateDeployment {
                 device.updateAbandoned();
                 devices.save(device);
             });
-            log.warn("Device {}: publish falhou no agent — record marcado PUBLISH_FAILED e device liberado.", devId);
+            try (var context = LogContext.of(devId)) {
+                log.error("OTA não chegou ao broker; device liberado");
+            }
         }
 
+        logSummary(v, targetDevices.size(), agentResult.publishedTo().size(), skipped.size(), agentResult.failed().size());
         return new CommandResultResponseDTO(
             DeviceCommands.UPDATE.toString(),
             agentResult.publishedTo(),
             agentResult.failed(),
             skipped);
+    }
+
+    private static void logSummary(FirmwareVersion v, int targets, int sent, int skipped, int failed) {
+        log.info("OTA de '{}' v{} pedida para {} device(s): {} enviada(s), {} ignorada(s), {} com falha no envio",
+            v.getFirmware().getFirmwareName(), v.getVersion(), targets, sent, skipped, failed);
     }
 
     private void addSkippedRecord(Device device, CommandBatch batch, String payloadJson,
@@ -190,5 +196,8 @@ public class UpdateDeployment {
         record.setErrorMessage(reason);
         device.addCommandRecord(record);
         devices.save(device);
+        try (var context = LogContext.of(device.getDeviceId())) {
+            log.warn("OTA ignorada: {}", reason);
+        }
     }
 }

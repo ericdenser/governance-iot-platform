@@ -1,5 +1,6 @@
 package com.eric.eventhandler.event_handler.service;
 
+import org.springframework.core.NestedExceptionUtils;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -107,8 +108,7 @@ public class HotStateProjector {
         telemetrySubscription = StreamSubscriptions.subscribe(container, STREAM_TELEMETRY, GROUP, consumerName, this::handleTelemetry);
 
         container.start();
-        log.info("HotStateProjector iniciado: group={} consumer={} streams=[{}, {}]",
-                GROUP, consumerName, STREAM_STATUS, STREAM_TELEMETRY);
+        log.info("Atualizando o estado ao vivo dos devices");
     }
 
     void handleStatus(MapRecord<String, String, String> record) {
@@ -155,7 +155,7 @@ public class HotStateProjector {
             publishLive(deviceId);
             redisTemplate.opsForStream().acknowledge(GROUP, record);
         } catch (Exception e) {
-            log.error("Falha projetando status id={}: {}", record.getId(), e.getMessage());
+            log.error("Estado ao vivo não atualizado pelo status, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage());
             // sem ACK -> reentrega
         }
     }
@@ -237,7 +237,7 @@ public class HotStateProjector {
             }
             redisTemplate.opsForStream().acknowledge(GROUP, record);
         } catch (Exception e) {
-            log.error("Falha projetando telemetry id={}: {}", record.getId(), e.getMessage());
+            log.error("Estado ao vivo não atualizado pela telemetria, nova tentativa em 1 min ({}): {}", record.getId(), e.getMessage());
         }
     }
 
@@ -322,7 +322,7 @@ public class HotStateProjector {
             Map<String, Object> dto = objectMapper.readValue(payload, Map.class);
             return dto;
         } catch (JsonProcessingException e) {
-            log.warn("Payload inválido, descartando id={}: {}", record.getId(), e.getMessage());
+            log.warn("Mensagem ilegível, descartada ({}): {}", record.getId(), e.getMessage());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return null;
         }
@@ -380,7 +380,7 @@ public class HotStateProjector {
             String json = objectMapper.writeValueAsString(payload);
             redisTemplate.convertAndSend(CHANNEL_DEVICE_LIVE, json);
         } catch (Exception e) {
-            log.warn("Falha publicando live state device={}: {}", deviceId, e.getMessage());
+            log.warn("Tempo real: estado do device não publicado: {}", e.getMessage());
         }
     }
 
@@ -399,13 +399,14 @@ public class HotStateProjector {
                     "MKSTREAM".getBytes()
                 )
             );
-            log.info("Consumer group {} criado (MKSTREAM) em {}", GROUP, stream);
+            log.debug("Consumer group {} criado em {}", GROUP, stream);
         } catch (Exception e) {
-            String msg = e.getMessage() != null ? e.getMessage() : "";
+            // the reason is in the cause: the outer message is always "Error in execution"
+            String msg = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
             if (msg.contains("BUSYGROUP")) {
                 log.debug("Consumer group {} já existe em {}", GROUP, stream);
             } else {
-                log.warn("Erro ao criar group {} em {}: {}", GROUP, stream, msg);
+                log.warn("Consumer group {} não criado em {}: {}", GROUP, stream, msg);
             }
         }
     }
@@ -429,7 +430,7 @@ public class HotStateProjector {
             for (PendingMessage pm : pending) {
                 if (pm.getElapsedTimeSinceLastDelivery().compareTo(SWEEP_MIN_IDLE) < 0) continue;
                 if (pm.getTotalDeliveryCount() > MAX_DELIVERIES) {
-                    log.error("Msg {} descartada após {} entregas (poison)", pm.getId(), pm.getTotalDeliveryCount());
+                    log.error("Mensagem descartada depois de {} tentativas ({})", pm.getTotalDeliveryCount(), pm.getId());
                     ops.acknowledge(stream, GROUP, pm.getId());
                     continue;
                 }
@@ -451,10 +452,10 @@ public class HotStateProjector {
 
             claimed.forEach(handler);
             if (!claimed.isEmpty()) {
-                log.info("PEL sweep: {} mensagens reivindicadas e reprocessadas em {}", claimed.size(), stream);
+                log.info("{} mensagem(ns) de {} que estavam presas foram reprocessadas", claimed.size(), stream);
             }
         } catch (Exception e) {
-            log.warn("PEL sweep falhou em {}: {}", stream, e.getMessage());
+            log.warn("Busca por mensagens presas em {} falhou: {}", stream, e.getMessage());
         }
     }
 

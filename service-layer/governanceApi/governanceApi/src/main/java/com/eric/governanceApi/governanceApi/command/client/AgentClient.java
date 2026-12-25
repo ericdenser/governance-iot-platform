@@ -55,7 +55,7 @@ public class AgentClient {
 
         MDC.put("cmd", command.name());
         // never the payload: WIFI_SET carries a Wi-Fi password
-        log.info("Enviando {} para os devices {}", command, targetDevices);
+        log.debug("Enviando {} para os devices {}", command, targetDevices);
 
         try {
             AgentBroadcastResultDTO response = restClient.post()
@@ -65,17 +65,17 @@ public class AgentClient {
                     .retrieve()
                     .body(AgentBroadcastResultDTO.class);
 
-            log.info("Agent respondeu: {}", response);
+            log.debug("Agent respondeu: {}", response);
             return response;
 
         } catch (ResourceAccessException e) {
-            log.error("Agent offline: {}", e.getMessage());
+            log.error("Comando {} não enviado: agent-mqtt fora do ar: {}", command, e.getMessage());
             throw new InfrastructureException(ErrorCode.AGENT_UNREACHABLE,
                 "Agent offline. Comando cancelado.");
         } catch (InfrastructureException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Falha ao comunicar com Agent: {}", e.getMessage());
+            log.error("Comando {} não enviado: o agent-mqtt recusou ou falhou: {}", command, e.getMessage());
             throw new InfrastructureException(ErrorCode.AGENT_UNREACHABLE,
                 "Falha na comunicação com o Agent: " + e.getMessage());
         }

@@ -22,16 +22,33 @@ public final class StreamSubscriptions {
     public static Subscription subscribe(StreamMessageListenerContainer<String, MapRecord<String, String, String>> container,
                                          String stream, String group, String consumer,
                                          StreamListener<String, MapRecord<String, String, String>> listener) {
+        Failures failures = new Failures();
         var request = StreamReadRequest.builder(StreamOffset.create(stream, ReadOffset.lastConsumed()))
                 .consumer(Consumer.from(group, consumer))
                 .autoAcknowledge(false)
                 .cancelOnError(e -> false)
                 .errorHandler(e -> {
-                    log.warn("Leitura de {} falhou, tentando de novo: {}", stream, e.getMessage());
+                    // One failure is the service stopping or a hiccup; from the third on Redis is down
+                    int n = failures.next();
+                    if (n == 1) log.info("Leitura de {} interrompida, tentando de novo: {}", stream, e.getMessage());
+                    if (n % 30 == 3) log.error("Redis fora do ar, leitura de {} parada: {}", stream, e.getMessage());
                     pause();
                 })
                 .build();
         return container.register(request, listener);
+    }
+
+    private static final class Failures {
+        private static final long NEW_OUTAGE_MS = 90_000;
+        private int count;
+        private long last;
+
+        synchronized int next() {
+            long now = System.currentTimeMillis();
+            if (now - last > NEW_OUTAGE_MS) count = 0;
+            last = now;
+            return ++count;
+        }
     }
 
     private static void pause() {

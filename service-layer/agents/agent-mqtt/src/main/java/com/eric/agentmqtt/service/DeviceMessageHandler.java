@@ -1,5 +1,6 @@
 package com.eric.agentmqtt.service;
 
+import org.slf4j.event.Level;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,7 +62,8 @@ public class DeviceMessageHandler {
         long r = repeated.getAndSet(0), d = discarded.getAndSet(0);
         boolean quiet = s + t + e + r + d == 0;
         if (quiet && !idle) log.info("Nenhuma mensagem de device no último minuto");
-        if (!quiet) log.info("Último minuto: {} telemetrias, {} status, {} erros, {} repetidas, {} descartadas", t, s, e, r, d);
+        if (!quiet) log.atLevel(d > 0 ? Level.WARN : Level.INFO)
+            .log("Último minuto: {} telemetrias, {} status, {} erros, {} repetidas, {} descartadas", t, s, e, r, d);
         idle = quiet;
     }
 
@@ -110,7 +112,7 @@ public class DeviceMessageHandler {
                     err.getResolved(),
                     deviceTime(err.getTimestamp())
                 );
-                log.info("{}", dto);
+                log.info("Erro {}: código {}, {}", err.getResolved() ? "resolvido no device" : "recebido do device", dto.errorCode(), dto.errorMsg());
                 errorForwardingService.fowardErrorToEventHandler(dto);
                 errors.incrementAndGet();
 
@@ -143,7 +145,7 @@ public class DeviceMessageHandler {
             throw e;
         } catch (Exception e) {
             discarded.incrementAndGet();
-            log.warn("Falha ao decodificar payload protobuf (tópico={}): {}", topic, e.getMessage());
+            log.warn("Mensagem ilegível em {}, descartada: {}", topic, e.getMessage());
         }
     }
 
@@ -166,7 +168,7 @@ public class DeviceMessageHandler {
     private boolean claimsAnotherDevice(String topic, String topicDevice, String payloadDevice) {
         if (payloadDevice == null || payloadDevice.isBlank() || payloadDevice.equals(topicDevice)) return false;
         discarded.incrementAndGet();
-        log.warn("Mensagem descartada: tópico {} traz device_id {} no payload", topic, payloadDevice);
+        log.warn("Mensagem descartada: chegou em {} dizendo ser do device {}", topic, payloadDevice);
         return true;
     }
 

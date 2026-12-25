@@ -12,6 +12,13 @@
             <charset>${CONSOLE_LOG_CHARSET}</charset>
         </encoder>
     </appender>
+    <!-- Start-up remarks of Hibernate that ask for nothing -->
+    <logger name="org.hibernate.orm.deprecation" level="ERROR"/>
+    <logger name="org.hibernate.orm.jdbc.warn" level="ERROR"/>
+    <!-- Its client writes a stack trace at every try while InfluxDB is down; the service says it once -->
+    <logger name="com.influxdb.internal.AbstractRestClient" level="ERROR"/>
+    <!-- Written at every shutdown -->
+    <logger name="io.lettuce.core.RedisChannelHandler" level="ERROR"/>
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
     </root>

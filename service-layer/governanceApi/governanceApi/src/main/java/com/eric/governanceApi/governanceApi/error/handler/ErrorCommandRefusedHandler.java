@@ -54,7 +54,7 @@ public class ErrorCommandRefusedHandler implements ErrorHandlerInterface {
 
         Optional<Device> found = devices.find(errorDTO.deviceId());
         if (found.isEmpty()) {
-            log.warn("Device {} não encontrado para COMMAND_RESPONSE_INVALID", errorDTO.deviceId());
+            log.warn("Erro COMMAND_RESPONSE_INVALID ignorado: device não cadastrado");
             return;
         }
         Device device = found.get();
@@ -69,7 +69,7 @@ public class ErrorCommandRefusedHandler implements ErrorHandlerInterface {
             if (pending.get().getCommandType() == DeviceCommands.UPDATE) device.updateAbandoned();
             else device.commandFinished();
         } else {
-            log.warn("Device {} recusou {} sem comando pendente correspondente", device.getDeviceId(), refused);
+            log.warn("Device recusou {}, mas não há comando pendente correspondente", refused);
         }
         errorRecordRepository.save(errorRecord);
     }

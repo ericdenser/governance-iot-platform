@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.event.client;
 
+import org.slf4j.event.Level;
 import com.eric.governanceApi.governanceApi.event.domain.EventType;
 
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class EventClient {
 
     private final RestClient restClient;
     private final AtomicBoolean subscribed = new AtomicBoolean(false);
+    private int failures;
 
     @Value("${event.url}")
     private String eventBaseUrl;
@@ -49,9 +51,11 @@ public class EventClient {
                     .retrieve()
                     .toBodilessEntity();
             subscribed.set(true);
-            log.info("Inscrito no event-handler ({} eventos)", allEvents.size());
+            log.info("Conectado ao event-handler, recebe {} tipos de evento", allEvents.size());
         } catch (Exception e) {
-            log.warn("Event-handler indisponível, retentando em 30s: {}", e.getMessage());
+            // The event-handler starts after the govApi: the first tries failing is the normal order
+            log.atLevel(++failures > 3 ? Level.WARN : Level.INFO)
+                .log("Event-handler ainda não respondeu, nova tentativa em 30s: {}", e.getMessage());
         }
     }
 }

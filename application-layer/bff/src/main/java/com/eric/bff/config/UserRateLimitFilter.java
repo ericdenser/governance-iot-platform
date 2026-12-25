@@ -55,7 +55,7 @@ public class UserRateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String key = keyOf(request);
         if (!take(key)) {
-            log.warn("rate limit: {} {} key={}", request.getMethod(), request.getRequestURI(), key);
+            log.warn("Pedidos demais, recusado: {} {} ({})", request.getMethod(), request.getRequestURI(), key);
             response.setStatus(429);
             response.setHeader("Retry-After", "1");
             response.setContentType("application/json");

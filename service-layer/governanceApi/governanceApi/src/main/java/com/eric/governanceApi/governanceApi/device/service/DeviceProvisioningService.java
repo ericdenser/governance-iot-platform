@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
 import com.eric.governanceApi.governanceApi.device.client.KeycloakDeviceClientService;
@@ -106,13 +107,14 @@ public class DeviceProvisioningService {
 
         if (request.groupId() != null && !request.groupId().isBlank()) {
             groups.addDevice(newDevice, request.groupId(), CurrentUser.id(), CurrentUser.username());
-            log.info("Device {} adicionado ao grupo {}", newDevice.getDeviceId(), request.groupId());
-        } else {
-            log.info("Nenhum groupId informado ao device {}.", newDevice.getDeviceId());
         }
 
         ProvisioningToken provisioningToken = new ProvisioningToken(newDevice, ttlSeconds);
         tokenRepository.save(provisioningToken);
+        try (var context = LogContext.of(newDevice.getDeviceId())) {
+            log.info("Provisionamento: device '{}' ({}) criado, espera a ativação por {} min",
+                deviceName, newDevice.getChip(), ttlSeconds / 60);
+        }
         return provisioningToken;
     }
 
@@ -173,13 +175,14 @@ public class DeviceProvisioningService {
             if (device.getStatus() != DeviceStatus.PENDING) return;
             groups.removeDevice(device.getId());
             deviceRepository.delete(device);
-            log.info("Device PENDING {} descartado após falha na geração do flash package.", deviceId);
+            try (var context = LogContext.of(deviceId)) {
+                log.info("Provisionamento: device que nunca ativou foi descartado");
+            }
         });
     }
 
     @Transactional
     public DeviceCredentialsDTO processDeviceRegistration(DeviceRegistrationRequest request) {
-        log.info("Activation requested by device {}", request.getDeviceId());
         // Se o token não foi emitido
         ProvisioningToken token = tokenRepository.findByToken(request.getProvisioningToken())
             .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PROVISIONING_TOKEN_INVALID,
@@ -190,7 +193,6 @@ public class DeviceProvisioningService {
         // Se o status não é Pendente
         Device device = token.getDevice();
         if (device.getStatus() != DeviceStatus.PENDING) {
-            log.info("Device={} not in pending status", device.getDeviceId());
             throw new SecurityException("Device not in PENDING status.");
         }
 
@@ -212,7 +214,7 @@ public class DeviceProvisioningService {
             .filter(existing -> !existing.getDeviceId().equals(device.getDeviceId()))
             .ifPresent(existing -> {
                 // Public route: the operator finds the other device by MAC in the platform, the caller learns nothing more
-                log.warn("Ativação recusada: MAC {} já pertence ao device {} (status={})",
+                log.warn("Provisionamento: MAC {} já é do device {} ({})",
                     request.getMacAddress(), existing.getDeviceId(), existing.getStatus());
                 throw new ConflictException(ErrorCode.DEVICE_ALREADY_PROVISIONED,
                     "MAC " + request.getMacAddress() + " ja registrado em outro device. "
@@ -233,6 +235,9 @@ public class DeviceProvisioningService {
         // Propaga o autor do token para o device: quem gerou o zip que originou esse provisioning
         device.setIssuedByActorId(token.getCreatedByActorId());
         device.setIssuedByUsername(token.getCreatedByUsername());  
+
+        log.info("Provisionamento: ativação aceita (MAC {}, firmware v{}), espera o primeiro status do device",
+            request.getMacAddress(), provisioningFirmware.getVersion());
 
         // Retorna o PEM do certificado para o ESP32 guardar na memória (NVS)
         return new DeviceCredentialsDTO(created.clientId(), created.clientSecret());

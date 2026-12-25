@@ -58,13 +58,13 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	ok, err := s.devices.MayConnect(ctx, azp)
 	if err != nil {
 		// unknown answer: the plugin must not cache it as a refusal
-		slog.Error("verify sem Redis", "azp", azp, "err", err)
+		slog.Error("Redis fora do ar, conexão não pode ser conferida", "device", azp, "err", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		json.NewEncoder(w).Encode(reply{Error: "device store unavailable"})
 		return
 	}
 	if !ok {
-		deny(w, "verify", azp, "not a registered, active device")
+		deny(w, "verify", azp, "device não cadastrado ou revogado")
 		return
 	}
 	grant(w)
@@ -81,12 +81,12 @@ func (s *Server) acl(w http.ResponseWriter, r *http.Request) {
 		Acc   json.RawMessage `json:"acc"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-		deny(w, "acl", azp, "bad request body")
+		deny(w, "acl", azp, "pedido ilegível")
 		return
 	}
 	acc, _ := strconv.Atoi(strings.Trim(string(body.Acc), `"`))
 	if !allowed(azp, body.Topic, acc) {
-		deny(w, "acl", azp, "topic "+body.Topic+" not allowed")
+		deny(w, "acl", azp, body.Topic+" não é deste device")
 		return
 	}
 	grant(w)
@@ -124,7 +124,11 @@ func grant(w http.ResponseWriter) {
 
 // Never logs the token: it is the device's credential
 func deny(w http.ResponseWriter, route, azp, reason string) {
-	slog.Info("negado", "rota", route, "azp", azp, "motivo", reason)
+	what := "Conexão recusada: "
+	if route == "acl" {
+		what = "Tópico recusado: "
+	}
+	slog.Warn(what+reason, "device", azp)
 	json.NewEncoder(w).Encode(reply{Error: reason})
 }
 

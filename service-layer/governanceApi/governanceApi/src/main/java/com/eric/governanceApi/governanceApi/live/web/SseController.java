@@ -55,13 +55,11 @@ public class SseController {
                 String devices = admin ? "\"all\"" : String.valueOf(visibleDeviceIds.size());
                 sseEmitter.send(SseEmitter.event().name("connected")
                         .data("{\"clientId\":\"" + clientId + "\",\"devices\":" + devices + "}"));
-                log.info("SSE evento connected enfileirado clientId={}", clientId);
             } catch (Exception e) {
-                log.warn("Falha ao enviar evento inicial clientId={}: {}", clientId, e.toString());
+                log.warn("Tempo real: falha no primeiro envio: {}", e.toString());
             }
 
-            log.info("SSE client conectado clientId={} scope={} admin={} devices={}",
-                    clientId, scope, admin, visibleDeviceIds.size());
+            log.info("Tempo real: tela conectada ({})", admin ? "todos os devices" : visibleDeviceIds.size() + " device(s)");
             return sseEmitter;
     }
 }

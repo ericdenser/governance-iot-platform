@@ -13,10 +13,8 @@ import com.eric.governanceApi.governanceApi.command.domain.CommandRecord;
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.command.repository.CommandRecordRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Component
-@Slf4j
 @RequiredArgsConstructor
 public class CommandTimeoutScheduler {
 
@@ -32,7 +30,6 @@ public class CommandTimeoutScheduler {
         if (pending.isEmpty()) return;
 
         Instant now = Instant.now();
-        int expiredCount = 0;
 
         for (CommandRecord command : pending) {
             Instant deadline = timeouts.deadlineOf(command);
@@ -43,27 +40,18 @@ public class CommandTimeoutScheduler {
                 "Timeout atingido: o dispositivo não respondeu em " + timeoutS + "s."
                 + (command.getCommandType() == DeviceCommands.PLATFORM_SET
                     ? " Ele pode ter migrado: confira na plataforma nova." : ""));
-            expiredCount++;
 
             Device device = command.getTargetDevice();
             if (device != null) {
                 if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
                     device.setStatus(DeviceStatus.ACTIVE);
-                    log.warn("Device ID {} destravado por timeout no comando [{}] (limite={}s)",
-                            device.getDeviceId(), command.getCommandType(), timeoutS);
                 }
 
                 if (command.getCommandType() == DeviceCommands.UPDATE
                     && device.getAttemptedFirmwareVersion() != null) {
                     device.setAttemptedFirmwareVersion(null);
-                    log.warn("Device ID {}: attemptedFirmwareVersion limpo por timeout de UPDATE.",
-                            device.getDeviceId());
                 }
             }
-        }
-
-        if (expiredCount > 0) {
-            log.info("Processados {} comandos expirados por timeout.", expiredCount);
         }
     }
 }

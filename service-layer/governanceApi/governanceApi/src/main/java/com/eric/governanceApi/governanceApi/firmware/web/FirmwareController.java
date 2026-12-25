@@ -10,7 +10,6 @@ import com.eric.governanceApi.governanceApi.firmware.dto.FirmwareVersionSummaryD
 import com.eric.governanceApi.governanceApi.firmware.service.FirmwareService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,7 +17,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-@Slf4j
 @RestController
 @RequestMapping("/firmware")
 public class FirmwareController {
@@ -54,8 +52,6 @@ public class FirmwareController {
             @Valid @RequestPart("metadata") CreateFirmwareRequestDTO metadataDTO,
             HttpServletRequest httpRequest) throws Exception {
 
-        log.info("Request for create firmware '{}' — {} ({} bytes)",
-                 metadataDTO.firmwareName(), file.getOriginalFilename(), file.getSize());
 
         FirmwareResponseDTO fw = firmwareService.createFirmware(file, metadataDTO);
         return ResponseEntity.ok(ApiResponse.success(fw, httpRequest.getRequestURI()));
@@ -99,7 +95,6 @@ public class FirmwareController {
             @Valid @RequestPart("metadata") UploadVersionRequestDTO metadataDTO,
             HttpServletRequest httpRequest) throws Exception {
 
-        log.info("Request for upload version v{} for firmware {}", metadataDTO.version(), firmwareId);
         FirmwareVersionResponseDTO v = firmwareService.uploadNewVersion(firmwareId, file, metadataDTO);
         return ResponseEntity.ok(ApiResponse.success(v, httpRequest.getRequestURI()));
     }
@@ -131,8 +126,6 @@ public class FirmwareController {
             @RequestPart("file") MultipartFile file,
             HttpServletRequest httpRequest) throws Exception {
 
-        log.info("Request for binary reupload of version {} — {} ({} bytes)",
-                 versionId, file.getOriginalFilename(), file.getSize());
         FirmwareVersionResponseDTO v = firmwareService.reuploadBinary(versionId, file);
         return ResponseEntity.ok(ApiResponse.success(v, httpRequest.getRequestURI()));
     }

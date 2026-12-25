@@ -79,12 +79,12 @@ public class InfluxReader {
             return out;
         } catch (InfluxException e) {
             if (e.status() == 401 || e.status() == 403)
-                log.error("InfluxDB refused the read token (status {}); create it again with make influx-read-token and restart data-access", e.status());
+                log.error("InfluxDB recusou o token de leitura (status {}); crie outro com make influx-read-token", e.status());
             else
-                log.warn("Influx query failed: {}", e.getMessage());
+                log.warn("Consulta ao InfluxDB falhou: {}", e.getMessage());
             throw unavailable("Banco de séries indisponível");
         } catch (UncheckedIOException e) {
-            log.warn("Influx query failed: {}", e.getMessage());
+            log.warn("Consulta ao InfluxDB falhou: {}", e.getMessage());
             throw unavailable("Banco de séries indisponível");
         } finally {
             slots.release();

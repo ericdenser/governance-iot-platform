@@ -48,7 +48,9 @@ class CommandTraceFlowTest extends FlowTest {
 
         MDC.put("trace", "ffffffffffff");
         completed.process(Events.of("DEVICE_COMMAND_COMPLETE", device.getDeviceId()));
-        assertTrue(out.getOut().contains("Comando REBOOT concluído em 0s, device " + device.getDeviceId() + ", pedido a1b2c3d4e5f6"), out.getOut());
+        String end = out.getOut().lines().filter(l -> l.contains("Comando REBOOT concluído em ")).findFirst().orElseThrow();
+        assertTrue(end.contains("(pedido=a1b2c3d4e5f6)"), end);
+        assertTrue(end.contains("device=" + device.getDeviceId() + " cmd=REBOOT"), end);
     }
 
     @Test

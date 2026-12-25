@@ -59,7 +59,7 @@ public class DataClientService {
             DataClient client = new DataClient(kc.clientId(), kc.internalId(), kc.serviceAccountSub(), name);
             client.replaceGroups(scope, CurrentUser.id(), CurrentUser.username());
             repository.saveAndFlush(client);
-            log.info("Data client {} created with {} group(s)", kc.clientId(), scope.size());
+            log.info("Cliente de dados {} criado com {} grupo(s)", kc.clientId(), scope.size());
             return new DataClientCreatedDTO(DataClientDTO.from(client), kc.secret());
         } catch (RuntimeException e) {
             keycloak.delete(kc.internalId());
@@ -100,9 +100,9 @@ public class DataClientService {
         try {
             keycloak.delete(client.getKeycloakInternalId());
         } catch (RuntimeException e) {
-            log.warn("Data client {} revoked, Keycloak delete deferred to the reconciler: {}", clientId, e.getMessage());
+            log.warn("Cliente de dados {} revogado; o Keycloak não respondeu e será limpo depois: {}", clientId, e.getMessage());
         }
-        log.info("Data client {} revoked", clientId);
+        log.info("Cliente de dados {} revogado", clientId);
     }
 
     private DataClient find(String clientId) {

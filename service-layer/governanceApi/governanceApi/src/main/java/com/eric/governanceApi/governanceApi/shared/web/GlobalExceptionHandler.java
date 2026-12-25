@@ -47,7 +47,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Void>> handleIllegalArgumentException(IllegalArgumentException ex, HttpServletRequest request) {
-        log.warn("Erro de validação: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(ErrorCode.INVALID_REQUEST, ex.getMessage(), request.getRequestURI()));
@@ -56,7 +55,6 @@ public class GlobalExceptionHandler {
     // Unknown sort/filter property: Spring Data rejects it before any SQL is built
     @ExceptionHandler(PropertyReferenceException.class)
     public ResponseEntity<ApiResponse<Void>> handlePropertyReference(PropertyReferenceException ex, HttpServletRequest request) {
-        log.warn("Invalid property '{}' in {}", ex.getPropertyName(), request.getRequestURI());
         return invalidSort(request);
     }
 
@@ -64,7 +62,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidDataAccessApiUsageException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidDataAccess(InvalidDataAccessApiUsageException ex, HttpServletRequest request, HttpServletResponse response) {
         if (ex.getMessage() != null && ex.getMessage().startsWith("Sort expression")) {
-            log.warn("Invalid sort expression in {}", request.getRequestURI());
             return invalidSort(request);
         }
         return handleGenericException(ex, request, response);
@@ -97,7 +94,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleResourceNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
-        log.info(ex.getMessage());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(ex.getErrorCode(), ex.getMessage(), request.getRequestURI()));
@@ -112,7 +108,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InfrastructureException.class)
     public ResponseEntity<ApiResponse<Void>> handleInfrastructureException(InfrastructureException ex, HttpServletRequest request) {
-        log.error("Infraestrutura indisponível: {}", ex.getMessage(), ex);
+        log.error("Serviço externo indisponível: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(ex.getErrorCode(), ex.getMessage(), request.getRequestURI()));
@@ -145,7 +141,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleNoHandlerFound(
             NoHandlerFoundException ex,
             HttpServletRequest request) {
-        log.warn("Endpoint not found: {} {}", ex.getHttpMethod(), ex.getRequestURL());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResponse.error(
@@ -156,7 +151,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ClientAbortException.class)
     public void handleClientAbortException(Exception e) {
-        log.warn("Download interruped. Client disconnected: {}", e.getMessage());
+        log.info("Download interrompido pelo cliente: {}", e.getMessage());
     }
 
     // Recycle normal do SseEmitter (timeout de 30min): o cliente reconecta sozinho
@@ -173,7 +168,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<ApiResponse<Void>> handleMultipart(MultipartException ex, HttpServletRequest request) {
-        log.warn("Invalid upload in {}: {}", request.getRequestURI(), ex.getMessage());
         HttpStatusCode status = ex instanceof ErrorResponse er ? er.getStatusCode() : HttpStatus.BAD_REQUEST;
         return refused(status, HttpHeaders.EMPTY, request);
     }
@@ -203,10 +197,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleGenericException(Exception ex, HttpServletRequest request, HttpServletResponse response) {
         // Spring already knows the status of a mistake in the request (missing parameter, wrong method or content type)
         if (ex instanceof ErrorResponse er && er.getStatusCode().is4xxClientError()) {
-            log.warn("Request refused in {}: {}", request.getRequestURI(), ex.getMessage());
             return refused(er.getStatusCode(), er.getHeaders(), request);
         }
-        log.error("Error not treated in {}", request.getRequestURI(), ex);
+        log.error("Erro não tratado", ex);
 
         request.removeAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE);
         if (!response.isCommitted()) {

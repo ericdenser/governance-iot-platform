@@ -37,7 +37,6 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
 
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID-> {}", this.handles().toString(), event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -50,7 +49,6 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
         // Device remetente não encontrado
         if(!deviceOptional.isPresent()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID ["+ event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);
@@ -64,7 +62,6 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
         // ESTADO INVÁLIDO
         if (!device.isWaitingCommand()) {
-            log.warn("Device de ID {} não estava com status de COMMAND_PENDING. STATUS atual: {}", device.getDeviceId(), device.getStatus());
             eventRegistry.setResultMessage("Device de ID " + device.getDeviceId() + " não estava com status COMMAND_PENDING (estava " + device.getStatus() + ").");
             eventRegistryRepository.save(eventRegistry);
             return;
@@ -87,7 +84,6 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
                 : Optional.empty();
 
         if (!newVersion.isPresent()) {
-            log.warn("Device de ID {} atualizou para uma versão não registrada [v{}].", event.deviceId(), current_firmware_version);
             eventRegistry.setResultMessage("Atualizou para uma versão que a plataforma não conhece: " + current_firmware_version + ".");
             device.runsUnknownVersion();
             eventRegistryRepository.save(eventRegistry);
@@ -100,7 +96,6 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
         device.updatedTo(current_firmware);
         current_firmware.installed();
         
-        log.info("Device de ID {} atualizou para a versão [v{}] com sucesso!.", event.deviceId(), current_firmware_version);
         eventRegistry.setResultMessage("Firmware atualizado para a versão " + current_firmware_version + ".");
         eventRegistry.setCompleted(true);
 
@@ -108,7 +103,7 @@ public class DeviceUpdatedHandler implements DeviceEventHandler {
 
         // Atualiza no registro de comandos (reutiliza o Optional já carregado acima)
         if (!pendingForFirmware.isPresent()) {
-            log.warn("Device de ID {} confirmou execução, mas não há comandos PENDING no banco", device.getDeviceId());
+            log.warn("Device confirmou a OTA, mas não há comando pendente no banco");
             return;
         }
 

@@ -1,5 +1,6 @@
 package com.eric.datalogger.service;
 
+import org.slf4j.event.Level;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -98,7 +99,7 @@ public class TelemetryStreamConsumer {
         subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
 
         container.start();
-        log.info("TelemetryStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);
+        log.info("Lendo telemetria em {}", STREAM);
     }
 
     private final AtomicLong written = new AtomicLong();
@@ -116,7 +117,8 @@ public class TelemetryStreamConsumer {
         }
         boolean quiet = w + d + l + waiting == 0;
         if (quiet && !idle) log.info("Nenhuma leitura gravada no último minuto");
-        if (!quiet) log.info("Último minuto: {} leituras gravadas, {} descartadas, {} perdidas, {} esperando o Influx", w, d, l, waiting);
+        if (!quiet) log.atLevel(d + l + waiting > 0 ? Level.WARN : Level.INFO)
+            .log("Último minuto: {} leituras gravadas, {} descartadas, {} perdidas, {} esperando o Influx", w, d, l, waiting);
         idle = quiet;
     }
 
@@ -138,13 +140,13 @@ public class TelemetryStreamConsumer {
             dto = objectMapper.readValue(record.getValue().get("payload"), TelemetryDTO.class);
         } catch (JsonProcessingException e) {
             discarded.incrementAndGet();
-            log.warn("Payload telemetry invalid, discarding id={}: {}", record.getId(), e.getMessage());
+            log.warn("Leitura ilegível, descartada ({}): {}", record.getId(), e.getMessage());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
         if (dto.deviceId() == null || dto.deviceId().isBlank()) {
             discarded.incrementAndGet();
-            log.warn("Telemetry sem deviceId, descartando id={}", record.getId());
+            log.warn("Leitura sem deviceId, descartada ({})", record.getId());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
@@ -185,7 +187,7 @@ public class TelemetryStreamConsumer {
             markDown(e.getMessage());
         } catch (Exception e) {
             // Um ponto invalido derruba o lote inteiro: grava um a um
-            log.warn("Lote de {} pontos recusado pelo Influx, gravando um a um: {}", bufferDtos.size(), e.getMessage());
+            log.warn("InfluxDB recusou o lote de {} leituras, gravando uma a uma: {}", bufferDtos.size(), e.getMessage());
             writeOneByOne();
         }
     }
@@ -204,7 +206,7 @@ public class TelemetryStreamConsumer {
                     return;
                 } catch (Exception e) {
                     discarded.incrementAndGet();
-                    log.error("Ponto invalido descartado id={} device={}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage());
+                    log.error("Leitura recusada pelo InfluxDB, descartada ({}), device {}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage());
                 }
             }
         } finally {
@@ -242,12 +244,12 @@ public class TelemetryStreamConsumer {
 
     // Loga so na transicao, nao a cada mensagem
     private void markDown(String reason) {
-        if (!influxDown) log.error("Influx indisponivel, telemetria fica no stream ate voltar: {}", reason);
+        if (!influxDown) log.error("InfluxDB fora do ar, as leituras esperam no Redis até ele voltar: {}", reason);
         influxDown = true;
     }
 
     private void markUp() {
-        if (influxDown) log.info("Influx voltou, escoando telemetria pendente");
+        if (influxDown) log.info("InfluxDB voltou, gravando as leituras que esperavam");
         influxDown = false;
     }
 
@@ -274,7 +276,7 @@ public class TelemetryStreamConsumer {
             try {
                 // comando createGroup ja cria stream caso ainda nao exista
                 redisTemplate.opsForStream().createGroup(STREAM, ReadOffset.from("0"), GROUP);
-                log.info("Consumer group criado: {}", GROUP);
+                log.debug("Consumer group criado: {}", GROUP);
             } catch (RedisSystemException e) {
                 if (e.getCause() instanceof RedisBusyException) {
                     log.debug("Consumer group {} ja existe", GROUP);
@@ -299,10 +301,10 @@ public class TelemetryStreamConsumer {
                 flushBuffered();
             }
             if (total > 0) {
-                log.info("PEL sweep: {} mensagens reivindicadas e reprocessadas em {}", total, STREAM);
+                log.info("{} leitura(s) que estavam presas foram reprocessadas", total);
             }
         } catch (Exception e) {
-            log.warn("PEL sweep falhou em {}: {}", STREAM, e.getMessage());
+            log.warn("Busca por leituras presas falhou: {}", e.getMessage());
         }
     }
 
@@ -331,8 +333,8 @@ public class TelemetryStreamConsumer {
         List<RecordId> trimmed = toClaim.stream().filter(id -> !returned.contains(id)).toList();
         if (!trimmed.isEmpty()) {
             lost.addAndGet(trimmed.size());
-            log.error("{} leituras sairam do {} antes de gravadas no Influx e foram perdidas (primeira {})",
-                    trimmed.size(), STREAM, trimmed.get(0));
+            log.error("{} leituras saíram do Redis antes de gravadas no InfluxDB e foram perdidas (primeira {})",
+                    trimmed.size(), trimmed.get(0));
             ops.acknowledge(STREAM, GROUP, trimmed.toArray(RecordId[]::new));
         }
 

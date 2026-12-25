@@ -1,6 +1,7 @@
 package com.eric.governanceApi.governanceApi.command.service;
 
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import com.eric.governanceApi.governanceApi.hardware.domain.HardwareProfile;
 import com.eric.governanceApi.governanceApi.hardware.service.HardwareProfiles;
 import com.eric.governanceApi.governanceApi.shared.security.CurrentUser;
@@ -106,7 +107,6 @@ public class CommandsService {
         String actorId = CurrentUser.id();
         String actorUsername = CurrentUser.username();
 
-        log.info("Verificando situação dos devices destinatários.");
 
         List<String> activeDevs = new ArrayList<>();
         List<String> skipped    = new ArrayList<>();
@@ -129,19 +129,16 @@ public class CommandsService {
                     skipped.add(devId);
                     addSkippedRecord(device, batch, request,
                         hardware.getLabel() + " não aceita o comando " + request.command() + ".");
-                    log.warn("Device {} ignorado. {} não aceita {}", devId, hardware.getCode(), request.command());
                     return;
                 }
                 if (device.getStatus() == DeviceStatus.COMMAND_PENDING) {
                     skipped.add(devId);
                     addSkippedRecord(device, batch, request, "Já existe um comando pendente em execução.");
-                    log.warn("Device {} ignorado. Já existe um comando pendente em execução.", devId);
                     return;
                 }
                 if (device.getStatus() != DeviceStatus.ACTIVE) {
                     skipped.add(devId);
                     addSkippedRecord(device, batch, request, "Device não está ACTIVE (status=" + device.getStatus() + ").");
-                    log.info("Device {} não está ACTIVE, skippando...", devId);
                     return;
                 }
 
@@ -155,13 +152,14 @@ public class CommandsService {
                 device.startCommand();
                 activeDevs.add(devId);
                 pendingByDeviceId.put(devId, record);
-                log.info("Device {} válido, status alterado para COMMAND_PENDING", devId);
                 devices.save(device);
 
             }, () -> {
                 skipped.add(devId);
                 notFound.add(devId);
-                log.info("Device {} não encontrado, skippando...", devId);
+                try (var context = LogContext.of(devId)) {
+                    log.warn("Comando ignorado: device não encontrado");
+                }
             });
         }
 
@@ -173,7 +171,6 @@ public class CommandsService {
         CommandResultResponseDTO result;
 
         if (activeDevs.isEmpty()) {
-            log.info("Nenhum device ativo");
             result = new CommandResultResponseDTO(request.command().name(), List.of(), List.of(), skipped);
         } else {
             AgentBroadcastResultDTO agentResult = agentClient.broadcastCommands(request.command(), payload, activeDevs);
@@ -187,11 +184,16 @@ public class CommandsService {
                     device.commandFinished();
                     devices.save(device);
                 });
-                log.warn("Device {}: publish falhou no agent — record marcado PUBLISH_FAILED e device liberado.", devId);
+                try (var context = LogContext.of(devId)) {
+                    log.error("Comando não chegou ao broker; device liberado");
+                }
             }
             result = new CommandResultResponseDTO(
                 request.command().name(), agentResult.publishedTo(), agentResult.failed(), skipped);
         }
+
+        log.info("Comando {} pedido para {} device(s): {} enviado(s), {} ignorado(s), {} com falha no envio", request.command(),
+            request.targetDevices().size(), result.publishedTo().size(), skipped.size(), result.failed().size());
 
         if (actorId != null) {
             auditService.record(actorId, actorUsername, AuditAction.COMMAND_SENT,
@@ -211,6 +213,9 @@ public class CommandsService {
         record.setErrorMessage(reason);
         device.addCommandRecord(record);
         devices.save(device);
+        try (var context = LogContext.of(device.getDeviceId())) {
+            log.warn("Comando ignorado: {}", reason);
+        }
     }
 
     // ─── Listagem de batches (histórico de comandos) ───────────────────────────

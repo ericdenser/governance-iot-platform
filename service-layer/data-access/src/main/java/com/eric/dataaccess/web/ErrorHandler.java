@@ -48,10 +48,10 @@ public class ErrorHandler {
             return body(s, s.getReasonPhrase());
         }
         if (e instanceof DataAccessResourceFailureException || e instanceof QueryTimeoutException) {
-            log.warn("Redis unavailable: {}", e.getMessage());
+            log.warn("Redis fora do ar: {}", e.getMessage());
             return body(HttpStatus.SERVICE_UNAVAILABLE, "Serviço temporariamente indisponível, tente de novo em instantes");
         }
-        log.error("Unhandled error", e);
+        log.error("Erro não tratado", e);
         return body(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno");
     }
 

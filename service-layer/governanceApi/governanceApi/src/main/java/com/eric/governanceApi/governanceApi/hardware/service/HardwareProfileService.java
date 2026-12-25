@@ -119,7 +119,7 @@ public class HardwareProfileService {
         try (InputStream in = file.getInputStream()) {
             storage.store(kind.keyFor(code), in, bytes.length);
         }
-        log.info("Hardware {}: {} stored ({} bytes)", code, kind.fileName(), bytes.length);
+        log.info("Hardware {}: {} gravado ({} bytes)", code, kind.fileName(), bytes.length);
         return toDto(profile);
     }
 

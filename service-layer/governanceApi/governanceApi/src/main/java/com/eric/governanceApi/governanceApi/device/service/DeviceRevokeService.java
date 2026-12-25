@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.device.service;
 
+import com.eric.governanceApi.governanceApi.shared.web.LogContext;
 import org.springframework.context.ApplicationEventPublisher;
 import com.eric.governanceApi.governanceApi.shared.event.AccessChanged;
 
@@ -43,19 +44,19 @@ public class DeviceRevokeService {
     @Transactional
     public String revokeDevice(String deviceId) throws Exception {
 
-        log.info("Iniciando processo de revogação para o dispositivo ID: {}", deviceId);
         Device device = deviceRepository.findByDeviceId(deviceId)
             .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.DEVICE_NOT_FOUND,
                 "Device " + deviceId + " não encontrado."));
 
         
         if (device.getStatus() == DeviceStatus.REVOKED) {
-            log.warn("Device {} already revoked.", deviceId);
             throw new ConflictException(ErrorCode.INVALID_STATE_TRANSITION,
                 "Device " + deviceId + " já revogado.");
         }
 
-        keycloakDeviceClientService.deleteClient(device.getKeycloakInternalId());
+        try (var context = LogContext.of(deviceId)) {
+            keycloakDeviceClientService.deleteClient(device.getKeycloakInternalId());
+        }
         device.setStatus(DeviceStatus.REVOKED);
 
         // Limpa hot state pra o HotStatePersistenceScheduler não restaurar
@@ -65,8 +66,9 @@ public class DeviceRevokeService {
         hotStateService.evict(deviceId);
         events.publishEvent(new AccessChanged("device revoked"));
 
-        log.info("Device {} revoked (Keycloak client {} deleted, hot state evicted)",
-                 deviceId, device.getKeycloakInternalId());
+        try (var context = LogContext.of(deviceId)) {
+            log.info("Device revogado: client apagado do Keycloak, novas conexões serão recusadas");
+        }
 
         return "Device " + deviceId + " revoked successfully.";
     }

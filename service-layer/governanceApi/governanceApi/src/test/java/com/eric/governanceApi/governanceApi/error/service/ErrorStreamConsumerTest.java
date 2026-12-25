@@ -1,5 +1,8 @@
 package com.eric.governanceApi.governanceApi.error.service;
 
+import java.time.Duration;
+import org.springframework.dao.DataIntegrityViolationException;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -95,6 +98,17 @@ class ErrorStreamConsumerTest {
 
         verify(values).set(eq("dedupe:error:1-0"), anyString(), any(java.time.Duration.class));
         verify(streams).acknowledge(eq("errorhandler-group"), eq(record));
+    }
+
+    // A value the database refuses is not an outage: waiting for it would stop every later error
+    @Test
+    void anErrorTheDatabaseRefusesDoesNotHoldTheOthers() {
+        when(values.get("dedupe:error:1-0")).thenReturn(null);
+        doThrow(new DataIntegrityViolationException("value too long")).when(dispatcher).dispatch(any(DeviceErrorDTO.class));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> consumer.handleRecord(record));
+
+        verify(streams, never()).acknowledge(anyString(), any(MapRecord.class));
     }
 
     @Test

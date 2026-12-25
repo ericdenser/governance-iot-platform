@@ -36,7 +36,7 @@ public class StreamTrimmer {
             try {
                 trim(stream, now);
             } catch (Exception e) {
-                log.warn("Trim de {} falhou: {}", stream, e.getMessage());
+                log.warn("Limpeza de {} falhou: {}", stream, e.getMessage());
             }
         }
     }

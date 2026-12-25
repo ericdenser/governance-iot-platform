@@ -39,9 +39,8 @@ public class SubscriberRegistry {
         List<EventSubscription> allSubs = eventSubRepository.findAll();
         rebuildCache(allSubs);
 
-         log.info("SubscriptionRegistry searched — {} active subscribers in {} event types",
-                 allSubs.stream().filter(EventSubscription::isActive).count(),
-                 cache.size());
+         log.info("Assinaturas carregadas: {} ativa(s) em {} tipo(s) de evento",
+                 allSubs.stream().filter(EventSubscription::isActive).count(), cache.size());
     }
 
     public Set<String> getWebhooksFor(EventType eventType) {
@@ -61,7 +60,7 @@ public class SubscriberRegistry {
         
         // Nunca havia se inscrito em nada, registramos sua inscricao na rede de eventos
         if (subscriberOptional.isEmpty()) { 
-            log.info("New subscriber detected. Creating profile for {}", subscriberName);
+            log.info("Novo assinante de eventos: {}", subscriberName);
             
             Subscriber newSub = new Subscriber();
             newSub.setSubscriberName(subscriberName);
@@ -87,7 +86,7 @@ public class SubscriberRegistry {
 
                 // Se a url da requisição for a mesma salva
                 if (sub.getWebhookUrl().equals(webhookUrl) && sub.isActive()) {
-                    log.info("Subscription: {} -> {} in {} already exists, ignoring.", subscriberName, event, webhookUrl);
+                    log.debug("{} já assina {}", subscriberName, event);
 
 
                     result.add(new SubscriptionResultDTO(event.toString(), false,  "This subscription is already registered."));
@@ -97,7 +96,7 @@ public class SubscriberRegistry {
                 // Se for uma url diferente, atualizamos a inscrição
                 sub.setWebhookUrl(webhookUrl);
                 sub.setActive(true);
-                log.info("Subscription updated: {} -> {} in {}", subscriberName, event, webhookUrl);
+                log.info("{} passa a receber {} em {}", subscriberName, event, webhookUrl);
 
                 result.add(new SubscriptionResultDTO(event.toString(), true, "Subscription webhook successfully updated."));
 
@@ -112,7 +111,7 @@ public class SubscriberRegistry {
 
                 subscriber.getEventsSubscribed().add(sub);
                 
-                log.info("New signature: {} -> {} in {}", subscriberName, event, webhookUrl);
+                log.info("{} assinou {} em {}", subscriberName, event, webhookUrl);
                 eventSubRepository.save(sub);
 
                 result.add(new SubscriptionResultDTO(event.toString(), true, "Subscription successfully registered."));
@@ -132,7 +131,7 @@ public class SubscriberRegistry {
         eventSubRepository.save(sub);
         refreshCache();
 
-        log.info("Subscription deactivated: {} -> {}", subscriberName, eventType);
+        log.info("{} deixou de assinar {}", subscriberName, eventType);
         return "Subscription deactivated: " + subscriberName + " -> " + eventType;
     }
 
@@ -141,14 +140,14 @@ public class SubscriberRegistry {
         List<EventSubscription> subs = eventSubRepository.findBySubscriber_SubscriberName(subscriberName);
 
         if (subs.isEmpty()) {
-            log.info("No subscriptions found for this subscriber [{}]", subscriberName);
+            log.info("{} não tem assinaturas", subscriberName);
             throw new ResourceNotFoundException("No subscriptions found for this subscriber");
         }
 
         subs.forEach(sub -> sub.setActive(false));
         eventSubRepository.saveAll(subs);
 
-        log.info("All signatures from [{}] deactivated ({} total)", subscriberName, subs.size());
+        log.info("{} deixou de assinar todos os eventos ({})", subscriberName, subs.size());
         refreshCache();
 
         return "All signatures from " + subscriberName + " deactivated";
@@ -169,7 +168,7 @@ public class SubscriberRegistry {
 
     private void refreshCache() {
         rebuildCache(eventSubRepository.findAll());
-        log.info("Cache atual: {}", cache);
+        log.debug("Assinaturas: {}", cache);
     }
     
     private void rebuildCache(List<EventSubscription> allSubs) {

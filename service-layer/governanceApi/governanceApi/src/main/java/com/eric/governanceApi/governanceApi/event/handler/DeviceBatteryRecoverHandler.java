@@ -15,10 +15,8 @@ import com.eric.governanceApi.governanceApi.event.repository.EventRegistryReposi
 
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 @Component
-@Slf4j
 @RequiredArgsConstructor
 public class DeviceBatteryRecoverHandler implements DeviceEventHandler {
     private final Devices devices;
@@ -30,7 +28,6 @@ public class DeviceBatteryRecoverHandler implements DeviceEventHandler {
     @Override
     @Transactional
     public void process(DeviceEventWebhookDTO event) {
-        log.info("PROCESSANDO EVENTO {} PARA DEVICE ID-> {}", this.handles().toString(), event.deviceId());
 
         EventRegistry eventRegistry = new EventRegistry();
         eventRegistry.setEventName(event.eventType());
@@ -42,7 +39,6 @@ public class DeviceBatteryRecoverHandler implements DeviceEventHandler {
 
         // Se não existe este device
         if (deviceOptional.isEmpty()) {
-            log.warn("Device de ID {} não encontrado.", event.deviceId());
             eventRegistry.setDevice(null);
             eventRegistry.setResultMessage("Device de ID [" + event.deviceId() + "] não encontrado.");
             eventRegistryRepository.save(eventRegistry);

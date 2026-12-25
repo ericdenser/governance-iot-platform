@@ -662,7 +662,6 @@ public class FirmwareService {
     private void validateBinary(MultipartFile file, String chip) throws IOException {
 
         if (file.isEmpty()) {
-            log.warn("Arquivo vazio.");
             throw new IllegalArgumentException("Arquivo vazio.");
         }
 
@@ -675,19 +674,16 @@ public class FirmwareService {
         String name = file.getOriginalFilename();
 
         if (name == null || !name.toLowerCase().endsWith(".bin")) {
-            log.warn("Apenas .bin aceito. Recebido: {}", name);
             throw new IllegalArgumentException("Apenas .bin aceito. Recebido: " + name);
         }
 
         long maxBytes = (long) maxSizeMb * 1024 * 1024;
         if (file.getSize() > maxBytes) {
-            log.warn("Excede {}MB. Recebido: {} bytes.", maxSizeMb, file.getSize());
             throw new IllegalArgumentException(String.format(
                 "Excede %dMB. Recebido: %d bytes.", maxSizeMb, file.getSize()));
         }
 
         if (file.getSize() < 30_000) {
-            log.warn("Muito pequeno ({} bytes). Mínimo: ~30KB.", file.getSize());
             throw new IllegalArgumentException(String.format(
                 "Muito pequeno (%d bytes). Mínimo: ~30KB.", file.getSize()));
         }
@@ -695,12 +691,10 @@ public class FirmwareService {
         byte[] header = new byte[16];
         try (InputStream is = file.getInputStream()) {
             if (is.read(header) < 16) {
-                log.warn("Arquivo curto demais.");
                 throw new IllegalArgumentException("Arquivo curto demais.");
             }
         }
         if ((header[0] & 0xFF) != 0xE9) {
-            log.warn("Magic byte 0x{} inválido. Esperado: 0xE9.", String.format("%02X", header[0] & 0xFF));
             throw new IllegalArgumentException(String.format(
                 "Magic byte 0x%02X inválido. Esperado: 0xE9.", header[0] & 0xFF));
         }
@@ -708,7 +702,6 @@ public class FirmwareService {
         if (hardware.getFamily() == HardwareFamily.ESP_IDF && hardware.getImageChipId() != null) {
             String problem = EspImageFormat.checkChip(header, header.length, hardware.getImageChipId(), hardware.getLabel());
             if (problem != null) {
-                log.warn("Binário recusado: {}", problem);
                 throw new IllegalArgumentException(problem);
             }
         }
@@ -730,7 +723,6 @@ public class FirmwareService {
 
         String problem = LinuxFirmwareFormat.check(header, read, elfMachine);
         if (problem != null) {
-            log.warn("Arquivo Linux recusado: {}", problem);
             throw new IllegalArgumentException(problem);
         }
     }

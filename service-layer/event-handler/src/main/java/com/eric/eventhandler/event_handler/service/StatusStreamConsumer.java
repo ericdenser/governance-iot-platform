@@ -1,5 +1,6 @@
 package com.eric.eventhandler.event_handler.service;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.dao.DataAccessException;
 import java.time.Duration;
@@ -89,7 +90,7 @@ public class StatusStreamConsumer {
         subscription = StreamSubscriptions.subscribe(container, STREAM, GROUP, consumerName, this::handleRecord);
         
         container.start();
-        log.info("StatusStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);
+        log.info("Lendo status dos devices em {}", STREAM);
     }
 
     void handleRecord(MapRecord<String, String, String> record) {
@@ -105,12 +106,12 @@ public class StatusStreamConsumer {
         try {
             dto = objectMapper.readValue(record.getValue().get("payload"), StatusDTO.class);
         } catch (JsonProcessingException e) {
-            log.warn("Payload status inválido, descartando id={}: {}", messageId, e.getMessage());
+            log.warn("Status ilegível, descartado ({}): {}", messageId, e.getMessage());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
         if (dto.deviceId() == null || dto.deviceId().isBlank()) {
-            log.warn("Status sem deviceId (formato legado?), descartando id={} mac={}", messageId, dto.mac());
+            log.warn("Status sem deviceId, descartado ({}), mac {}", messageId, dto.mac());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
@@ -126,15 +127,19 @@ public class StatusStreamConsumer {
                     eventManagerService.handleStatus(dto, messageId);
                 }
                 redisTemplate.opsForStream().acknowledge(GROUP, record);
-                if (warned) log.info("Status voltou a ser processado id={}", messageId);
+                if (warned) log.info("Banco e Redis voltaram, status em dia de novo");
+                return;
+            } catch (DataIntegrityViolationException e) {
+                // a value the database refuses is not an outage: goes to the PEL, the next ones go on
+                log.error("O banco recusou este status, nova tentativa em 1 min ({}): {}", messageId, e.getMostSpecificCause().getMessage());
                 return;
             } catch (DataAccessException | TransactionException e) {
-                if (!warned) log.error("Banco ou Redis fora, status id={} aguardando: {}", messageId, e.getMessage());
+                if (!warned) log.error("Banco ou Redis fora do ar, status dos devices esperando: {}", e.getMessage());
                 warned = true;
                 pause();
             } catch (Exception e) {
                 // unexpected (a bug): left in the PEL for the sweep, which drops it after MAX_DELIVERIES
-                log.error("Failed processing status id={}: {}", messageId, e.getMessage());
+                log.error("Falha ao processar status, nova tentativa em 1 min ({})", messageId, e);
                 return;
             }
         }
@@ -152,7 +157,7 @@ public class StatusStreamConsumer {
     private void createGroupIfMissing() {
         try {
             redisTemplate.opsForStream().createGroup(STREAM, ReadOffset.from("0"), GROUP);
-            log.info("Consumer group {} created in {}", GROUP, STREAM);
+            log.debug("Consumer group {} criado em {}", GROUP, STREAM);
         } catch (RedisSystemException e) {
             if (e.getCause() instanceof RedisBusyException) {
                 log.debug("Consumer group {} already exists in {}", GROUP, STREAM);
@@ -174,7 +179,7 @@ public class StatusStreamConsumer {
             for (PendingMessage pm : pending) {
                 if (pm.getElapsedTimeSinceLastDelivery().compareTo(SWEEP_MIN_IDLE) < 0) continue;
                 if (pm.getTotalDeliveryCount() > MAX_DELIVERIES) {
-                    log.error("Msg {} descartada após {} entregas (poison)", pm.getId(), pm.getTotalDeliveryCount());
+                    log.error("Status descartado depois de {} tentativas ({})", pm.getTotalDeliveryCount(), pm.getId());
                     ops.acknowledge(STREAM, GROUP, pm.getId());
                     continue;
                 }
@@ -196,10 +201,10 @@ public class StatusStreamConsumer {
 
             claimed.forEach(this::handleRecord);
             if (!claimed.isEmpty()) {
-                log.info("PEL sweep: {} mensagens reivindicadas e reprocessadas em {}", claimed.size(), STREAM);
+                log.info("{} status que estavam presos foram reprocessados", claimed.size());
             }
         } catch (Exception e) {
-            log.warn("PEL sweep falhou em {}: {}", STREAM, e.getMessage());
+            log.warn("Busca por status presos falhou: {}", e.getMessage());
         }
     }
 
