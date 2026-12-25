@@ -64,3 +64,8 @@ management:
     health:
       probes:
         enabled: true
+
+# Each query already has its data_access line; the request line only shows up for 5xx
+logging:
+  level:
+    http: WARN

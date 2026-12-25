@@ -41,6 +41,10 @@ public class EventLog {
     @Column(name = "source_message_id", length = 64)
     private String sourceMessageId;
 
+    // Id of the device message in the logs; a later delivery attempt still uses it
+    @Column(length = 64)
+    private String trace;
+
     @Column(length = 2000)
     private String payload;
 

@@ -27,6 +27,7 @@ services:
     ports:
       - "${GOVAPI_HOST_BIND:-127.0.0.1}:${GOVAPI_HOST_PORT:-8082}:8082"
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${GOVAPI_DB:-cmdb_iot}
       POSTGRES_USER: ${POSTGRES_USER}

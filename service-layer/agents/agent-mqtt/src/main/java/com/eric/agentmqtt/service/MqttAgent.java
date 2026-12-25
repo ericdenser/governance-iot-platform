@@ -88,7 +88,7 @@ public class MqttAgent {
 
     @EventListener(ApplicationReadyEvent.class)
     public void init() {
-        log.info("Inicializando Agent MQTT (Protobuf mTLS)...");
+        log.info("Inicializando Agent MQTT...");
         try {
             client = new MqttClient(brokerUrl, clientId, new MemoryPersistence());
 
@@ -105,7 +105,7 @@ public class MqttAgent {
                 // Paho sends the PUBACK only when this returns; throwing drops the connection and the broker redelivers
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
-                    log.info("Mensagem recebida em [{}]: {} bytes", topic, message.getPayload().length);
+                    log.debug("Mensagem recebida em [{}]: {} bytes", topic, message.getPayload().length);
                     try {
                         messageHandler.handle(topic, message.getPayload());
                     } catch (StreamPublishException e) {

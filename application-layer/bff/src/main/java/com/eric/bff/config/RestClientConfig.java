@@ -19,9 +19,9 @@ public class RestClientConfig {
         return RestClient.builder()
             .requestFactory(HttpClientTimeouts.queryRequestFactory())
             .requestInterceptor((request, body, execution) -> {
-                log.info("--> {} {}", request.getMethod(), request.getURI());
+                request.getHeaders().set(RequestTrace.HEADER, RequestTrace.current());
                 var response = execution.execute(request, body);
-                log.info("<-- {} {}", response.getStatusCode(), request.getURI());
+                log.debug("{} {} {}", request.getMethod(), request.getURI(), response.getStatusCode());
                 return response;
             })
             .requestInterceptor(new TokenRelayInterceptor(authorizedClientManager))

@@ -2,7 +2,9 @@ package com.eric.governanceApi.governanceApi.command.domain;
 
 import com.eric.governanceApi.governanceApi.device.domain.Device;
 import com.eric.governanceApi.governanceApi.shared.persistence.AuthoredEntity;
+import com.eric.governanceApi.governanceApi.shared.web.RequestTrace;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -21,7 +23,9 @@ import jakarta.persistence.PrePersist;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Getter
 @Setter
 @NoArgsConstructor
@@ -62,6 +66,10 @@ public class CommandRecord extends AuthoredEntity {
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
 
+    // Id of the request that asked for it: ties the device's answer to who sent the command
+    @Column(name = "trace", length = 64)
+    private String trace;
+
     @JoinColumn(name = "event_id", nullable = false)
     @ManyToOne(fetch = FetchType.LAZY)
     private Device targetDevice;
@@ -75,12 +83,27 @@ public class CommandRecord extends AuthoredEntity {
     public void complete(Instant at) {
         this.status = CommandStatus.COMPLETED_SUCCESS;
         this.completedAt = at;
+        logEnd("concluído");
     }
 
     public void fail(Instant at, String reason) {
         this.status = CommandStatus.FAILED;
         this.completedAt = at;
         this.errorMessage = reason;
+        logEnd("falhou");
+    }
+
+    public void timeOut(Instant at, String reason) {
+        this.status = CommandStatus.TIMEOUT;
+        this.completedAt = at;
+        this.errorMessage = reason;
+        logEnd("expirou");
+    }
+
+    private void logEnd(String how) {
+        log.info("Comando {} {} em {}s, device {}, pedido {}", commandType, how,
+                Duration.between(sentAt, Instant.now()).toSeconds(),
+                targetDevice != null ? targetDevice.getDeviceId() : "-", trace != null ? trace : "-");
     }
 
     @PrePersist
@@ -88,6 +111,7 @@ public class CommandRecord extends AuthoredEntity {
         if (this.commandId == null) {
             this.commandId = UUID.randomUUID().toString();
         }
+        if (this.trace == null) this.trace = RequestTrace.current();
     }
 
 }

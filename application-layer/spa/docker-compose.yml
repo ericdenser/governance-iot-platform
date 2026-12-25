@@ -28,6 +28,8 @@ services:
         VITE_BASE_PATH: ${SPA_BASE_PATH:-/}
         VITE_CARTO_API_KEY: ${CARTO_API_KEY:-}
     container_name: ${SPA_CONTAINER_NAME:-spa}
+    environment:
+      TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
     ports:
       - "${SPA_HOST_BIND:-0.0.0.0}:${SPA_HOST_PORT:-5173}:80"
     healthcheck:

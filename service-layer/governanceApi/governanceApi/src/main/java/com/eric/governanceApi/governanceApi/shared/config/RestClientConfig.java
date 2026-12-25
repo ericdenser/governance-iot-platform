@@ -10,12 +10,20 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.web.client.RestClient;
 
+import com.eric.governanceApi.governanceApi.shared.web.RequestTrace;
+
 @Configuration
 public class RestClientConfig {
 
     @Bean
     public RestClient restClient() {
-        return RestClient.builder().build();
+        // the services behind this one log the same id
+        return RestClient.builder()
+                .requestInterceptor((request, body, execution) -> {
+                    request.getHeaders().set(RequestTrace.HEADER, RequestTrace.current());
+                    return execution.execute(request, body);
+                })
+                .build();
     }
 
     @Bean

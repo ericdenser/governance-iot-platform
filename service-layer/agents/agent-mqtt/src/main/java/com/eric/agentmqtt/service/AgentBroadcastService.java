@@ -6,6 +6,7 @@ import com.eric.agentmqtt.model.AgentBroadcastResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -39,6 +40,7 @@ public class AgentBroadcastService {
 
     public AgentBroadcastResult broadcast(AgentBroadcastRequest request) {
         List<String> targets = request.targetDevices();
+        MDC.put("cmd", request.command());
 
         if (targets.size() <= waveThreshold) {
             List<String> published = new ArrayList<>();
@@ -63,12 +65,16 @@ public class AgentBroadcastService {
             List<String> wave = waves.get(i);
             int waveNum = i + 1;
             int totalWaves = waves.size();
+            // the later waves run on another thread and keep the id of the request
+            Map<String, String> context = MDC.getCopyOfContextMap();
             waveScheduler.schedule(() -> {
+                MDC.setContextMap(context);
                 List<String> ok  = new ArrayList<>();
                 List<String> nok = new ArrayList<>();
                 publishWave(request, wave, ok, nok);
                 log.info("Wave {}/{} [{}] — ok: {}, falhas: {}",
                          waveNum, totalWaves, request.command(), ok.size(), nok.size());
+                MDC.clear();
             }, (long) i * waveIntervalMs, TimeUnit.MILLISECONDS);
             published.addAll(wave);  // aceitos: publicação agendada
         }
@@ -83,6 +89,7 @@ public class AgentBroadcastService {
     private void publishWave(AgentBroadcastRequest request, List<String> wave,
                              List<String> published, List<String> failed) {
         for (String targetDev : wave) {
+            MDC.put("device", targetDev);
             String topic = "commands/" + targetDev;
             DeviceCommandMessage message = new DeviceCommandMessage(
                 request.command(), request.payload(), targetDev
@@ -96,6 +103,7 @@ public class AgentBroadcastService {
                 failed.add(targetDev);
             }
         }
+        MDC.remove("device");
     }
 
     private static List<List<String>> partition(List<String> list, int size) {

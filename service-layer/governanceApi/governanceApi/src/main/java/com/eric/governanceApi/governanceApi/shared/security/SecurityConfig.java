@@ -8,6 +8,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 @Configuration
 @EnableWebSecurity
@@ -43,7 +44,8 @@ public class SecurityConfig {
                     .decoder(jwtDecoder)
                     .jwtAuthenticationConverter(jwtAuthConverter)
                 )
-            );
+            )
+            .addFilterBefore(new UserInLog(), AuthorizationFilter.class);
 
         return http.build();
     }

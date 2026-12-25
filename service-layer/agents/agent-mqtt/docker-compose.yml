@@ -23,6 +23,7 @@ services:
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
     container_name: ${AGENT_MQTT_CONTAINER_NAME:-agent-mqtt}
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       MQTT_BROKER_HOST: ${MQTT_BROKER_HOST:-mosquitto}
       MQTT_BROKER_PORT: ${MQTT_BROKER_PORT:-1883}

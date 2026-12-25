@@ -3,6 +3,7 @@ package com.eric.agentmqtt.service;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.slf4j.MDC;
 import org.springframework.data.redis.connection.RedisStreamCommands.XAddOptions;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.RecordId;
@@ -50,6 +51,9 @@ public class RedisStreamPublisher {
         envelope.put("timestamp", String.valueOf(System.currentTimeMillis()));
         envelope.put("type", type);
         envelope.put("payload", payloadJson);
+        // consumers log the same id
+        String trace = MDC.get("trace");
+        if (trace != null) envelope.put("trace", trace);
 
         MapRecord<String, String, String> record = StreamRecords
                 .mapBacked(envelope)

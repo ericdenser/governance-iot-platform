@@ -23,6 +23,7 @@ services:
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
     container_name: ${EVENT_HANDLER_CONTAINER_NAME:-event-handler}
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_HOST:-postgres}:${POSTGRES_PORT:-5432}/${EVENT_HANDLER_DB:-event_handler}
       POSTGRES_USER: ${POSTGRES_USER}

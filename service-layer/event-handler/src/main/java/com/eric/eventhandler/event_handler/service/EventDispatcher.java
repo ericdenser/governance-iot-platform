@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
@@ -78,6 +79,7 @@ public class EventDispatcher {
             entry.setPreviousStatus(event.getPreviousStatus());
             entry.setNewStatus(event.getNewStatus());
             entry.setSourceMessageId(messageId);
+            entry.setTrace(MDC.get("trace"));
             entry.setWebhookUrl(url);
             entry.setDeliveryStatus(initialStatus);
             if (note != null) entry.setLastError(note);

@@ -112,6 +112,14 @@ public class HotStateProjector {
     }
 
     void handleStatus(MapRecord<String, String, String> record) {
+        MessageLog.with(record, () -> projectStatus(record));
+    }
+
+    void handleTelemetry(MapRecord<String, String, String> record) {
+        MessageLog.with(record, () -> projectTelemetry(record));
+    }
+
+    private void projectStatus(MapRecord<String, String, String> record) {
         String payload = record.getValue().get("payload");
         String envelopeTimestamp = record.getValue().get("timestamp");
         Map<String, Object> dto = parseOrDiscard(payload, record);
@@ -152,7 +160,7 @@ public class HotStateProjector {
         }
     }
 
-    void handleTelemetry(MapRecord<String, String, String> record) {
+    private void projectTelemetry(MapRecord<String, String, String> record) {
         String payload = record.getValue().get("payload");
         String envelopeTimestamp = record.getValue().get("timestamp");
         Map<String, Object> dto = parseOrDiscard(payload, record);

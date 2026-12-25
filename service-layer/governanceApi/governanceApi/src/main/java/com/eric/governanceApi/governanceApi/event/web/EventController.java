@@ -1,5 +1,6 @@
 package com.eric.governanceApi.governanceApi.event.web;
 
+import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -40,8 +41,7 @@ public class EventController {
     @PostMapping("/ingest")
     public ResponseEntity<Void> ingestEvent(@RequestHeader("X-Event-Type") String eventTypeHeader,
     @RequestBody DeviceEventWebhookDTO event) {
-    
-
+        MDC.put("device", event.deviceId());
         eventDispatcherService.dispatch(event);
         return ResponseEntity.ok().build();
     }

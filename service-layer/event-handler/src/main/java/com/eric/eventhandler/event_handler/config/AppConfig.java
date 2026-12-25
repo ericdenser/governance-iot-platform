@@ -18,7 +18,15 @@ public class AppConfig {
 
     @Bean
     public RestClient restClient() {
-        return RestClient.builder().build();
+        return traced(RestClient.builder()).build();
+    }
+
+    // The govApi logs the event with the id of the device message
+    public static RestClient.Builder traced(RestClient.Builder builder) {
+        return builder.requestInterceptor((request, body, execution) -> {
+            request.getHeaders().set(RequestTrace.HEADER, RequestTrace.current());
+            return execution.execute(request, body);
+        });
     }
 
     @Bean

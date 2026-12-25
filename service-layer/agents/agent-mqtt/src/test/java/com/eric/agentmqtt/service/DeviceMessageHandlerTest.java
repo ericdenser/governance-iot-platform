@@ -174,4 +174,24 @@ class DeviceMessageHandlerTest {
             .addReadings(SensorReading.newBuilder().setKey("temp_c").setValue(21.5f)).build().toByteArray());
         verify(telemetry, times(2)).forwardTelemetryToDataLogger(any());
     }
+
+    // One line a minute with the totals; silence is reported once, not every minute
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void theMinuteIsSummedUpInOneLine(org.springframework.boot.test.system.CapturedOutput out) {
+        java.util.concurrent.atomic.AtomicReference<String> trace = new java.util.concurrent.atomic.AtomicReference<>();
+        org.mockito.Mockito.doAnswer(call -> {
+            trace.set(org.slf4j.MDC.get("trace") + " " + org.slf4j.MDC.get("device"));
+            return null;
+        }).when(telemetry).forwardTelemetryToDataLogger(any());
+        handler.handle("telemetry/" + MINE, telemetryOf(MINE));
+        handler.handle("telemetry/" + MINE, telemetryOf(OTHER));
+        handler.handle("status/" + MINE, new byte[] { 1, 2, 3 });
+        assertTrue(trace.get().matches("[0-9a-f]{12} " + MINE), trace.get());
+        handler.summary();
+        handler.summary();
+        handler.summary();
+        assertTrue(out.getOut().contains("Último minuto: 1 telemetrias, 0 status, 0 erros, 0 repetidas, 2 descartadas"), out.getOut());
+        assertEquals(2, out.getOut().split("Nenhuma mensagem de device no último minuto", -1).length, out.getOut());
+    }
 }

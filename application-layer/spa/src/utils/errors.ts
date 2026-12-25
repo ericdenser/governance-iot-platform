@@ -1,7 +1,7 @@
 import type { ApiErrorResponse } from '@/types/errors'
 
 type AxiosLike = {
-  response?: { data?: ApiErrorResponse | { error?: ApiErrorResponse['error'] } | unknown }
+  response?: { status?: number; headers?: Record<string, unknown>; data?: ApiErrorResponse | { error?: ApiErrorResponse['error'] } | unknown }
   message?: string
 }
 
@@ -11,7 +11,18 @@ function extractError(e: unknown): ApiErrorResponse['error'] | null {
   return data?.error ?? null
 }
 
+// Only for our failures (5xx): the code finds the request in the logs. A 4xx message already says what to fix.
+function supportCode(e: unknown): string {
+  const response = (e as AxiosLike)?.response
+  const id = response?.headers?.['x-request-id']
+  return response?.status && response.status >= 500 && typeof id === 'string' ? ` (código ${id})` : ''
+}
+
 export function errorMessage(e: unknown, fallback = 'Erro inesperado.'): string {
+  return describe(e, fallback) + supportCode(e)
+}
+
+function describe(e: unknown, fallback: string): string {
   const apiError = extractError(e)
   if (apiError) {
     if (apiError.fieldErrors && Object.keys(apiError.fieldErrors).length > 0) {
@@ -22,6 +33,9 @@ export function errorMessage(e: unknown, fallback = 'Erro inesperado.'): string 
     if (apiError.message) return apiError.message
   }
   const err = e as AxiosLike
+  // answers written by the BFF itself
+  const own = (err?.response?.data as { erro?: unknown } | undefined)?.erro
+  if (typeof own === 'string') return own
   return err?.message ?? fallback
 }
 
@@ -36,11 +50,9 @@ export async function errorMessageFromBlob(e: unknown, fallback = 'Erro inespera
     try {
       const text = await data.text()
       const parsed = JSON.parse(text) as { error?: ApiErrorResponse['error']; message?: string }
-      if (parsed?.error?.message) return parsed.error.message
-      if (parsed?.message) return parsed.message
-      return fallback
+      return (parsed?.error?.message ?? parsed?.message ?? fallback) + supportCode(e)
     } catch {
-      return fallback
+      return fallback + supportCode(e)
     }
   }
   return errorMessage(e, fallback)

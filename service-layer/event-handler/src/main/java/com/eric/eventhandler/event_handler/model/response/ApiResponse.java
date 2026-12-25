@@ -1,7 +1,8 @@
 package com.eric.eventhandler.event_handler.model.response;
 
 import java.time.Instant;
-import java.util.UUID;
+
+import com.eric.eventhandler.event_handler.config.RequestTrace;
 
 import lombok.Builder;
 import lombok.Data;
@@ -23,7 +24,7 @@ public class ApiResponse<T> {
             .data(data)
             .error(null)
             .timestamp(Instant.now())
-            .traceId(gerenateTraceid())
+            .traceId(RequestTrace.current())
             .path(path)
             .build();
     }
@@ -34,12 +35,8 @@ public class ApiResponse<T> {
             .data(null)
             .error(new ApiError(code, message))
             .timestamp(Instant.now())
-            .traceId(gerenateTraceid())
+            .traceId(RequestTrace.current())
             .path(path)
             .build();
-    }
-
-    private static String gerenateTraceid() {
-        return UUID.randomUUID().toString().substring(0, 8);
     }
 }

@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Spring Boot's console format; a line break inside a message is indented, so no text can pass for a log line -->
+<!-- Same file in the six Java services. Local time with offset, then who and what the line is about, then the message.
+     A line break inside a message is indented, so no text can pass for a log line -->
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
-    <property name="SAFE_LOG_PATTERN" value="%clr(%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr(${PID:-}){magenta} %clr(--- %esb(){APPLICATION_NAME}%esb{APPLICATION_GROUP}[%15.15t] ${LOG_CORRELATION_PATTERN:-}){faint}%clr(%-40.40logger{39}){cyan} %clr(:){faint} %replace(%m){'[\r\n]+', '&#10;    | '}%n%replace(%wEx){'[\r\n]+(?=[0-9])', '&#10;    | '}"/>
+    <property name="LINE_TIME" value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX, ${LOG_TIMEZONE:-America/Sao_Paulo}}"/>
+    <property name="LINE_CONTEXT" value="%replace(%replace(trace=%X{trace} user=%X{user} device=%X{device} cmd=%X{cmd} ){'[a-z]+= ', ''}){'[\r\n]+', ' '}"/>
+    <property name="SAFE_LOG_PATTERN" value="%clr(${LINE_TIME}){faint} %clr(%5p) %clr(${LINE_CONTEXT}){green}%clr(%logger{0}){cyan} %clr(:){faint} %replace(%m){'[\r\n]+', '&#10;    | '}%n%replace(%wEx){'[\r\n]+(?=[0-9])', '&#10;    | '}"/>
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>${SAFE_LOG_PATTERN}</pattern>

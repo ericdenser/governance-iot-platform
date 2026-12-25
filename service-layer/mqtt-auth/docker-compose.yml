@@ -24,6 +24,7 @@ services:
     container_name: ${MQTT_AUTH_CONTAINER_NAME:-mqtt-auth}
     # No ports: only the broker calls it, over app-net
     environment:
+      TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
       KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}
       REDIS_STREAMS_HOST: ${REDIS_STREAMS_HOST:-redis-streams}

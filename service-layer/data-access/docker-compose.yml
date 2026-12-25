@@ -24,6 +24,7 @@ services:
     container_name: ${DATA_ACCESS_CONTAINER_NAME:-iot-data-access}
     # No ports: the platform BFF reaches it on app-net; consumer projects only on data-access-net
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI}
       KEYCLOAK_INTERNAL_ISSUER_URI: ${KEYCLOAK_INTERNAL_ISSUER_URI:-${KEYCLOAK_ISSUER_URI}}

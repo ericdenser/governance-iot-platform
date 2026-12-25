@@ -27,6 +27,7 @@ public class SecurityConfig {
                 .requestMatchers("/data/v1/**").hasAnyAuthority("ROLE_ADMIN", "ROLE_USER", "ROLE_DATA_READER")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter)))
+            .addFilterBefore(new UserInLog(), AuthorizationFilter.class)
             .addFilterAfter(new RateLimitFilter(throttle), AuthorizationFilter.class);
         return http.build();
     }

@@ -23,6 +23,7 @@ services:
         PROXY_PASSWORD: ${PROXY_PASSWORD:-}
     container_name: ${DATALOGGER_CONTAINER_NAME:-iot-datalogger}
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       INFLUX_URL: ${INFLUX_URL:-http://influxdb:8086}
       INFLUX_TOKEN: ${INFLUX_TOKEN}

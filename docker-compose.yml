@@ -19,6 +19,8 @@ services:
     image: iot-mosquitto:2.0.23-goauth3.0.0
     container_name: iot-broker
     command: /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
+    environment:
+      TZ: ${LOG_TIMEZONE:-America/Sao_Paulo}
     ports:
       # INTERNAL_* = only for local debugging (127.0.0.1 on a shared VM);
       # PUBLIC_* = what the host reverse proxy (nginx) forwards to
@@ -211,6 +213,7 @@ services:
       KC_HOSTNAME_STRICT: "false"
       # Habilita endpoint /health/{ready,live,started} na porta 9000 (mgmt).
       KC_HEALTH_ENABLED: "true"
+      KC_LOG_CONSOLE_FORMAT: "%z{${LOG_TIMEZONE:-America/Sao_Paulo}}%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p %c{1} : %s%e%n"
       # Secrets injetados no template do realm pelo entrypoint
       GOVAPI_CLIENT_SECRET: ${GOVAPI_CLIENT_SECRET}
       BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET}

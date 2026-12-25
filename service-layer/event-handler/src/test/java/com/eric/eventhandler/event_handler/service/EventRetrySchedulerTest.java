@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -86,5 +88,17 @@ class EventRetrySchedulerTest {
         govapi.expect(requestTo(URL)).andRespond(withServiceUnavailable());
         scheduler.redispatch();
         govapi.verify();
+    }
+
+    // Hours later the govApi still logs the event with the id of the device message
+    @Test
+    void aLaterAttemptCarriesTheIdOfTheMessage() {
+        entry.setTrace("a1b2c3d4e5f6");
+        RestClient.Builder builder = AppConfig.traced(RestClient.builder());
+        govapi = MockRestServiceServer.bindTo(builder).build();
+        govapi.expect(requestTo(URL)).andExpect(header("X-Request-Id", "a1b2c3d4e5f6")).andRespond(withSuccess());
+        new EventRetryScheduler(repo, builder.build(), mapper).redispatch();
+        govapi.verify();
+        assertEquals(EventDeliveryStatus.DELIVERED, entry.getDeliveryStatus());
     }
 }

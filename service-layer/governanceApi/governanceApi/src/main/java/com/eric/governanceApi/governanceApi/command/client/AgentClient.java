@@ -6,6 +6,7 @@ import com.eric.governanceApi.governanceApi.shared.exception.InfrastructureExcep
 import com.eric.governanceApi.governanceApi.command.dto.AgentBroadcastResultDTO;
 import lombok.extern.slf4j.Slf4j;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
@@ -52,6 +53,7 @@ public class AgentClient {
             "targetDevices", targetDevices
         );
 
+        MDC.put("cmd", command.name());
         // never the payload: WIFI_SET carries a Wi-Fi password
         log.info("Enviando {} para os devices {}", command, targetDevices);
 

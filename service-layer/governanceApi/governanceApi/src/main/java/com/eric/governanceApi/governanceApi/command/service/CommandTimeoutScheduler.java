@@ -39,9 +39,7 @@ public class CommandTimeoutScheduler {
             if (deadline == null || now.isBefore(deadline)) continue;
             long timeoutS = timeouts.secondsFor(command);
 
-            command.setStatus(CommandStatus.TIMEOUT);
-            command.setCompletedAt(now);
-            command.setErrorMessage(
+            command.timeOut(now,
                 "Timeout atingido: o dispositivo não respondeu em " + timeoutS + "s."
                 + (command.getCommandType() == DeviceCommands.PLATFORM_SET
                     ? " Ele pode ter migrado: confira na plataforma nova." : ""));

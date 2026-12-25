@@ -3,17 +3,21 @@ package com.eric.agentmqtt.service;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.slf4j.MDC;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.eric.agent.proto.DeviceError;
 import com.eric.agent.proto.DeviceStatus;
 import com.eric.agent.proto.DeviceTelemetry;
 import com.eric.agent.proto.SensorReading;
+import com.eric.agentmqtt.config.RequestTrace;
 import com.eric.agentmqtt.model.ErrorDTO;
 import com.eric.agentmqtt.model.StatusDTO;
 import com.eric.agentmqtt.model.TelemetryDTO;
@@ -43,8 +47,37 @@ public class DeviceMessageHandler {
         this.telemetryForwardingService = telemetryForwardingService;
     }
 
+    private final AtomicLong statuses = new AtomicLong();
+    private final AtomicLong readings = new AtomicLong();
+    private final AtomicLong errors = new AtomicLong();
+    private final AtomicLong repeated = new AtomicLong();
+    private final AtomicLong discarded = new AtomicLong();
+    private boolean idle = false;
+
+    // One line a minute instead of one per message; when everything stops it says so once
+    @Scheduled(fixedRate = 60_000, initialDelay = 60_000)
+    void summary() {
+        long s = statuses.getAndSet(0), t = readings.getAndSet(0), e = errors.getAndSet(0);
+        long r = repeated.getAndSet(0), d = discarded.getAndSet(0);
+        boolean quiet = s + t + e + r + d == 0;
+        if (quiet && !idle) log.info("Nenhuma mensagem de device no último minuto");
+        if (!quiet) log.info("Último minuto: {} telemetrias, {} status, {} erros, {} repetidas, {} descartadas", t, s, e, r, d);
+        idle = quiet;
+    }
+
     public void handle(String topic, byte[] payload) {
         String deviceId = topic.substring(topic.indexOf("/") + 1);
+        // the id is born here and follows the message through the stream to every consumer
+        MDC.put(RequestTrace.KEY, RequestTrace.newId());
+        MDC.put("device", deviceId);
+        try {
+            forward(topic, deviceId, payload);
+        } finally {
+            MDC.clear();
+        }
+    }
+
+    private void forward(String topic, String deviceId, byte[] payload) {
         try {
             if (topic.startsWith("status/")) {
                 DeviceStatus proto = DeviceStatus.parseFrom(payload);
@@ -58,8 +91,9 @@ public class DeviceMessageHandler {
                     deviceTime(proto.getTimestamp()),
                     proto.getActiveSensors()
                 );
-                log.info("{}", dto);
+                log.debug("{}", dto);
                 statusForwardingService.fowardStatusToEventHandler(dto);
+                statuses.incrementAndGet();
 
             } else if (topic.startsWith("error/")) {
                 DeviceError err = DeviceError.parseFrom(payload);
@@ -78,33 +112,37 @@ public class DeviceMessageHandler {
                 );
                 log.info("{}", dto);
                 errorForwardingService.fowardErrorToEventHandler(dto);
+                errors.incrementAndGet();
 
             } else if (topic.startsWith("telemetry/")) {
                 DeviceTelemetry proto = DeviceTelemetry.parseFrom(payload);
                 if (claimsAnotherDevice(topic, deviceId, proto.getDeviceId())) return;
-                Map<String, Float> readings = new LinkedHashMap<>();
+                Map<String, Float> values = new LinkedHashMap<>();
                 for (SensorReading r : proto.getReadingsList()) {
-                    readings.put(r.getKey(), r.getValue());
+                    values.put(r.getKey(), r.getValue());
                 }
                 long ms = proto.getTimestampMs() > 0 ? proto.getTimestampMs() : proto.getTimestamp() * 1000;
                 Instant measured = readingTime(ms);
                 TelemetryDTO dto = measured != null
-                    ? new TelemetryDTO(deviceId, readings, measured, "device")
+                    ? new TelemetryDTO(deviceId, values, measured, "device")
                     // no clock on the device: arrival time, minus how long the reading waited in its buffer
-                    : new TelemetryDTO(deviceId, readings, Instant.now().minusMillis(proto.getAgeMs()), "server");
+                    : new TelemetryDTO(deviceId, values, Instant.now().minusMillis(proto.getAgeMs()), "server");
                 // resent because its PUBACK was lost: already in the stream
                 if (measured != null && alreadyForwarded(deviceId, ms)) {
+                    repeated.incrementAndGet();
                     log.debug("Telemetria repetida descartada device={} ts={}", deviceId, ms);
                     return;
                 }
-                log.info("{}", dto);
+                log.debug("{}", dto);
                 telemetryForwardingService.forwardTelemetryToDataLogger(dto);
+                readings.incrementAndGet();
                 // only after XADD worked, so the broker's redelivery of a failed one still goes through
                 if (measured != null) remember(deviceId, ms);
             }
         } catch (StreamPublishException e) {
             throw e;
         } catch (Exception e) {
+            discarded.incrementAndGet();
             log.warn("Falha ao decodificar payload protobuf (tópico={}): {}", topic, e.getMessage());
         }
     }
@@ -125,8 +163,9 @@ public class DeviceMessageHandler {
     }
 
     // A device may only speak for itself: a payload naming another device is dropped
-    private static boolean claimsAnotherDevice(String topic, String topicDevice, String payloadDevice) {
+    private boolean claimsAnotherDevice(String topic, String topicDevice, String payloadDevice) {
         if (payloadDevice == null || payloadDevice.isBlank() || payloadDevice.equals(topicDevice)) return false;
+        discarded.incrementAndGet();
         log.warn("Mensagem descartada: tópico {} traz device_id {} no payload", topic, payloadDevice);
         return true;
     }

@@ -93,6 +93,10 @@ public class StatusStreamConsumer {
     }
 
     void handleRecord(MapRecord<String, String, String> record) {
+        MessageLog.with(record, () -> process(record));
+    }
+
+    private void process(MapRecord<String, String, String> record) {
         String messageId = record.getId().getValue();
 
         // Erro permanente (payload inválido) — retentar nunca vai dar certo,

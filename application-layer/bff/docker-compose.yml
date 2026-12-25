@@ -25,6 +25,7 @@ services:
     ports:
       - "${BFF_HOST_BIND:-0.0.0.0}:${BFF_HOST_PORT:-8083}:8083"
     environment:
+      LOG_TIMEZONE: ${LOG_TIMEZONE:-America/Sao_Paulo}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError}
       REDIS_SESSION_HOST: ${REDIS_SESSION_HOST:-redis}
       REDIS_SESSION_PORT: ${REDIS_SESSION_PORT:-6379}

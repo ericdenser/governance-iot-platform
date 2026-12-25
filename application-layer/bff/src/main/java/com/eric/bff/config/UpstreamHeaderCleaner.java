@@ -33,6 +33,8 @@ public class UpstreamHeaderCleaner implements ResponseBodyAdvice<Object> {
                                   ServerHttpRequest request,
                                   ServerHttpResponse response) {
         response.getHeaders().remove(HttpHeaders.TRANSFER_ENCODING);
+        // already set by RequestTrace; the upstream copy would duplicate it
+        response.getHeaders().remove(RequestTrace.HEADER);
         return body;
     }
 }

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import org.slf4j.MDC;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -50,7 +51,11 @@ public class EventRetryScheduler {
         int delivered = 0, stillFailed = 0, abandoned = 0;
         for (EventLog e : pending) {
             if (!isReady(e, now)) continue;
-            switch (attempt(e)) {
+            MDC.put("trace", e.getTrace());
+            MDC.put("device", e.getDeviceId());
+            EventDeliveryStatus result = attempt(e);
+            MDC.clear();
+            switch (result) {
                 case DELIVERED -> delivered++;
                 case FAILED -> stillFailed++;
                 case ABANDONED -> abandoned++;

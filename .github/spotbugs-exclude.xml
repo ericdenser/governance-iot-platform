@@ -35,4 +35,6 @@
     <Match><Class name="~.*\.EventDispatcherService"/><Bug pattern="DCN_NULLPOINTER_EXCEPTION"/></Match>
     <Match><Class name="~.*\.FirmwareManifestReader"/><Bug pattern="REC_CATCH_EXCEPTION"/></Match>
     <Match><Class name="~.*\.TransitionDetector"/><Bug pattern="NP_LOAD_OF_KNOWN_NULL_VALUE"/></Match>
+    <!-- The id echoed in the header passed the [A-Za-z0-9-]{8,64} check, otherwise a new one is made -->
+    <Match><Class name="~.*\.RequestTrace"/><Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/></Match>
 </FindBugsFilter>

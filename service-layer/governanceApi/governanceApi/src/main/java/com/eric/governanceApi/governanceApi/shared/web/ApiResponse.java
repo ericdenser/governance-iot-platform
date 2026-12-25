@@ -2,7 +2,6 @@ package com.eric.governanceApi.governanceApi.shared.web;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.UUID;
 
 import com.eric.governanceApi.governanceApi.shared.exception.ErrorCode;
 
@@ -26,7 +25,7 @@ public class ApiResponse<T> {
             .data(data)
             .error(null)
             .timestamp(Instant.now())
-            .traceId(generateTraceId())
+            .traceId(RequestTrace.current())
             .path(path)
             .build();
     }
@@ -49,12 +48,8 @@ public class ApiResponse<T> {
             .data(null)
             .error(error)
             .timestamp(Instant.now())
-            .traceId(generateTraceId())
+            .traceId(RequestTrace.current())
             .path(path)
             .build();
-    }
-
-    private static String generateTraceId() {
-        return UUID.randomUUID().toString().substring(0, 8);
     }
 }

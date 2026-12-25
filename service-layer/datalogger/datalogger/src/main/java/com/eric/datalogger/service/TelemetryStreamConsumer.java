@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.RedisSystemException;
@@ -99,17 +101,49 @@ public class TelemetryStreamConsumer {
         log.info("TelemetryStreamConsumer initiated: stream={} group={} consumer={}", STREAM, GROUP, consumerName);
     }
 
+    private final AtomicLong written = new AtomicLong();
+    private final AtomicLong discarded = new AtomicLong();
+    private final AtomicLong lost = new AtomicLong();
+    private boolean idle = false;
+
+    // One line a minute instead of one per reading; when everything stops it says so once
+    @Scheduled(fixedRate = 60_000, initialDelay = 60_000)
+    void summary() {
+        long w = written.getAndSet(0), d = discarded.getAndSet(0), l = lost.getAndSet(0);
+        int waiting;
+        synchronized (bufferLock) {
+            waiting = bufferDtos.size();
+        }
+        boolean quiet = w + d + l + waiting == 0;
+        if (quiet && !idle) log.info("Nenhuma leitura gravada no último minuto");
+        if (!quiet) log.info("Último minuto: {} leituras gravadas, {} descartadas, {} perdidas, {} esperando o Influx", w, d, l, waiting);
+        idle = quiet;
+    }
+
     private void handleRecord(MapRecord<String, String, String> record) {
+        // same id the agent-mqtt gave this message
+        MDC.put("trace", record.getValue().get("trace"));
+        MDC.put("device", record.getValue().get("deviceId"));
+        try {
+            process(record);
+        } finally {
+            MDC.clear();
+        }
+    }
+
+    private void process(MapRecord<String, String, String> record) {
         // Erro permanente (payload inválido) — ACK direto pra não voltar via sweep.
         TelemetryDTO dto;
         try {
             dto = objectMapper.readValue(record.getValue().get("payload"), TelemetryDTO.class);
         } catch (JsonProcessingException e) {
+            discarded.incrementAndGet();
             log.warn("Payload telemetry invalid, discarding id={}: {}", record.getId(), e.getMessage());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
         }
         if (dto.deviceId() == null || dto.deviceId().isBlank()) {
+            discarded.incrementAndGet();
             log.warn("Telemetry sem deviceId, descartando id={}", record.getId());
             redisTemplate.opsForStream().acknowledge(GROUP, record);
             return;
@@ -144,6 +178,7 @@ public class TelemetryStreamConsumer {
         try {
             influxService.writeTelemetryBatch(bufferDtos);
             acknowledge(bufferIds);
+            written.addAndGet(bufferDtos.size());
             clearBuffer(bufferDtos.size());
             markUp();
         } catch (InfluxUnavailableException e) {
@@ -162,11 +197,13 @@ public class TelemetryStreamConsumer {
                 TelemetryDTO dto = bufferDtos.get(done);
                 try {
                     influxService.writeTelemetryBatch(List.of(dto));
+                    written.incrementAndGet();
                 } catch (InfluxUnavailableException e) {
                     // caiu no meio: o que falta fica no buffer
                     markDown(e.getMessage());
                     return;
                 } catch (Exception e) {
+                    discarded.incrementAndGet();
                     log.error("Ponto invalido descartado id={} device={}: {}", bufferIds.get(done), dto.deviceId(), e.getMessage());
                 }
             }
@@ -293,6 +330,7 @@ public class TelemetryStreamConsumer {
         }
         List<RecordId> trimmed = toClaim.stream().filter(id -> !returned.contains(id)).toList();
         if (!trimmed.isEmpty()) {
+            lost.addAndGet(trimmed.size());
             log.error("{} leituras sairam do {} antes de gravadas no Influx e foram perdidas (primeira {})",
                     trimmed.size(), STREAM, trimmed.get(0));
             ops.acknowledge(STREAM, GROUP, trimmed.toArray(RecordId[]::new));

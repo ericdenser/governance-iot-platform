@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Range;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 
 import com.eric.governanceApi.governanceApi.error.dto.DeviceErrorDTO;
+import com.eric.governanceApi.governanceApi.shared.web.RequestTrace;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -96,6 +98,17 @@ public class ErrorStreamConsumer {
     }
 
     void handleRecord(MapRecord<String, String, String> record) {
+        // same id the agent-mqtt gave this message
+        MDC.put(RequestTrace.KEY, record.getValue().get("trace"));
+        MDC.put("device", record.getValue().get("deviceId"));
+        try {
+            process(record);
+        } finally {
+            MDC.clear();
+        }
+    }
+
+    private void process(MapRecord<String, String, String> record) {
         String messageId = record.getId().getValue();
         String dedupeKey = "dedupe:error:" + messageId;
 

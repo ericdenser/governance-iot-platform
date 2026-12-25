@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 
+import com.eric.bff.config.RequestTrace;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -66,6 +68,7 @@ public class SseRelayController {
                     .uri(uri -> uri.path("/realtime/stream").queryParam("scope", scope).build())
                     .accept(MediaType.TEXT_EVENT_STREAM)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                    .header(RequestTrace.HEADER, RequestTrace.current())
                     .exchange((req, res) -> {
                         log.info("SSE relay: upstream status={}", res.getStatusCode());
                         if (!res.getStatusCode().is2xxSuccessful()) {
