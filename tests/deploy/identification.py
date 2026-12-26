@@ -56,5 +56,7 @@ def ok(what, probe, expected):
 ok("identificação: página", lambda: check.get(f"http://{base}/")[0], 200)
 ok("identificação: envio", lambda: check.get(f"http://{base}/", body=b"{}")[0], 200)
 ok("identificação: depois de um redirecionamento", lambda: check.get(f"http://{base}/start", follow=True)[0::2], (200, f"http://{base}/end"))
+# Only the stand-in on 127.0.0.1; a real installation uses wss
+# nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket
 ok("identificação: MQTT por WebSocket", lambda: check.mqtt_connect(f"ws://{base}/mqtt", "x"), 5)
 sys.exit(1 if fails else 0)
