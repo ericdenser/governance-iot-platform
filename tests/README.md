@@ -23,6 +23,13 @@ Cria usuários, grupos, firmware e devices com nome `e2e-*` e não apaga: use nu
 O `scripts/secrets.sh` em pastas descartáveis: instalação nova, `.env` antigo com senhas dentro, valores diferentes nos dois
 lugares. Não usa Docker nem toca no `.env` real.
 
+## Deploy (`deploy/`)
+
+- `run.sh`: o `scripts/deploy.sh` e a regra das migrations, com repositório, `docker` e `make` de mentira. Ida, volta, versão
+  quebrada, falta de rede, sessão SSH caída e queda no meio. Não toca em nada real.
+- `check.py` (`make check`): confere uma instalação de verdade pelos endereços públicos, sem entrar com usuário nem criar nada. É o
+  que o `make deploy` usa antes e depois da troca.
+
 ## OWASP ZAP (`zap/`)
 
 Varredura ativa com a sessão de um usuário comum de fazenda, só com GET. As rotas ficam listadas em `zap/plan.yaml`, porque as

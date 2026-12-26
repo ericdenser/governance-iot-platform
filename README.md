@@ -380,6 +380,9 @@ Alguns targets são específicos de uma implementação — coluna **Impl** indi
 | `make up` | todas | Sobe stack sem rebuild (imagens em cache) |
 | `make up-build` | todas | Rebuild imagens + sobe |
 | `make version` | **B** | Baixa as imagens prontas, publicadas pelo CI, em vez de compilar (`VERSION=abc1234` escolhe uma, `VERSION=local` volta a compilar) |
+| `make deploy` | **B** | Leva a máquina à versão publicada mais nova (ou `VERSION=abc1234`), código e imagens juntos: backup, baixa tudo, troca, confere e **volta sozinho** se algo falhar. Detalhes em [`.github/workflows`](.github/workflows/README.md#deploy) |
+| `make rollback` | **B** | Volta para a versão anterior; os bancos ficam como estão |
+| `make check` | **B** | Confere a instalação pelos endereços públicos, sem criar nem mudar nada |
 | `make down` | todas | Para todos containers, mantém volumes |
 | `make restart` | todas | Restart sem rebuild |
 | `make status` | todas | Health + restart count de todos containers |

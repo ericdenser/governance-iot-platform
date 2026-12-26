@@ -51,6 +51,8 @@ service-layer/governanceApi/governanceApi/data/
 
 # Passwords, one file each (make init-secrets)
 /secrets/
+# What make deploy keeps: versions, logs of the last one
+/.deploy/
 # Keycloak realm renderizado 
 deploy/keycloak/iot-realm.json
 

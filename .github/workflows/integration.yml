@@ -79,6 +79,7 @@ jobs:
         run: |
           make monitoring-up
           python3 tests/monitoring/check.py
+          make check
 
       # Everything goes back to a snapshot and the same flows must still work
       - name: Backup, restore and end to end again

@@ -48,7 +48,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check-env init-secrets init-minio net build version up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
+.PHONY: help deploy rollback check check-env init-secrets init-minio net build version up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -128,6 +128,15 @@ build: check-env  ## Compila as imagens dos servicos; com make version, baixa as
 version: check-env  ## Usa as imagens prontas do GitHub. Uso: make version (a mais nova), VERSION=abc1234, ou VERSION=local para voltar a compilar
 	@bash $(REPO_ROOT)/scripts/version.sh "$(VERSION)"
 	@$(MAKE) --no-print-directory up-build
+
+deploy: check-env  ## Leva esta maquina a uma versao publicada, com backup, conferencia e volta automatica. Uso: make deploy [VERSION=abc1234]
+	@FORCE="$(FORCE)" NO_RETURN="$(NO_RETURN)" bash $(REPO_ROOT)/scripts/deploy.sh deploy "$(VERSION)"
+
+rollback:  ## Volta para a versao que estava antes do ultimo make deploy (os bancos ficam como estao)
+	@NO_RETURN="$(NO_RETURN)" bash $(REPO_ROOT)/scripts/deploy.sh rollback
+
+check:  ## Confere se a instalacao esta funcionando, pelos enderecos publicos (nao cria nem muda nada)
+	@python3 $(REPO_ROOT)/tests/deploy/check.py --env $(ENV_FILE)
 
 up: check-env net backup-dir  ## Sobe infra + servicos SEM rebuild (usa imagens existentes)
 	@printf "$(CYAN)=== infra ===$(RESET)\n"

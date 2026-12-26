@@ -1,7 +1,7 @@
 # Pipeline de CI/CD
 
 GitHub Actions, na branch `alt/oauth2-jwt`: em todo push, em todo pull request para ela e à mão (**Run workflow**).
-O que passa em tudo vira imagem pronta no GitHub. O deploy na VM ainda não existe (tracejado no diagrama).
+O que passa em tudo vira imagem pronta no GitHub. A máquina busca a versão com um comando (`make deploy`); o GitHub não tem acesso a ela.
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
   end
 
   subgraph cd["publish (no integration.yml)"]
-    ghcr[imagens no GHCR] -.-> vm[deploy na VM]
+    ghcr[imagens no GHCR] --> vm[make deploy na máquina]
   end
 
   push --> changes & infra
@@ -42,9 +42,6 @@ flowchart LR
   ok --> ghcr
   sec --> ghcr
   int --> ghcr
-
-  classDef todo stroke-dasharray: 5 5
-  class vm todo
 ```
 
 - No `ci.yml`, cada serviço só roda quando os arquivos dele mudaram desde a última execução verde; mudança em `.github/` roda tudo.
@@ -55,7 +52,7 @@ flowchart LR
 
 | Workflow | Reprova | Só avisa |
 |---|---|---|
-| `ci.yml` | Qualquer falha, inclusive corrida entre tasks no core do firmware (TSan) | Nada |
+| `ci.yml` | Qualquer falha, inclusive corrida entre tasks no core do firmware (TSan) e migration que a versão anterior não acompanha | Nada |
 | `security.yml` | Semgrep com ERROR, segredo em qualquer commit do histórico, Dockerfile com HIGH ou CRITICAL, biblioteca ou imagem do monitoramento com CVE crítica que já tem correção | CodeQL, avisos do Semgrep e as outras bibliotecas, na aba **Security**; imagens dos bancos, Keycloak e MinIO, no resumo |
 | `integration.yml` | Falha no `make setup`, no ponta a ponta, no monitoramento (telas, números, alertas) ou na volta de um backup, alerta High do ZAP, CVE crítica com correção nas nossas imagens | As CVEs HIGH delas, no resumo |
 
@@ -70,6 +67,24 @@ não mexe na stack não publica nada: vale a versão anterior. Não há `latest`
 
 Na máquina: `make version` usa a mais nova, `make version VERSION=abc1234` uma específica (também serve para voltar) e
 `make version VERSION=local` volta a compilar. Nenhuma imagem tem senha, endereço ou chave: tudo vem do `.env` e de `secrets/` ao subir.
+
+## Deploy
+
+`make deploy` leva a máquina à versão publicada mais nova; `VERSION=abc1234` escolhe uma. Para no primeiro erro:
+
+1. Confere: nenhum arquivo do projeto alterado, versão com imagens, disco livre e a versão atual funcionando (`make check`).
+2. Faz um backup e baixa todas as imagens. Até aqui nada parou.
+3. Troca o código e as imagens juntos, cria as senhas novas que faltarem e sobe só o que mudou, um serviço por vez.
+4. Confere pelos endereços públicos e, se havia devices enviando, espera os dados voltarem a chegar.
+5. Falhou? Volta sozinho para a versão anterior. Os logs dos containers ficam em `.deploy/failed-<versão>/`.
+
+O trabalho segue mesmo que o terminal feche (`tail -f .deploy/last.log`). Se a máquina cair no meio, `make rollback` volta para a
+última versão boa. A pasta fica num commit fixo, fora da branch; `git switch alt/oauth2-jwt` volta a ela.
+
+**Banco:** a volta não desfaz mudança de banco. Por isso uma migration só pode **acrescentar**, e o CI reprova `DROP`, `RENAME`,
+troca de tipo, coluna obrigatória sem padrão e restrição nova em tabela existente (`.github/scripts/check-migrations.py`). Quando não
+houver outro jeito, a migration leva `-- no-rollback: <motivo>`. Nesse caso, e quando muda a imagem do Postgres, Keycloak, InfluxDB
+ou MinIO, o `make deploy` só segue com `NO_RETURN=1`, e a volta passa a ser pelo backup (`make restore`).
 
 Publicação que falhou por um teste instável: rode de novo o workflow que falhou e depois o job `publish`.
 
