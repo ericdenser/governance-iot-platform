@@ -196,6 +196,8 @@ jobs:
         run: .github/scripts/lint-infra.sh
       - name: Password files (scripts/secrets.sh)
         run: tests/secrets/run.sh
+      - name: Key of the services in MinIO (scripts/init_minio.sh)
+        run: tests/minio/run.sh
       - name: Migrations only add, so the previous version still runs after a rollback
         run: .github/scripts/check-migrations.py
       - name: Deploy and rollback, on a fake machine

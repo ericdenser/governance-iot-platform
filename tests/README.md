@@ -21,7 +21,12 @@ Cria usuários, grupos, firmware e devices com nome `e2e-*` e não apaga: use nu
 ## Senhas (`secrets/run.sh`)
 
 O `scripts/secrets.sh` em pastas descartáveis: instalação nova, `.env` antigo com senhas dentro, valores diferentes nos dois
-lugares. Não usa Docker nem toca no `.env` real.
+lugares. Confere também que o `make setup` não troca um endereço já escolhido. Não usa Docker nem toca no `.env` real.
+
+## Chave do MinIO (`minio/run.sh`)
+
+O `scripts/init_minio.sh` num MinIO descartável: a chave dos serviços só alcança os objetos do bucket dela, a troca
+(`make minio-rotate-key`) invalida a antiga e nenhuma senha aparece na saída.
 
 ## Deploy (`deploy/`)
 

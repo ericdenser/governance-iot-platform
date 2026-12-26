@@ -58,5 +58,15 @@ refuse "dois valores diferentes: não escolhe sozinho" "um valor no" $S init
 ok "e não muda nenhum dos dois" "$($S get POSTGRES_PASSWORD) $(grep -c outra "$ENV_FILE")" "velha-do-banco 1"
 refuse "nome errado" "desconhecido" $S get POSTGRES_PASWORD
 SECRETS_DIR=relativo refuse "caminho incompleto" "caminho completo" $S dir
+# make setup fills HOST_IP only when nobody chose one. The fake docker stops it right after that
+mkdir -p "$TMP/copy" "$TMP/bin"; cp -R Makefile scripts "$TMP/copy/"; printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
+address() {
+  { cat .env.example; [ -z "$1" ] || echo "HOST_IP=$1"; } > "$TMP/copy/.env"
+  env -u ENV_FILE -u SECRETS_DIR PATH="$TMP/bin:$PATH" make -C "$TMP/copy" setup >/dev/null 2>&1 || true
+  grep '^HOST_IP=' "$TMP/copy/.env" | tail -1 | cut -d= -f2
+}
+ok "setup mantém o endereço posto no fim do .env" "$(address iot.example.com)" iot.example.com
+ok "setup preenche o endereço que falta" "$(address "")" "$(hostname -I | awk '{print $1}')"
+
 
 [ $fails -eq 0 ] && echo "TUDO CERTO" || { echo "$fails falha(s)"; exit 1; }

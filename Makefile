@@ -48,7 +48,7 @@ RESET  := \033[0m
 
 .DEFAULT_GOAL := help
 
-.PHONY: help deploy rollback check check-env init-secrets init-minio net build version up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
+.PHONY: help deploy rollback check check-env init-secrets init-minio minio-rotate-key net build version up up-build down restart ps status logs clean setup keycloak-data-access keycloak-device-roles keycloak-hardening keycloak-admin-password influx-read-token backup backup-dir backup-list backup-test restore monitoring-up monitoring-down alerts-telegram
 
 help:  ## Lista todos os comandos disponiveis
 	@printf "$(CYAN)Governance IoT — comandos disponiveis:$(RESET)\n\n"
@@ -76,6 +76,15 @@ init-secrets:  ## Gera as senhas que faltam em secrets/, uma por arquivo; leva p
 
 init-minio:  ## Cria bucket + access key no MinIO (idempotente, usa scripts/init_minio.sh)
 	@bash $(REPO_ROOT)/scripts/init_minio.sh
+
+minio-rotate-key: check-env  ## Troca a chave do MinIO usada pelo govApi e pelo backup e apaga a antiga (links de OTA ja enviados deixam de valer)
+	@bash $(REPO_ROOT)/scripts/init_minio.sh new-key
+	@# Compose does not notice that the content of a password file changed
+	@for f in $(REPO_ROOT)/service-layer/governanceApi/governanceApi/docker-compose.yml $(REPO_ROOT)/service-layer/stack-backup/docker-compose.yml; do \
+		docker compose --env-file $(ENV_FILE) -f $$f up -d --force-recreate --wait --wait-timeout $(SERVICE_WAIT_S) || { \
+			printf "$(RED)ERRO:$(RESET) um servico nao voltou com a chave nova. A antiga continua valendo ate rodar este comando de novo.\n"; exit 1; }; \
+	done
+	@bash $(REPO_ROOT)/scripts/init_minio.sh prune
 
 net:  ## Cria as redes docker (compartilhada e data-access-net; idempotente)
 	@if ! docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1; then \
@@ -308,12 +317,13 @@ setup:  ## Primeira vez ou apos make clean: .env, secrets, senhas dos admins, bu
 		printf "$(GREEN)OK$(RESET) .env criado a partir do .env.example\n"; \
 	fi
 	@# Default HOST_IP: first address of this machine; devices must reach it, so it is shown for review
-	@if ! grep -qE '^HOST_IP=..+$$' $(ENV_FILE) || grep -q '^HOST_IP=COLOQUE' $(ENV_FILE); then \
+	@# The last line is the one that counts: the example text may still be above it
+	@case "$$(grep -E '^HOST_IP=' $(ENV_FILE) | tail -1 | cut -d= -f2- | tr -d '\r')" in ''|COLOQUE*) \
 		ip=$$(hostname -I | awk '{print $$1}'); \
 		sed -i "s|^HOST_IP=.*|HOST_IP=$$ip|" $(ENV_FILE); \
 		grep -q '^HOST_IP=' $(ENV_FILE) || echo "HOST_IP=$$ip" >> $(ENV_FILE); \
 		printf "$(YELLOW)HOST_IP=$$ip$(RESET) (confira no .env se os devices alcancam esse endereco)\n"; \
-	fi
+	esac
 	@$(MAKE) --no-print-directory init-secrets
 	@# Short admin passwords: a fresh install gets random ones; an existing Keycloak has them rotated in place
 	@short=0; for var in KEYCLOAK_ADMIN_PASSWORD IOT_ADMIN_PASSWORD; do \
