@@ -29,6 +29,9 @@ ALTER TABLE a DROP COLUMN b;" passa
 rule "exceção sem motivo" "-- no-rollback:
 ALTER TABLE a DROP COLUMN b;" reprova
 
+# ---- make check behind Cloudflare
+python3 tests/deploy/identification.py || fails=$((fails + 1))
+
 # ---- the fake machine: "published" lists the images of the registry, "local" the ones already here, "calls" what ran
 mkdir "$TMP/bin" "$TMP/m"
 export M=$TMP/m

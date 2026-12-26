@@ -23,6 +23,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WAIT_S = int(os.environ.get("CHECK_WAIT_S", "40"))
 NONE = "nenhum container desta pasta"
+# Cloudflare refuses the default one of Python with a 403
+AGENT = "governance-iot-check"
 failures = []
 
 
@@ -34,7 +36,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def get(url, follow=False, body=None):
     """Status, text and address of the answer; status 0 when nobody answered."""
     handlers = [urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())] if follow else [NoRedirect]
-    headers = {"X-Requested-With": "XMLHttpRequest"} if not follow else {}
+    headers = {"User-Agent": AGENT}
+    if not follow:
+        headers["X-Requested-With"] = "XMLHttpRequest"
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers)
@@ -98,7 +102,8 @@ def mqtt_connect(address, jwt):
     with socket.create_connection((url.hostname, port), timeout=10) as raw:
         sock = ssl.create_default_context().wrap_socket(raw, server_hostname=url.hostname) if secure else raw
         if web:
-            sock.sendall(f"GET {url.path or '/'} HTTP/1.1\r\nHost: {url.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            sock.sendall(f"GET {url.path or '/'} HTTP/1.1\r\nHost: {url.netloc}\r\nUser-Agent: {AGENT}\r\n"
+                         "Upgrade: websocket\r\nConnection: Upgrade\r\n"
                          f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n"
                          "Sec-WebSocket-Protocol: mqtt\r\n\r\n".encode())
             head = b""
