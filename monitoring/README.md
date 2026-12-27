@@ -62,7 +62,7 @@ São dez, de propósito: alerta demais deixa de ser lido.
 | Monitoramento sem dados | O próprio monitoramento parou de receber dados |
 
 Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enquanto durar, e outra avisa quando resolve. O de device sem leituras vem separado,
-um por device, e se repete a cada 4 dias. Com o govApi fora do ar ele guarda o último estado: não acusa o device nem diz que voltou.
+um por device, e se repete uma vez por dia. Com o govApi fora do ar ele guarda o último estado: não acusa o device nem diz que voltou.
 
 **Silenciar um device em manutenção:** no Grafana, **Alertas**, **Silêncios**, **Criar silêncio**, com o prazo e o rótulo
 `device` = id do device. Um device que nunca mandou leitura, ou foi revogado, não gera aviso. Produto que dorme mais de
