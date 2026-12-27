@@ -47,7 +47,7 @@ docker run -d --name sbt-influx --network $NET -e DOCKER_INFLUXDB_INIT_MODE=setu
   -e DOCKER_INFLUXDB_INIT_ORG=o -e DOCKER_INFLUXDB_INIT_BUCKET=tb -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$TOKEN influxdb:2.10-alpine >/dev/null
 mkdir -p "$DIR/repo" "$DIR/stack" "$DIR/secrets"; echo "SETTING=one" > "$DIR/stack/.env"
 secret POSTGRES_PASSWORD pw; secret INFLUX_TOKEN $TOKEN; secret OUTBOUND_PROXY ""
-secret MINIO_ACCESS_KEY admin; secret MINIO_SECRET_KEY password1; secret BACKUP_REMOTE_ACCESS_KEY admin; secret BACKUP_REMOTE_SECRET_KEY password1
+secret MINIO_ACCESS_KEY admin; secret MINIO_SECRET_KEY password1; secret BACKUP_REMOTE_ACCESS_KEY outside; secret BACKUP_REMOTE_SECRET_KEY password2
 start right-password
 for _ in $(seq 60); do
   docker exec sbt-pg psql -qh 127.0.0.1 -U admin -d cmdb_iot -c 'select 1' >/dev/null 2>&1 && flux bucket list >/dev/null 2>&1 && rcl "mkdir m:firmware" >/dev/null 2>&1 && break
@@ -65,16 +65,34 @@ refuse "container novo começa sem saúde" "último backup" sb health
 # Rows keep arriving while the dump is taken: the counts must still match in the restore test
 docker exec -d sbt-pg sh -c 'for i in $(seq 3000); do echo "insert into devices(name) values (\$\$live\$\$);"; done | psql -qX -U admin -d cmdb_iot'
 rcl "mkdir m:remote"
+# The key of the remote copy cannot delete, as behind the lock of the bucket at the provider
+docker exec -i sbt-minio sh -c 'export MC_CONFIG_DIR=/tmp/mc; mc -q alias set m http://127.0.0.1:9000 admin password1 && mc -q admin user add m outside password2 && cat > /tmp/p.json && mc -q admin policy create m outside /tmp/p.json && mc -q admin policy attach m outside --user outside' >/dev/null <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::remote"]},
+{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::remote/*"]}]}
+JSON
 expect "backup com o banco em uso" sb run
 expect "saúde depois do backup" sb health
 expect "teste de restauração" sb check
 expect "nenhuma cópia em claro fica no disco" docker exec sbt-backup sh -c '! ls /work/current/postgres /work/current/env /work/current/secrets /work/influx /work/check 2>/dev/null | grep -q .'
-expect "cópia remota tem os dois backups" docker exec sbt-backup sh -c 'n=$(AWS_ACCESS_KEY_ID=admin AWS_SECRET_ACCESS_KEY=password1 RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/tmp/c timeout 20 restic -r $BACKUP_REMOTE_REPOSITORY snapshots --json | grep -o "\"short_id\"" | wc -l); [ "$n" = 2 ]'
+# remote <restic arguments>: opens the copy of this month with nothing but the address, the key and the password
+remote() { docker exec sbt-backup sh -c 'AWS_ACCESS_KEY_ID=outside AWS_SECRET_ACCESS_KEY=password2 RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/tmp/c timeout 60 restic --no-lock -r "$BACKUP_REMOTE_REPOSITORY/$(date +%Y-%m)" '"$1"; }
+copies() { remote "snapshots --json" | grep -o '"short_id"' | wc -l; }
+expect "cópia remota tem os dois backups" [ "$(copies)" = 2 ]
 
 sleep 1; before=$(pg cmdb_iot 'select count(*) from devices')
 # sed -i and mv leave a new file in place of the old one
 echo "SETTING=two" > "$DIR/stack/new"; mv "$DIR/stack/new" "$DIR/stack/.env"
 expect "segundo backup" sb run
+# Two cleanings of the local repository: the remote keeps everything and stays whole
+docker exec sbt-backup sh -c 'rm /work/state/prune'; expect "backup com limpeza local" sb run
+docker exec sbt-backup sh -c 'rm /work/state/prune'; expect "outra limpeza" sb run
+[ "$(copies)" -gt "$(sb list | grep -cE '^[0-9a-f]{8} ')" ] && ok "a limpeza local não apaga nada na cópia remota" || bad "a limpeza local não apaga nada na cópia remota"
+expect "a cópia remota está inteira" remote "check --read-data"
+expect "e abre sozinha, sem a pasta local" sh -c "docker exec sbt-backup sh -c 'AWS_ACCESS_KEY_ID=outside AWS_SECRET_ACCESS_KEY=password2 RESTIC_PASSWORD=right-password RESTIC_CACHE_DIR=/tmp/c restic --no-lock -r \$BACKUP_REMOTE_REPOSITORY/\$(date +%Y-%m) dump --tag stack latest /work/current/env' | grep -q SETTING=two"
+rcl "copyto m:remote/stack/$(date +%Y-%m)/config m:remote/kept"; rcl "deletefile m:remote/stack/$(date +%Y-%m)/config"
+refuse "cópia remota com defeito reprova o teste" "cópia remota" sb check
+rcl "copyto m:remote/kept m:remote/stack/$(date +%Y-%m)/config"
+expect "e volta a passar consertada" sb check
 expect "o .env copiado é o atual" docker exec sbt-backup sh -c 'RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/env | grep -q SETTING=two'
 expect "as senhas estão no backup" docker exec sbt-backup sh -c '[ "$(RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/secrets/POSTGRES_PASSWORD)" = pw ]'
 expect "e fora do docker inspect" sh -c '! docker inspect sbt-backup | grep -q -e right-password -e '"$TOKEN"

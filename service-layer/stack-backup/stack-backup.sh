@@ -77,19 +77,28 @@ backup_influx() {
   local rc=$?; rm -rf "$INFLUX"; return $rc
 }
 
-# Everything that goes out to the remote: only these commands use the proxy. restic alone insists for 15 min
-# on a remote that is down; what a stopped copy already sent is not sent again
-remote() { local limit=$1; shift; timeout "$limit" env ${OUTBOUND_PROXY:+HTTPS_PROXY="$OUTBOUND_PROXY"} \
-  AWS_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" AWS_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
-  RESTIC_FROM_PASSWORD="$RESTIC_PASSWORD" restic -r "$BACKUP_REMOTE_REPOSITORY" "$@"; }
+# The remote is a plain copy of the repository files, in one folder per month, and nothing there is ever deleted or
+# rewritten: the bucket can lock every object for longer than a month, and even who has this key cannot erase the copies.
+# Old months leave by a lifecycle rule of the provider. These commands are the only ones that use the proxy
+remote_folder() { echo "${BACKUP_REMOTE_REPOSITORY%/}/$(date +%Y-%m)"; }
+outside() { timeout 1800 env ${OUTBOUND_PROXY:+HTTPS_PROXY="$OUTBOUND_PROXY"} "$@"; }
 
 copy_remote() {
-  local rc=0 out
-  out=$(remote 60 cat config 2>&1 >/dev/null) || rc=$?
-  # 10 = there is no repository there yet
-  if [ $rc -eq 10 ]; then remote 120 init -q --from-repo /repo --copy-chunker-params || return 1; fi
-  if [ $rc -ne 0 ] && [ $rc -ne 10 ]; then echo "$out" | tail -1 >&2; return 1; fi
-  remote 1800 copy -q --from-repo /repo
+  local url target part
+  url=$(remote_folder); url=${url#s3:}; target=${url#*://*/}
+  # --fast-list: about 10 listings an hour instead of 260, and the provider charges per listing
+  # Snapshots last: an interrupted copy never shows a backup whose data has not arrived
+  for part in config keys data index snapshots; do
+    outside env RCLONE_CONFIG_OUT_TYPE=s3 RCLONE_CONFIG_OUT_PROVIDER=Other RCLONE_CONFIG_OUT_ENDPOINT="${url%"/$target"}" \
+      RCLONE_CONFIG_OUT_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" RCLONE_CONFIG_OUT_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
+      RCLONE_CONFIG_OUT_NO_CHECK_BUCKET=true rclone copy -q --ignore-existing --fast-list --include "/$part" --include "/$part/**" /repo "out:$target" || return 1
+  done
+}
+
+# Reads the structure, not every byte: the data was verified in the local repository it came from
+check_remote() {
+  outside env AWS_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" AWS_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
+    restic --no-lock -r "$(remote_folder)" check -q
 }
 
 run() {
@@ -102,9 +111,7 @@ run() {
   fi
   if [ "$(age prune)" -ge 82800 ]; then restic forget -q --group-by tags "${KEEP[@]}" --prune && mark prune; fi
   if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ]; then
-    if copy_remote; then
-      mark remote
-      if [ "$(age remote_prune)" -ge 82800 ]; then remote 900 forget -q --group-by tags "${KEEP[@]}" --prune && mark remote_prune; fi
+    if copy_remote; then mark remote
     else log "AVISO: a cópia remota falhou; a local está gravada" >&2; fi
   fi
   log "backup gravado em $(( $(date +%s) - start )) s, repositório com $(du -sh /repo | cut -f1)"
@@ -135,6 +142,11 @@ check() {
   [ -s "$files/env" ] || fail ".env ausente do backup"
   # A backup from before the passwords left the .env has them there
   [ -s "$files/secrets/POSTGRES_PASSWORD" ] || grep -q '^POSTGRES_PASSWORD=.' "$files/env" || fail "senhas ausentes do backup"
+  # Only a copy of this month that was already sent: on the 1st it may not have started
+  if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ] && [ "$(date -r "$STATE/remote" +%Y-%m 2>/dev/null)" = "$(date +%Y-%m)" ]; then
+    check_remote || fail "a cópia remota não abre ou está com defeito"
+    log "cópia remota: ok"
+  fi
   mark check; echo ok > "$STATE/check_result"
   log "teste de restauração: ok"
 }

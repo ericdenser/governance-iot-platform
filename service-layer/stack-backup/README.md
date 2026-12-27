@@ -9,7 +9,19 @@ O container `iot-backup` guarda, cifrado com o [restic](https://restic.net):
 | Teste: restaura o último backup num Postgres temporário e compara a contagem de cada tabela | Uma vez por semana |
 
 Ficam 24 backups de hora em hora, 7 diários, 4 semanais e 6 mensais, em `BACKUP_DIR` (padrão `~/governance-iot-backup`),
-fora dos volumes do Docker. Com `BACKUP_REMOTE_REPOSITORY` no `.env`, cada backup vai também para um S3.
+fora dos volumes do Docker.
+
+## Cópia fora da máquina
+
+Com `BACKUP_REMOTE_REPOSITORY` no `.env` e as duas chaves em `secrets/`, cada backup vai também para um S3, cifrado, numa
+pasta por mês (`.../2026-12`). Cada pasta é um repositório completo. O `iot-backup` nunca apaga nem regrava nada lá, e o
+teste semanal confere se a pasta do mês abre.
+
+Isso permite travar o bucket, para que nem quem invadir a máquina consiga apagar as cópias. No provedor:
+
+- chave só de leitura e escrita de objetos, limitada a esse bucket;
+- trava de retenção de 60 dias no bucket inteiro. Menos de 32 dias não serve: a pasta usa o mês todo o que subiu no dia 1º;
+- regra de ciclo de vida que apaga os objetos com mais de 100 dias. Sem ela, o espaço só cresce.
 
 **Guarde a `BACKUP_PASSWORD` (`scripts/secrets.sh get BACKUP_PASSWORD`) também fora da máquina. Sem ela nenhum backup abre.**
 
@@ -23,7 +35,7 @@ make restore SNAPSHOT=latest      # ou o id da lista; INFLUX=1 inclui a telemetr
 ```
 
 `make status` mostra o `iot-backup` como `unhealthy` se o último backup bom estiver atrasado, se o teste de restauração
-falhar ou se a cópia remota atrasar. O motivo: `docker exec iot-backup stack-backup health`.
+falhar (o da cópia remota inclusive) ou se a cópia remota atrasar. O motivo: `docker exec iot-backup stack-backup health`.
 
 O `make restore` guarda o estado atual, para quem escreve nos bancos, restaura cada banco ao lado do atual e só troca
 quando todos estiverem completos. O que mudou depois do backup se perde, e um device provisionado depois dele precisa ser
@@ -31,7 +43,15 @@ provisionado de novo.
 
 ## A máquina se perdeu
 
-1. Clone o repositório e copie a pasta do backup para a máquina nova.
+1. Clone o repositório e copie a pasta do backup para a máquina nova. Se só sobrou a cópia de fora, baixe a pasta do mês:
+
+   ```bash
+   mkdir -p ~/governance-iot-backup
+   docker run --rm --user "$(id -u):$(id -g)" -v ~/governance-iot-backup:/repo -e RCLONE_CONFIG=/dev/null \
+     -e RCLONE_CONFIG_OUT_TYPE=s3 -e RCLONE_CONFIG_OUT_PROVIDER=Other -e RCLONE_CONFIG_OUT_ENDPOINT=https://... \
+     -e RCLONE_CONFIG_OUT_ACCESS_KEY_ID=... -e RCLONE_CONFIG_OUT_SECRET_ACCESS_KEY=... \
+     rclone/rclone copy out:<bucket>/<pasta>/<ano-mês> /repo
+   ```
 2. Na raiz do repositório, recupere o `.env` e as senhas, com a `BACKUP_PASSWORD` que você guardou:
 
    ```bash
