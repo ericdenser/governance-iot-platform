@@ -35,7 +35,8 @@ make restore SNAPSHOT=latest      # ou o id da lista; INFLUX=1 inclui a telemetr
 ```
 
 `make status` mostra o `iot-backup` como `unhealthy` se o último backup bom estiver atrasado, se o teste de restauração
-falhar (o da cópia remota inclusive) ou se a cópia remota atrasar. O motivo: `docker exec iot-backup stack-backup health`.
+falhar (o da cópia remota inclusive) ou se a cópia remota atrasar. O motivo: `docker exec iot-backup stack-backup health`. Ao ligar a cópia remota, a
+primeira sai logo, sem esperar a próxima hora.
 
 O `make restore` guarda o estado atual, para quem escreve nos bancos, restaura cada banco ao lado do atual e só troca
 quando todos estiverem completos. O que mudou depois do backup se perde, e um device provisionado depois dele precisa ser

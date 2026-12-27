@@ -95,6 +95,13 @@ copy_remote() {
   done
 }
 
+# First copy to a remote that was just turned on; the hourly backup does the next ones
+first_copy() {
+  locked; repo_ready
+  if copy_remote; then mark remote; log "primeira cópia remota gravada"
+  else log "AVISO: a cópia remota falhou, nova tentativa em 5 min; a local está gravada" >&2; fi
+}
+
 # Reads the structure, not every byte: the data was verified in the local repository it came from
 check_remote() {
   outside env AWS_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" AWS_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
@@ -198,13 +205,16 @@ loop() {
     if [ "$(age stack)" -ge "$EVERY_S" ]; then
       "$0" run || { sleep 300 & wait $!; continue; }
     fi
+    if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ] && [ ! -f "$STATE/remote" ] && [ "$(age remote_try)" -ge 300 ]; then
+      mark remote_try; "$0" first_copy || true
+    fi
     if [ "$(age check)" -ge 604800 ] && [ "$(age check_try)" -ge 21600 ]; then mark check_try; "$0" check || true; fi
     sleep 60 & wait $!
   done
 }
 
 case "${1:-}" in
-  loop|run|check|health) "$1" ;;
+  loop|run|check|health|first_copy) "$1" ;;
   list) restic snapshots --compact ;;
   latest-id) restic snapshots --tag stack latest --json | grep -o '"short_id":"[0-9a-f]*"' | tail -1 | cut -d'"' -f4 ;;
   restore) restore "${2:?snapshot}" "${3:-}" ;;

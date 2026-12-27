@@ -79,6 +79,15 @@ remote() { docker exec sbt-backup sh -c 'AWS_ACCESS_KEY_ID=outside AWS_SECRET_AC
 copies() { remote "snapshots --json" | grep -o '"short_id"' | wc -l; }
 expect "cópia remota tem os dois backups" [ "$(copies)" = 2 ]
 
+# Remote copy turned on right after a backup: the loop sends what exists at once, or make up would wait for the next hour
+docker exec sbt-backup rm /work/state/remote; before=$(sb list | grep -cE '^[0-9a-f]{8} ')
+refuse "cópia remota recém-ligada ainda não tem saúde" "cópia remota" sb health
+docker exec -d sbt-backup stack-backup loop
+for _ in $(seq 40); do sb health >/dev/null 2>&1 && break; sleep 1; done
+expect "o serviço envia logo, sem esperar a próxima hora" sb health
+[ "$(sb list | grep -cE '^[0-9a-f]{8} ')" = "$before" ] && ok "e sem fazer outro backup" || bad "e sem fazer outro backup"
+docker exec sbt-backup pkill -f 'stack-backup loop'
+
 sleep 1; before=$(pg cmdb_iot 'select count(*) from devices')
 # sed -i and mv leave a new file in place of the old one
 echo "SETTING=two" > "$DIR/stack/new"; mv "$DIR/stack/new" "$DIR/stack/.env"
