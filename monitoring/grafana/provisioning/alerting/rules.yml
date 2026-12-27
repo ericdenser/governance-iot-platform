@@ -11,7 +11,7 @@ groups:
         condition: C
         for: 2m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: '{{ .Labels.container }} parou'
           description: 'O container não está rodando há mais de 2 minutos.'
@@ -36,7 +36,7 @@ groups:
         condition: C
         for: 5m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: '{{ .Labels.container }} com problema'
           description: 'O container roda, mas não responde ao teste de saúde há mais de 5 minutos.'
@@ -61,7 +61,7 @@ groups:
         condition: C
         for: 10m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: 'Backup atrasado ou reprovado no teste'
           description: 'O motivo aparece com: docker exec iot-backup stack-backup health'
@@ -86,7 +86,7 @@ groups:
         condition: C
         for: 2m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: 'Mensagens de device esperando há mais de 5 minutos ({{ .Labels.stream }})'
           description: 'O {{ .Labels.group }} não está dando conta do stream:{{ .Labels.stream }}. Nada se perde enquanto o Redis tiver memória. Confira o serviço, o InfluxDB e o Postgres.'
@@ -111,7 +111,7 @@ groups:
         condition: C
         for: 2m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: 'Eventos de device sem chegar ao govApi há mais de 10 minutos'
           description: 'O event-handler guarda e tenta de novo sozinho. Confira se o govApi está no ar.'
@@ -136,7 +136,7 @@ groups:
         condition: C
         for: 2m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: 'Mais de 30% dos devices ficaram offline'
           description: 'Muitos devices ao mesmo tempo costuma ser broker, Keycloak ou rede, e não os devices.'
@@ -161,7 +161,7 @@ groups:
         condition: C
         for: 10m
         noDataState: OK
-        execErrState: OK
+        execErrState: KeepLast
         annotations:
           summary: 'Disco acima de 80%'
           description: 'O disco que guarda os dados do Docker está enchendo. Cheio, o Postgres e o InfluxDB param.'
@@ -181,6 +181,60 @@ groups:
               expression: A
               conditions:
                 - evaluator: {type: gt, params: [80]}
+      - uid: gov-disco-backup
+        title: Disco do backup
+        condition: C
+        for: 10m
+        noDataState: OK
+        execErrState: KeepLast
+        annotations:
+          summary: 'Disco do backup acima de 80%'
+          description: 'Cheio, os próximos backups falham. A pasta é a BACKUP_DIR do .env.'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              # Nothing when it is the same disk of the alert above
+              expr: 'max((100 * (1 - node_filesystem_avail_bytes{mountpoint="/backup"} / node_filesystem_size_bytes{mountpoint="/backup"})) unless on(device) node_filesystem_size_bytes{mountpoint="/etc/hostname"})'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [80]}
+      # One alert per device. 25 min plus the 5 of "for". With govapi out the last age is kept: it is not the device that stopped
+      - uid: gov-sem-leituras
+        title: Device sem leituras
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          assunto: device
+        annotations:
+          summary: '{{ .Labels.name }} parou de mandar leituras'
+          description: 'Nenhuma leitura nova há mais de 30 minutos, mesmo que apareça conectado ({{ .Labels.device }}).'
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: '(time() - gov_device_last_reading_seconds) or (last_over_time((time() - gov_device_last_reading_seconds)[6h:1m]) unless on() gov_devices)'
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [1500]}
       - uid: gov-vigia
         title: Monitoramento sem dados
         condition: C

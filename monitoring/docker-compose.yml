@@ -160,6 +160,9 @@ services:
       - --collector.filesystem
       - --collector.loadavg
       - --collector.meminfo
+    # Only to measure the free space of that disk: the folder is 0700 and this process is not its owner
+    volumes:
+      - ${BACKUP_DIR:-${HOME}/governance-iot-backup}:/backup:ro
     read_only: true
     deploy:
       resources:

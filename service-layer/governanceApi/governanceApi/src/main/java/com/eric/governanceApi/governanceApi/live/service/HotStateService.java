@@ -32,6 +32,7 @@ public class HotStateService {
     public static final String FIELD_RSSI_TS = "rssi_ts";
     public static final String FIELD_TEMP_C = "temp_c";
     public static final String FIELD_TEMP_TS = "temp_ts";
+    public static final String FIELD_READING_TS = "reading_ts";
 
     private final StringRedisTemplate redisTemplate;
 
@@ -104,11 +105,13 @@ public class HotStateService {
             Double rssi,
             Instant rssiTs,
             Double tempC,
-            Instant tempTs
+            Instant tempTs,
+            // Newest telemetry; lastSeen also moves with a status
+            Instant readingTs
     ) {
 
         public static LiveState empty() {
-            return new LiveState(null, null, null, null, null, null, null, null, null, null);
+            return new LiveState(null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public boolean isPresent() {
@@ -129,7 +132,8 @@ public class HotStateService {
             Instant rssiTs = parseInstant(raw.get(FIELD_RSSI_TS));
             Double tempC = parseDouble(raw.get(FIELD_TEMP_C));
             Instant tempTs = parseInstant(raw.get(FIELD_TEMP_TS));
-            return new LiveState(lastSeen, status, lat, lon, batteryMv, batteryTs, rssi, rssiTs, tempC, tempTs);
+            Instant readingTs = parseInstant(raw.get(FIELD_READING_TS));
+            return new LiveState(lastSeen, status, lat, lon, batteryMv, batteryTs, rssi, rssiTs, tempC, tempTs, readingTs);
         }
 
         private static Instant parseInstant(Object o) {

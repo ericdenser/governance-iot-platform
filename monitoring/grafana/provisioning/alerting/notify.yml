@@ -28,6 +28,14 @@ policies:
     group_wait: 30s
     group_interval: 5m
     repeat_interval: 12h
+    routes:
+      # Each device apart: one message when it stops, one when it returns, and a reminder every 4 days
+      - receiver: $ALERT_RECEIVER
+        object_matchers: [[assunto, "=", device]]
+        group_by: [alertname, device]
+        group_wait: 30s
+        group_interval: 1m
+        repeat_interval: 4d
 
 templates:
   - orgId: 1

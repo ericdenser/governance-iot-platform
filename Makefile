@@ -280,7 +280,7 @@ logs:  ## Logs em tempo real de UM container. Uso: make logs SVC=iot-govapi
 	fi
 	@docker logs -f --tail 100 $(SVC)
 
-monitoring-up: init-secrets net  ## Sobe as telas de logs e numeros e os alertas (Grafana). A plataforma funciona igual sem elas
+monitoring-up: init-secrets net backup-dir  ## Sobe as telas de logs e numeros e os alertas (Grafana). A plataforma funciona igual sem elas
 	@docker compose --env-file $(ENV_FILE) -f $(MONITORING_COMPOSE) up -d --wait --wait-timeout 180
 	@value() { grep -E "^$$1=" $(ENV_FILE) | tail -1 | cut -d= -f2-; }; \
 	url=$$(value GRAFANA_PUBLIC_URL); port=$$(value GRAFANA_HOST_PORT); \

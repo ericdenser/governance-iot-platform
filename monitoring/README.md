@@ -46,7 +46,7 @@ O device responde a um comando em outra mensagem, com outro `trace`. Por isso a 
 
 ## Alertas
 
-São oito, de propósito: alerta demais deixa de ser lido.
+São dez, de propósito: alerta demais deixa de ser lido.
 
 | Alerta | Dispara quando |
 |---|---|
@@ -57,9 +57,16 @@ São oito, de propósito: alerta demais deixa de ser lido.
 | Fila de eventos | Um evento não chega ao govApi há mais de 10 minutos |
 | Queda em massa | Mais de 30% dos devices que estavam online ficaram offline (só com 5 ou mais) |
 | Disco | O disco dos dados do Docker passou de 80% |
+| Disco do backup | O disco da `BACKUP_DIR` passou de 80% (só quando é outro disco) |
+| Device sem leituras | Um device está há mais de 30 minutos sem leitura nova, mesmo conectado. Um aviso por device |
 | Monitoramento sem dados | O próprio monitoramento parou de receber dados |
 
-Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enquanto durar, e outra avisa quando resolve.
+Tudo que quebra junto vem numa mensagem só; ela se repete a cada 12 horas enquanto durar, e outra avisa quando resolve. O de device sem leituras vem separado,
+um por device, e se repete a cada 4 dias. Com o govApi fora do ar ele guarda o último estado: não acusa o device nem diz que voltou.
+
+**Silenciar um device em manutenção:** no Grafana, **Alertas**, **Silêncios**, **Criar silêncio**, com o prazo e o rótulo
+`device` = id do device. Um device que nunca mandou leitura, ou foi revogado, não gera aviso. Produto que dorme mais de
+25 minutos entre leituras precisa ficar silenciado.
 
 **Ligar ao Telegram** (gratuito): `make alerts-telegram`. O comando pede o token que o @BotFather dá, espera você escrever para o bot (ou para o grupo onde ele está), pergunta se é aquele chat e manda um teste. Sem isso os alertas aparecem só na tela **Plataforma**. Máquina que só sai por proxy: grave o endereço dele em `secrets/OUTBOUND_PROXY`.
 

@@ -23,7 +23,7 @@ VARIABLES = {"$__range": "1h", "$__auto": "1m", "$nivel": "DEBUG|INFO|WARN|ERROR
 LOGGING_SERVICES = {"spa", "bff", "govapi", "agent-mqtt", "event-handler", "datalogger", "data-access", "keycloak"}
 NUMBERS = ["gov_stream_delay_seconds", "gov_events_oldest_seconds", 'gov_devices{state="online"}', "gov_messages_total",
            "gov_readings_total", "gov_mqtt_auth_total", 'http_server_requests_seconds_bucket{le="1.0"}',
-           'node_filesystem_avail_bytes{mountpoint="/etc/hostname"}', "node_memory_MemAvailable_bytes"]
+           'node_filesystem_avail_bytes{mountpoint="/etc/hostname"}', 'node_filesystem_avail_bytes{mountpoint="/backup"}', "node_memory_MemAvailable_bytes"]
 failed = []
 
 
@@ -146,10 +146,11 @@ def main():
         if rules and all(not r["lastEvaluation"].startswith("0001") for r in rules.values()):
             break
         time.sleep(5)
-    check(len(rules) == 8, "8 rules loaded", list(rules))
-    firing = [name for name, r in rules.items() if r["state"] == "firing"]
+    check(len(rules) == 10, "10 rules loaded", list(rules))
+    firing = [name for name, r in rules.items() if r["state"] == "firing" and name != "Device sem leituras"]
+    # a board turned off on the bench is not a problem of the platform
     check(not firing, "none of them fires on a healthy platform", firing)
-    # a broken query does not fire (execErrState OK), so each one is run here
+    # a broken query does not fire (execErrState KeepLast), so each one is run here
     with open(os.path.join(ROOT, "monitoring/grafana/provisioning/alerting/rules.yml"), encoding="utf-8") as f:
         queries = re.findall(r"datasourceUid: (loki|prometheus)\n(?:.*\n)*?\s+expr: '(.*)'\n", f.read())
     broken = []
@@ -158,7 +159,7 @@ def main():
             (loki if source == "loki" else numbers).get("query", query=query.replace("''", "'"))
         except urllib.error.HTTPError as e:
             broken.append((query, e.read().decode()[:200]))
-    check(len(queries) == 8 and not broken, "their queries are valid", broken or len(queries))
+    check(len(queries) == 10 and not broken, "their queries are valid", broken or len(queries))
 
     print("no secret in the logs")
     secrets = {k: v for k, v in env.items() if re.search(r"(PASSWORD|SECRET|TOKEN|KEY)$", k) and len(v) >= 8 and "`" not in v}
