@@ -19,9 +19,13 @@ teste semanal confere se a pasta do mês abre.
 
 Isso permite travar o bucket, para que nem quem invadir a máquina consiga apagar as cópias. No provedor:
 
-- chave só de leitura e escrita de objetos, limitada a esse bucket;
+- chave limitada a esse bucket, que só lista, lê (inclusive a trava) e envia: sem apagar e sem mudar o bucket. As chaves
+  "leitura e escrita" prontas de alguns provedores podem as duas coisas; confira as permissões;
 - trava de retenção de 60 dias no bucket inteiro. Menos de 32 dias não serve: a pasta usa o mês todo o que subiu no dia 1º;
 - regra de ciclo de vida que apaga os objetos com mais de 100 dias. Sem ela, o espaço só cresce.
+
+Com `BACKUP_REMOTE_LOCK_DAYS=60` no `.env`, cada cópia confere se o arquivo recém-enviado saiu travado por esse prazo. Se não
+saiu, o `iot-backup` fica `unhealthy` e o alerta **Backup** avisa.
 
 **Guarde a `BACKUP_PASSWORD` (`scripts/secrets.sh get BACKUP_PASSWORD`) também fora da máquina. Sem ela nenhum backup abre.**
 

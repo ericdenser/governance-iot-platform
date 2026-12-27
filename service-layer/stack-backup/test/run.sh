@@ -24,6 +24,8 @@ pg() { docker exec sbt-pg psql -qXAt -U admin -d "$1" -c "$2"; }
 flux() { docker exec sbt-influx influx "$@" --org o --token $TOKEN; }
 rcl() { docker exec sbt-backup sh -c "RCLONE_CONFIG=/dev/null RCLONE_CONFIG_M_TYPE=s3 RCLONE_CONFIG_M_PROVIDER=Minio RCLONE_CONFIG_M_ENDPOINT=http://sbt-minio:9000 RCLONE_CONFIG_M_ACCESS_KEY_ID=admin RCLONE_CONFIG_M_SECRET_ACCESS_KEY=password1 rclone $1"; }
 sb() { docker exec sbt-backup stack-backup "$@"; }
+# to <bucket> <command>: the same, with that bucket as the remote and a lock of 60 days required
+to() { docker exec -e BACKUP_REMOTE_REPOSITORY="s3:http://sbt-minio:9000/$1/stack" -e BACKUP_REMOTE_LOCK_DAYS=60 sbt-backup stack-backup "$2"; }
 secret() { printf %s "$2" > "$DIR/secrets/$1"; }
 # start <password>: the container idles, each command is run by the test
 start() {
@@ -66,9 +68,9 @@ refuse "container novo começa sem saúde" "último backup" sb health
 docker exec -d sbt-pg sh -c 'for i in $(seq 3000); do echo "insert into devices(name) values (\$\$live\$\$);"; done | psql -qX -U admin -d cmdb_iot'
 rcl "mkdir m:remote"
 # The key of the remote copy cannot delete, as behind the lock of the bucket at the provider
-docker exec -i sbt-minio sh -c 'export MC_CONFIG_DIR=/tmp/mc; mc -q alias set m http://127.0.0.1:9000 admin password1 && mc -q admin user add m outside password2 && cat > /tmp/p.json && mc -q admin policy create m outside /tmp/p.json && mc -q admin policy attach m outside --user outside' >/dev/null <<'JSON'
-{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::remote"]},
-{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":["arn:aws:s3:::remote/*"]}]}
+docker exec -i sbt-minio sh -c 'export MC_CONFIG_DIR=/tmp/mc; mc -q alias set m http://127.0.0.1:9000 admin password1 && mc -q admin user add m outside password2 && cat > /tmp/p.json && mc -q admin policy create m outside /tmp/p.json && mc -q admin policy attach m outside --user outside && mc -q mb --with-lock m/locked && mc -q retention set --default COMPLIANCE 60d m/locked' >/dev/null <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::remote","arn:aws:s3:::locked"]},
+{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:GetObjectRetention"],"Resource":["arn:aws:s3:::remote/*","arn:aws:s3:::locked/*"]}]}
 JSON
 expect "backup com o banco em uso" sb run
 expect "saúde depois do backup" sb health
@@ -102,6 +104,10 @@ rcl "copyto m:remote/stack/$(date +%Y-%m)/config m:remote/kept"; rcl "deletefile
 refuse "cópia remota com defeito reprova o teste" "cópia remota" sb check
 rcl "copyto m:remote/kept m:remote/stack/$(date +%Y-%m)/config"
 expect "e volta a passar consertada" sb check
+expect "backup num destino que perdeu a trava" to remote run
+refuse "a saúde acusa a falta da trava" "sem a trava" to remote health
+expect "backup num destino travado" to locked run
+expect "e a saúde volta" to locked health
 expect "o .env copiado é o atual" docker exec sbt-backup sh -c 'RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/env | grep -q SETTING=two'
 expect "as senhas estão no backup" docker exec sbt-backup sh -c '[ "$(RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/secrets/POSTGRES_PASSWORD)" = pw ]'
 expect "e fora do docker inspect" sh -c '! docker inspect sbt-backup | grep -q -e right-password -e '"$TOKEN"

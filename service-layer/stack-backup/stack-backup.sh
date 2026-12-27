@@ -83,22 +83,43 @@ backup_influx() {
 remote_folder() { echo "${BACKUP_REMOTE_REPOSITORY%/}/$(date +%Y-%m)"; }
 outside() { timeout 1800 env ${OUTBOUND_PROXY:+HTTPS_PROXY="$OUTBOUND_PROXY"} "$@"; }
 
+# out <rclone command>: "out:" is the bucket of the remote
+out() {
+  local url=${BACKUP_REMOTE_REPOSITORY#s3:}
+  outside env RCLONE_CONFIG_OUT_TYPE=s3 RCLONE_CONFIG_OUT_PROVIDER=Other RCLONE_CONFIG_OUT_ENDPOINT="${url%"/${url#*://*/}"}" \
+    RCLONE_CONFIG_OUT_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" RCLONE_CONFIG_OUT_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
+    RCLONE_CONFIG_OUT_NO_CHECK_BUCKET=true rclone "$@"
+}
+
 copy_remote() {
-  local url target part
-  url=$(remote_folder); url=${url#s3:}; target=${url#*://*/}
+  local target part
+  target=$(remote_folder); target=${target#*://*/}
   # --fast-list: about 10 listings an hour instead of 260, and the provider charges per listing
   # Snapshots last: an interrupted copy never shows a backup whose data has not arrived
   for part in config keys data index snapshots; do
-    outside env RCLONE_CONFIG_OUT_TYPE=s3 RCLONE_CONFIG_OUT_PROVIDER=Other RCLONE_CONFIG_OUT_ENDPOINT="${url%"/$target"}" \
-      RCLONE_CONFIG_OUT_ACCESS_KEY_ID="${BACKUP_REMOTE_ACCESS_KEY:-}" RCLONE_CONFIG_OUT_SECRET_ACCESS_KEY="${BACKUP_REMOTE_SECRET_KEY:-}" \
-      RCLONE_CONFIG_OUT_NO_CHECK_BUCKET=true rclone copy -q --ignore-existing --fast-list --include "/$part" --include "/$part/**" /repo "out:$target" || return 1
+    out copy -q --ignore-existing --fast-list --include "/$part" --include "/$part/**" /repo "out:$target" || return 1
   done
+  mark remote
+}
+
+# With BACKUP_REMOTE_LOCK_DAYS, the newest file there must have come out locked for that long: a bucket that lost its rule
+# keeps taking copies that anyone with the key could erase, and nothing else would show it
+check_lock() {
+  [ -n "${BACKUP_REMOTE_LOCK_DAYS:-}" ] || { rm -f "$STATE/lock"; return 0; }
+  local target newest info until
+  target=$(remote_folder); target=${target#*://*/}
+  newest=$(find /repo/snapshots -type f -exec stat -c '%Y %n' {} + | sort -n | tail -1); newest=${newest##*/}
+  info=$(out lsjson --metadata "out:$target/snapshots/$newest") || { log "AVISO: a trava da cópia remota não foi conferida" >&2; return 0; }
+  until=$(grep -o '"object-lock-retain-until-date":"[^"]*"' <<<"$info" | cut -d'"' -f4 || true)
+  # A day of slack for the time of the copy itself; both are UTC in the same format
+  if [[ "$until" > "$(date -u -d "@$(( $(date +%s) + (BACKUP_REMOTE_LOCK_DAYS - 1) * 86400 ))" +%Y-%m-%dT%H:%M:%S)" ]]; then echo ok > "$STATE/lock"
+  else echo falhou > "$STATE/lock"; log "ERRO: a cópia remota chegou sem a trava de $BACKUP_REMOTE_LOCK_DAYS dias (até: ${until:-sem trava})" >&2; fi
 }
 
 # First copy to a remote that was just turned on; the hourly backup does the next ones
 first_copy() {
   locked; repo_ready
-  if copy_remote; then mark remote; log "primeira cópia remota gravada"
+  if copy_remote; then log "primeira cópia remota gravada"; check_lock
   else log "AVISO: a cópia remota falhou, nova tentativa em 5 min; a local está gravada" >&2; fi
 }
 
@@ -118,7 +139,7 @@ run() {
   fi
   if [ "$(age prune)" -ge 82800 ]; then restic forget -q --group-by tags "${KEEP[@]}" --prune && mark prune; fi
   if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ]; then
-    if copy_remote; then mark remote
+    if copy_remote; then check_lock
     else log "AVISO: a cópia remota falhou; a local está gravada" >&2; fi
   fi
   log "backup gravado em $(( $(date +%s) - start )) s, repositório com $(du -sh /repo | cut -f1)"
@@ -192,6 +213,7 @@ health() {
   [ "$(cat "$STATE/check_result" 2>/dev/null)" != falhou ] || problems+=("o teste de restauração falhou")
   if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ]; then
     [ "$(age remote)" -le $(( EVERY_S * 4 + 600 )) ] || problems+=("cópia remota atrasada")
+    [ "$(cat "$STATE/lock" 2>/dev/null)" != falhou ] || problems+=("a cópia remota está chegando sem a trava")
   fi
   if [ ${#problems[@]} -gt 0 ]; then printf '%s\n' "${problems[@]}"; exit 1; fi
   echo ok
