@@ -59,6 +59,21 @@ services:
    
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    healthcheck:
+      # A CONNECT with a protocol version that does not exist (9): a broker that is alive answers "refused" (20 02 00 01)
+      # before asking for any login, so nothing goes to the log or to the mqtt-auth
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/1883 && printf '\020\014\000\004MQTT\011\000\000\000\000\000' >&3
+          && head -c 4 <&3 | od -An -tx1 | grep -q '20 02 00 01'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
     deploy:
       resources:
         limits:
@@ -197,6 +212,13 @@ services:
     secrets: [INFLUX_PASSWORD, INFLUX_TOKEN]
     volumes:
       - influxdb_data:/var/lib/influxdb2
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8086/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 3s
     deploy:
       resources:
         limits:
