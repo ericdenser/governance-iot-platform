@@ -94,9 +94,14 @@ sleep 1; before=$(pg cmdb_iot 'select count(*) from devices')
 # sed -i and mv leave a new file in place of the old one
 echo "SETTING=two" > "$DIR/stack/new"; mv "$DIR/stack/new" "$DIR/stack/.env"
 expect "segundo backup" sb run
+# A new machine with the folder of the lost one: its first backup is of an empty stack, in the same hour as the last good one
+old=$(sb latest-id); docker exec sbt-backup sh -c 'rm -rf /work/state/*'
+expect "primeiro backup numa máquina nova" sb run
+expect "não apaga o último da máquina perdida" sh -c "docker exec sbt-backup stack-backup list | grep -q ^$old"
+docker exec sbt-backup rm -f /work/state/born
 # Two cleanings of the local repository: the remote keeps everything and stays whole
-docker exec sbt-backup sh -c 'rm /work/state/prune'; expect "backup com limpeza local" sb run
-docker exec sbt-backup sh -c 'rm /work/state/prune'; expect "outra limpeza" sb run
+docker exec sbt-backup rm -f /work/state/prune; expect "backup com limpeza local" sb run
+docker exec sbt-backup rm -f /work/state/prune; expect "outra limpeza" sb run
 [ "$(copies)" -gt "$(sb list | grep -cE '^[0-9a-f]{8} ')" ] && ok "a limpeza local não apaga nada na cópia remota" || bad "a limpeza local não apaga nada na cópia remota"
 expect "a cópia remota está inteira" remote "check --read-data"
 expect "e abre sozinha, sem a pasta local" sh -c "docker exec sbt-backup sh -c 'AWS_ACCESS_KEY_ID=outside AWS_SECRET_ACCESS_KEY=password2 RESTIC_PASSWORD=right-password RESTIC_CACHE_DIR=/tmp/c restic --no-lock -r \$BACKUP_REMOTE_REPOSITORY/\$(date +%Y-%m) dump --tag stack latest /work/current/env' | grep -q SETTING=two"
@@ -108,6 +113,10 @@ expect "backup num destino que perdeu a trava" to remote run
 refuse "a saúde acusa a falta da trava" "sem a trava" to remote health
 expect "backup num destino travado" to locked run
 expect "e a saúde volta" to locked health
+docker exec sbt-backup sh -c 'touch -d "2026-01-01 00:00" /work/state/lock'
+refuse "trava que não se consegue mais ler também aparece" "não é conferida" to locked health
+docker exec sbt-backup sh -c 'rm -f /work/state/lock*'
+expect "conferência recém-ligada não derruba a saúde" to locked health
 expect "o .env copiado é o atual" docker exec sbt-backup sh -c 'RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/env | grep -q SETTING=two'
 expect "as senhas estão no backup" docker exec sbt-backup sh -c '[ "$(RESTIC_PASSWORD=$(cat /secrets/BACKUP_PASSWORD) RESTIC_CACHE_DIR=/work/cache restic -r /repo dump --tag stack latest /work/current/secrets/POSTGRES_PASSWORD)" = pw ]'
 expect "e fora do docker inspect" sh -c '! docker inspect sbt-backup | grep -q -e right-password -e '"$TOKEN"

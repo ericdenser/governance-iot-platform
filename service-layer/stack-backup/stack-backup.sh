@@ -109,7 +109,7 @@ check_lock() {
   local target newest info until
   target=$(remote_folder); target=${target#*://*/}
   newest=$(find /repo/snapshots -type f -exec stat -c '%Y %n' {} + | sort -n | tail -1); newest=${newest##*/}
-  info=$(out lsjson --metadata "out:$target/snapshots/$newest") || { log "AVISO: a trava da cópia remota não foi conferida" >&2; return 0; }
+  info=$(out lsjson --metadata "out:$target/snapshots/$newest") || { log "AVISO: a trava da cópia remota não foi conferida" >&2; [ -e "$STATE/lock" ] || echo pendente > "$STATE/lock"; return 0; }
   until=$(grep -o '"object-lock-retain-until-date":"[^"]*"' <<<"$info" | cut -d'"' -f4 || true)
   # A day of slack for the time of the copy itself; both are UTC in the same format
   if [[ "$until" > "$(date -u -d "@$(( $(date +%s) + (BACKUP_REMOTE_LOCK_DAYS - 1) * 86400 ))" +%Y-%m-%dT%H:%M:%S)" ]]; then echo ok > "$STATE/lock"
@@ -131,13 +131,16 @@ check_remote() {
 
 run() {
   locked; mkdir -p "$STATE"; repo_ready
+  # Of a new machine; one that was already running has no such mark
+  [ -e "$STATE/stack" ] || mark born
   local start; start=$(date +%s)
   backup_stack
   mark stack
   if [ "$(age influx)" -ge 82800 ]; then
     if backup_influx; then mark influx; else log "AVISO: a telemetria (InfluxDB) não foi copiada" >&2; fi
   fi
-  if [ "$(age prune)" -ge 82800 ]; then restic forget -q --group-by tags "${KEEP[@]}" --prune && mark prune; fi
+  # A new machine cleans nothing for a week: its empty backups would take the place of the good ones of the lost machine
+  if [ "$(age prune)" -ge 82800 ] && [ "$(age born)" -ge 604800 ]; then restic forget -q --group-by tags "${KEEP[@]}" --prune && mark prune; fi
   if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ]; then
     if copy_remote; then check_lock
     else log "AVISO: a cópia remota falhou; a local está gravada" >&2; fi
@@ -214,6 +217,9 @@ health() {
   if [ -n "${BACKUP_REMOTE_REPOSITORY:-}" ]; then
     [ "$(age remote)" -le $(( EVERY_S * 4 + 600 )) ] || problems+=("cópia remota atrasada")
     [ "$(cat "$STATE/lock" 2>/dev/null)" != falhou ] || problems+=("a cópia remota está chegando sem a trava")
+    # The file is only written after an answer: an old one means the lock cannot be read any more, and "ok" would hide it
+    [ -z "${BACKUP_REMOTE_LOCK_DAYS:-}" ] || [ ! -e "$STATE/lock" ] || [ $(( $(date +%s) - $(stat -c %Y "$STATE/lock") )) -le $(( EVERY_S * 4 + 600 )) ] \
+      || problems+=("a trava da cópia remota não é conferida há mais de 4 h")
   fi
   if [ ${#problems[@]} -gt 0 ]; then printf '%s\n' "${problems[@]}"; exit 1; fi
   echo ok

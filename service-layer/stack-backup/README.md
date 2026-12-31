@@ -25,7 +25,7 @@ Isso permite travar o bucket, para que nem quem invadir a máquina consiga apaga
 - regra de ciclo de vida que apaga os objetos com mais de 100 dias. Sem ela, o espaço só cresce.
 
 Com `BACKUP_REMOTE_LOCK_DAYS=60` no `.env`, cada cópia confere se o arquivo recém-enviado saiu travado por esse prazo. Se não
-saiu, o `iot-backup` fica `unhealthy` e o alerta **Backup** avisa.
+saiu, o `iot-backup` fica `unhealthy` e o alerta **Backup** avisa. O mesmo vale se a trava não puder ser lida por mais de 4 h.
 
 **Guarde a `BACKUP_PASSWORD` (`scripts/secrets.sh get BACKUP_PASSWORD`) também fora da máquina. Sem ela nenhum backup abre.**
 
@@ -72,7 +72,7 @@ provisionado de novo.
 
 3. `./update-address` se o IP mudou, e `make up-build` (com `IMAGE_VERSION` no `.env`, ele baixa as imagens em vez de compilar).
 4. `make restore SNAPSHOT=<id> INFLUX=1`. A stack nova já gravou um backup dela mesma, vazio: escolha em `make backup-list`
-   o último de antes.
+   o último de antes. Na primeira semana a máquina nova não limpa nada, para não apagar os backups da que se perdeu.
 
 ## Testes
 
